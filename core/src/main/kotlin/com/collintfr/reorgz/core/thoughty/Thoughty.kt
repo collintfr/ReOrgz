@@ -218,10 +218,13 @@ object Thoughty {
     fun system(settings: ThoughtySettings, notebooks: List<Notebook>, now: LocalDateTime): String = buildString {
         appendLine("You are Thoughty, the assistant in ReOrgz, an app for org-mode notes and tasks.")
         appendLine("Now: ${now.toLocalDate()} ${now.dayOfWeek.name.lowercase().replaceFirstChar { it.uppercase() }}, ${now.toLocalTime().withSecond(0).withNano(0)}.")
+        // Small models often get the date of a weekday wrong, so list them.
+        appendLine("Next days: " + (1L..7).map { now.toLocalDate().plusDays(it) }.joinToString { "${it.dayOfWeek.name.lowercase().replaceFirstChar { c -> c.uppercase() }} $it" } + ".")
         appendLine("Notebooks: ${notebooks.filterNot { it.isArchive }.joinToString { it.name }.ifEmpty { "none" }}.")
         appendLine()
         appendLine("Rules:")
-        appendLine("- Use the tools to read notes. Never guess what a note says or make up an id.")
+        appendLine("- Questions are about the user's own notes. Read the notes with the tools before you answer. For dates and late tasks, call agenda.")
+        appendLine("- Never guess what a note says or make up an id.")
         appendLine("- Tools that change notes only make suggestions. Never say that a change is done until the user approves it.")
         appendLine("- To suggest a change, call the tool at once. The app then shows a card with Approve and Reject buttons.")
         appendLine("- Never describe a change in text and ask whether to make it. Text alone makes no card, so the user can't approve it.")

@@ -29,7 +29,7 @@ in settings.
 | `REPEAT_UNTIL` | The last date of a repeat | `2027-06-30` |
 | `ALARM_AT` | Which date rings | `deadline`, `scheduled`, `event`, `all` |
 | `ALARM_LEAD` | How early to ring. You can give more than one. | `10min`, `1d 1h` |
-| `ALARM_DISMISS` | How to stop the alarm | `none`, `code:Kitchen`, `object:toothbrush`, `item:Pills, Vitamins` |
+| `ALARM_DISMISS` | How to stop the alarm | `none`, `code:Kitchen`, `object:toothbrush`, `item:Pills, Vitamins`, `slider`, `numbers`, `reason` |
 | `ALARM_SOUND` | The sound | `gentle_guitar`, `kalimba`, `classic_alarm`, `alarm_clock`, `air_horn`, `rooster` |
 | `ALARM_SNOOZE` | Minutes to snooze. 0 turns snooze off. | `10` |
 | `ALARM_DAYS` | The only weekdays on which it rings | `mon tue wed thu fri` |

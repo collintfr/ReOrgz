@@ -29,7 +29,15 @@ You need [Nix](https://nixos.org/download/). The flake brings everything else.
     nix run .#install    # with your phone connected
 
 To sign the app with your own key, put `reorgz.jks` and `keystore.properties` in this folder.
-Git ignores both.
+Git ignores both. Back them up. Without the key, you can't update the app on your phone.
+
+To change the key later, choose one way:
+
+- **Start again:** uninstall the app, then install one with the new key. Your notes stay in
+  their folder, but you set up the app again.
+- **Keep your settings:** run `apksigner rotate` with both keys. Then sign each new version
+  with the new key and `--lineage`. Android 13 and later accept this. Test it on a spare
+  phone first.
 
 ## Learn more
 

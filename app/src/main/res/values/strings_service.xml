@@ -29,7 +29,7 @@
     <string name="missed_alarm">Missed alarm: %1$s</string>
     <string name="stop_alarm">Stop alarm</string>
     <string name="sync_needs_you">%1$s sync needs you</string>
-    <string name="sync_failing_long">%1$s sync hasn\'t worked for 12 hours</string>
+    <string name="sync_failing_long">%1$s sync hasn\'t worked for an hour</string>
     <plurals name="review_ready">
         <item quantity="one">Your review is ready. %1$d suggestion waits for you.</item>
         <item quantity="other">Your review is ready. %1$d suggestions wait for you.</item>

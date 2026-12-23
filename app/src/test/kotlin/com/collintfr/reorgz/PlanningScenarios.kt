@@ -23,6 +23,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performFirstLinkClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.core.app.ActivityOptionsCompat
 import androidx.core.net.toUri
 import com.collintfr.reorgz.core.EntryRef
@@ -61,6 +62,8 @@ class PlanningScenarios : Scenario() {
         see("If you finish late, when is the next one?")
         see("Next dates")
         picture("sheet-when", sheet = true)
+        screen.onAllNodesWithText("Count from the day you finish").onFirst().performScrollTo()
+        picture("sheet-repeat", sheet = true)
         tap("Save dates")
         until("The date isn't in the file") { "SCHEDULED: ${stamp(today.plusDays(1), " ++1w")}" in file() }
         assertTrue(file().endsWith("Keep me\n"))

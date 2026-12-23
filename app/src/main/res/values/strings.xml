@@ -477,7 +477,7 @@
     <string name="sync_ways">Ways to sync</string>
     <string name="sync_often">Sync every</string>
     <string name="only_me">Only when I ask</string>
-    <string name="sync_wait_hint">If sync fails, ReOrgz waits longer after each try, up to 6 hours. It tells you only if you need to act, or after 12 hours of failure.</string>
+    <string name="sync_wait_hint">If sync fails, ReOrgz waits longer after each try, up to 6 hours. It tells you only if you need to act, or after 1 hour of failure.</string>
     <string name="not_synced_yet">Not synced yet</string>
     <string name="synced_at">Synced: %1$s</string>
     <string name="fail_reach">ReOrgz can\'t reach the server.</string>

@@ -46,5 +46,7 @@ class LiveThoughtyTest : Scenario() {
         chat.openCards.forEach { c -> runBlocking { graph.thoughty.send(ChatEvent.Reject(c.id)) } }
         say(Thoughty.voice("um remember to call the vet on Friday and also I had an idea to grow tomatoes next to the roses"))
         assertTrue(chat.openCards.count { it.change != null } >= 1)
+        val friday = (1L..7).map { today.plusDays(it) }.first { it.dayOfWeek == java.time.DayOfWeek.FRIDAY }
+        assertTrue(chat.openCards.any { friday.toString() in it.change?.after.orEmpty() }, "The model used another day for Friday")
     }
 }
