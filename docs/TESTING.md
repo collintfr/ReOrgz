@@ -22,6 +22,11 @@ test to remove or join with another.
 
 Don't test getters, layouts, or that a library works.
 
+## Write text patterns that Android accepts
+
+Android reads a `Regex` by stricter rules than the Java that runs most tests. Write `\}`, not
+a bare `}`. A pattern that Android refuses stops all the code in the same object.
+
 ## Find tests that catch nothing
 
     nix run .#mutate

@@ -89,7 +89,8 @@ object Wire {
         }
     }
 
-    private val BLOCK = Regex("""```(?:json)?\s*(\{.*?})\s*```""", RegexOption.DOT_MATCHES_ALL)
+    // Android refuses a pattern with a bare }, although Java accepts it.
+    private val BLOCK = Regex("""```(?:json)?\s*(\{.*?\})\s*```""", RegexOption.DOT_MATCHES_ALL)
 
     /** Finds tool calls that a model wrote as text. */
     fun readTextCalls(text: String, firstId: Int): Reply {

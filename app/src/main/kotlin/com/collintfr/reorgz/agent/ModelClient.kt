@@ -8,6 +8,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -112,7 +113,8 @@ class ModelClient(http: OkHttpClient) {
                     r.code == 429 || r.code >= 500 -> return@use bad(ModelProblem.BUSY, detail)
                     !r.isSuccessful -> return@use bad(ModelProblem.NO_LIST, detail)
                 }
-                val data = runCatching { (Wire.json.parseToJsonElement(text) as JsonObject)["data"] as JsonArray }.getOrNull() ?: return@use bad(ModelProblem.NO_LIST, detail)
+                val answer = try { Wire.json.parseToJsonElement(text) } catch (_: SerializationException) { null }
+                val data = (answer as? JsonObject)?.get("data") as? JsonArray ?: return@use bad(ModelProblem.NO_LIST, detail)
                 val names = data.mapNotNull { ((it as? JsonObject)?.get("id") as? JsonPrimitive)?.contentOrNull }.sorted()
                 if (names.isEmpty()) bad(ModelProblem.NO_LIST, detail) else ModelList(names)
             }
