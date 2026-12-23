@@ -66,6 +66,13 @@ class PhoneTest {
         runBlocking { graph.notes.access { write("sub/made here.org", "* From the app\n") } }
     }
 
+    /** scripts/phone_test.sh starts a server without a key or a certificate. The emulator reaches it at 10.0.2.2. */
+    @Test
+    fun aModelAtHomeAnswers() {
+        val list = runBlocking { graph.client.models("http://10.0.2.2:8099/v1", "") }
+        assertEquals(listOf("home-model_iq2"), list.names, "${list.bad}")
+    }
+
     /** Installs the app over itself. Android then stops this test, so scripts/phone_test.sh checks the result. */
     @Test
     fun anUpdateInstalls() {

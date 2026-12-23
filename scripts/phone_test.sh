@@ -17,6 +17,11 @@ mkdir -p build/phone
 run youPickAFolder || { adb exec-out screencap -p > build/phone/pick-a-folder.png; exit 1; }
 adb shell cat $folder/home.org | grep "DONE Buy milk"
 adb shell "cat '$folder/sub/made here.org'" | grep "From the app"
+mkdir -p build/model/v1
+echo '{"object": "list", "data": [{"id": "home-model_iq2", "object": "model"}]}' > build/model/v1/models
+python3 -m http.server 8099 --directory build/model & server=$!
+trap 'kill $server' EXIT
+run aModelAtHomeAnswers
 # An install over the old app stops the test, so compare the install times instead.
 installed() { adb shell dumpsys package $app | grep -m1 lastUpdateTime; }
 adb shell appops set $app REQUEST_INSTALL_PACKAGES allow

@@ -7,8 +7,8 @@ Tests exist to find real problems. If a test never catches anything, delete it.
 | `:liborgzly` | Property tests, and a comparison with Emacs | 45 tests, 30 seconds |
 | `:core` | Property tests, and examples for alarms and sync | 70 tests, 30 seconds |
 | `:app` outer layer | Unit tests with real WebDAV, Git and Syncthing servers | 20 tests, 30 seconds |
-| `:app` scenarios | One real task from start to end | 20 tests, 90 seconds |
-| Emulator | The folder picker, an update, an alarm, a restart, and another alarm | 4 tests, 12 minutes |
+| `:app` scenarios | One real task from start to end | 21 tests, 90 seconds |
+| Emulator | The folder picker, a model at home, an update, an alarm, a restart, and another alarm | 5 tests, 12 minutes |
 
 Going over a limit isn't allowed without a reason in `docs/DECISIONS.md`. First look for a
 test to remove or join with another.

@@ -238,6 +238,17 @@ private fun RuleSheet(onClose: () -> Unit, onSave: (NotifyRule) -> Unit) {
 @Composable
 fun ThoughtySetupScreen() = ColumnPage(stringResource(R.string.thoughty_settings)) { ThoughtyParts(all = true) }
 
+/** A key that many services at home don't need. */
+@Composable
+private fun OptionalKey(name: String) {
+    val ui = LocalUi.current
+    var key by remember { mutableStateOf("") }
+    var saved by remember { mutableStateOf(ui.graph.secrets.has(name)) }
+    Field(R.string.optional_key, key, if (saved) R.string.keep_secret else R.string.key_optional, secret = true) { key = it }
+    if (key.isNotBlank()) OutlinedButton({ ui.graph.secrets[name] = key.trim(); key = ""; saved = true; ui.say(R.string.key_saved) }) { Text(stringResource(R.string.save_key)) }
+    else if (saved) OutlinedButton({ ui.graph.secrets[name] = ""; saved = false }) { Text(stringResource(R.string.remove_key)) }
+}
+
 /** Thoughty's settings. The first setup shows only the main ones. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -245,12 +256,10 @@ fun ColumnScope.ThoughtyParts(all: Boolean) {
     val ui = LocalUi.current
     val books by ui.graph.notes.notebooks.collectAsState()
     var s by remember { mutableStateOf(ui.graph.settings.value.thoughty) }
-    var key by remember { mutableStateOf("") }
-    var voiceKey by remember { mutableStateOf("") }
     var models by remember { mutableStateOf(emptyList<String>()) }
     var find by remember { mutableStateOf("") }
-    var problem by remember { mutableStateOf(false) }
-    val hasKey = remember { ui.graph.secrets.has(Secrets.MODEL) }
+    var problem by remember { mutableStateOf("") }
+    var looking by remember { mutableStateOf(false) }
     fun change(next: ThoughtySettings) { s = next; ui.graph.settings.update { it.copy(thoughty = next) } }
     Hint(R.string.thoughty_setup_about)
     Heading(R.string.connection)
@@ -258,11 +267,17 @@ fun ColumnScope.ThoughtyParts(all: Boolean) {
         listOf("OpenRouter" to "https://openrouter.ai/api/v1", "OpenAI" to "https://api.openai.com/v1", "Ollama" to "http://192.168.1.2:11434/v1", "LM Studio" to "http://192.168.1.2:1234/v1").forEach { (n, u) -> FilterChip(s.url == u, { change(s.copy(url = u)); models = emptyList() }, { Text(n) }) }
     }
     Field(R.string.address, s.url, R.string.model_address_hint) { change(s.copy(url = it.trim())) }
-    Field(R.string.api_key, key, if (hasKey) R.string.keep_secret else R.string.key_optional, secret = true) { key = it }
-    if (key.isNotEmpty()) OutlinedButton({ ui.graph.secrets[Secrets.MODEL] = key.trim(); key = ""; ui.say(R.string.key_saved) }) { Text(stringResource(R.string.save_key)) }
+    OptionalKey(Secrets.MODEL)
     Field(R.string.model, s.model, R.string.model_hint) { change(s.copy(model = it.trim())) }
-    OutlinedButton({ ui.run { runCatching { ui.graph.client.models(s.url, ui.graph.secrets[Secrets.MODEL]) }.onSuccess { models = it; problem = it.isEmpty() }.onFailure { problem = true } } }) { Text(stringResource(R.string.show_models)) }
-    if (problem) Text(stringResource(R.string.models_problem), color = MaterialTheme.colorScheme.error)
+    OutlinedButton({
+        problem = ""; models = emptyList(); looking = true
+        ui.run {
+            val list = ui.graph.client.models(s.url, ui.graph.secrets[Secrets.MODEL])
+            models = list.names; problem = list.bad?.let(ui.graph::explain).orEmpty(); looking = false
+        }
+    }, enabled = !looking) { Text(stringResource(R.string.show_models)) }
+    if (looking) Hint(R.string.models_looking)
+    if (problem.isNotEmpty()) Text(problem, color = MaterialTheme.colorScheme.error)
     if (models.isNotEmpty()) {
         OutlinedTextField(find, { find = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.find_model)) }, singleLine = true)
         models.filter { it.contains(find, true) }.take(12).forEach { m -> TextButton({ change(s.copy(model = m)); models = emptyList() }) { Text(m) } }
@@ -305,8 +320,7 @@ fun ColumnScope.ThoughtyParts(all: Boolean) {
         Field(R.string.voice_address, s.voiceUrl) { change(s.copy(voiceUrl = it.trim())) }
         if (s.voiceUrl.isNotBlank()) {
             Field(R.string.model, s.voiceModel) { change(s.copy(voiceModel = it.trim())) }
-            Field(R.string.api_key, voiceKey, R.string.key_optional, secret = true) { voiceKey = it }
-            if (voiceKey.isNotEmpty()) OutlinedButton({ ui.graph.secrets[Secrets.VOICE] = voiceKey.trim(); voiceKey = ""; ui.say(R.string.key_saved) }) { Text(stringResource(R.string.save_key)) }
+            OptionalKey(Secrets.VOICE)
         }
     }
 }

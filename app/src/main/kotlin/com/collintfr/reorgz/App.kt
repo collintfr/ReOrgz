@@ -133,13 +133,14 @@ class Graph(private val app: ReOrgzApp, box: Box) {
         return manager.getNetworkCapabilities(manager.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
     }
 
-    private fun explain(bad: Answer.Bad): String = app.getString(
+    fun explain(bad: Answer.Bad): String = app.getString(
         when (bad.problem) {
             ModelProblem.ADDRESS -> R.string.model_bad_address
-            ModelProblem.KEY -> R.string.model_bad_key
+            ModelProblem.KEY -> if (secrets.has(Secrets.MODEL)) R.string.model_bad_key else R.string.model_needs_key
             ModelProblem.MODEL -> R.string.model_missing
             ModelProblem.BUSY -> R.string.model_busy
             ModelProblem.OFFLINE -> R.string.model_offline
+            ModelProblem.NO_LIST -> R.string.model_no_list
             ModelProblem.OTHER -> R.string.model_problem
         }
     ) + if (bad.detail.isBlank() || bad.detail.toLongOrNull() != null) "" else "\n" + bad.detail
