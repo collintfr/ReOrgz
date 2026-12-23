@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.os.Environment
 import android.os.FileObserver
 import android.os.UserManager
 import androidx.work.Configuration
@@ -75,6 +76,7 @@ class ReOrgzApp : Application(), Configuration.Provider {
     companion object {
         /** Tests replace this, because they have no secure hardware. */
         var box: Box = PhoneBox()
+        var canUseFiles: () -> Boolean = { Environment.isExternalStorageManager() }
     }
 }
 
@@ -84,7 +86,8 @@ class Graph(private val app: ReOrgzApp, box: Box) {
     val alarms get() = app.alarms
     val settings = Store(File(app.filesDir, "settings.json"), AppSettings.serializer(), AppSettings())
     val secrets = Secrets(File(app.filesDir, "secrets.json"), box)
-    val folder: File? get() = settings.value.folder.takeIf { it.isNotEmpty() }?.let(::File)
+    /** Without access, the folder looks empty. Sync must not take that as deleted notebooks. */
+    val folder: File? get() = settings.value.folder.takeIf { it.isNotEmpty() && ReOrgzApp.canUseFiles() }?.let(::File)
     val notes = Notes { folder }
     val actions = NoteActions(notes, settings) { LocalDateTime.now() }
 

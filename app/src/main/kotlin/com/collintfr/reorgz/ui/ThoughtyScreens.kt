@@ -83,7 +83,11 @@ fun ThoughtyScreen(voice: () -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
     var clearing by remember { mutableStateOf(false) }
     val list = rememberLazyListState()
-    fun send(event: ChatEvent) = ui.run { ui.graph.thoughty.send(event) }
+    fun send(event: ChatEvent) = ui.run {
+        val before = ui.graph.notes.undoCount.value
+        ui.graph.thoughty.send(event)
+        if (event is ChatEvent.Approve && ui.graph.notes.undoCount.value > before) ui.sayWithUndo(R.string.note_saved)
+    }
     val messages = chat.messages.filter { !it.hidden && it.role != Role.TOOL && (it.text.isNotBlank() || it.calls.isNotEmpty()) }
     val answered = chat.cards.filter { it.status != CardStatus.OPEN }
     LaunchedEffect(messages.size, chat.cards.size, typing.length / 80) { val n = list.layoutInfo.totalItemsCount; if (n > 0) list.animateScrollToItem(n - 1) }

@@ -101,6 +101,7 @@ abstract class Scenario {
         /** Runs before the app starts, because the app opens its secrets at once. */
         @BeforeClass @JvmStatic
         fun useSimpleBox() {
+            ReOrgzApp.canUseFiles = { true }
             ReOrgzApp.box = object : Box {
                 override fun lock(data: ByteArray) = data
                 override fun unlock(data: ByteArray) = data

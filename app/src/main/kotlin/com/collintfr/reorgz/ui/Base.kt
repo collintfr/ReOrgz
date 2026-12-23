@@ -2,6 +2,7 @@ package com.collintfr.reorgz.ui
 
 import android.content.Context
 import android.os.Build
+import android.util.Log
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -60,7 +61,10 @@ import com.collintfr.reorgz.core.EntryRef
 import com.collintfr.reorgz.data.AppSettings
 import com.collintfr.reorgz.data.ThemeMode
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.IOException
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -98,7 +102,10 @@ class Ui(val graph: Graph, val context: Context, val scope: CoroutineScope) {
     fun back() { if (places.size > 1) places.removeAt(places.size - 1) }
     fun root(place: Place) { places.clear(); places += place }
     fun replace(place: Place) { places[places.size - 1] = place }
-    fun run(block: suspend () -> Unit) { scope.launch { block() } }
+    /** Finishes the work even if the screen closes, and tells the user if a file can't be saved. */
+    fun run(block: suspend () -> Unit) {
+        scope.launch { withContext(NonCancellable) { try { block() } catch (e: IOException) { Log.w("ReOrgz", e); say(R.string.file_problem) } } }
+    }
     fun text(id: Int, vararg values: Any): String = context.getString(id, *values)
     fun say(id: Int, vararg values: Any) { scope.launch { snack.showSnackbar(text(id, *values)) } }
 

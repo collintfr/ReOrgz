@@ -49,6 +49,17 @@ class NotesTest {
     }
 
     @Test
+    fun `losing file access doesn't look like deleted notebooks`() = runBlocking {
+        var root: File? = temp.root
+        val books = Notes { root }
+        file("a.org").writeText("* One\n")
+        books.reload()
+        root = null
+        assertEquals(null, books.access { notebooks })
+        assertEquals(1, books.notebooks.value.size)
+    }
+
+    @Test
     fun `a broken settings file doesn't stop the app`() {
         file("s.json").writeText("{oops")
         val store = Store(file("s.json"), Int.serializer(), 7)

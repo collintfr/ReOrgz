@@ -11,6 +11,10 @@ import com.collintfr.reorgz.alarm.SavedCode
 import com.collintfr.reorgz.core.StopMethod
 import com.collintfr.reorgz.ui.Place
 import com.collintfr.reorgz.ui.ReOrgzTheme
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.performTouchInput
 import org.junit.Test
 import java.io.File
 import java.time.LocalDateTime
@@ -47,6 +51,23 @@ class PlanningScenarios : Scenario() {
         tap("Save dates")
         until("The date isn't in the file") { "SCHEDULED: ${stamp(today.plusDays(1), " ++1w")}" in file() }
         assertTrue(file().endsWith("Keep me\n"))
+    }
+
+    @Test
+    fun `you drag a task to another day`() {
+        open("home.org" to "* TODO Paint the fence\nSCHEDULED: ${stamp(today, " 10:00 +1y")}\n")
+        val to = today.withDayOfMonth(if (today.dayOfMonth == 15) 16 else 15)
+        screen.runOnIdle { ui.root(Place.Calendar()) }
+        val task = screen.onAllNodesWithText("Paint the fence", useUnmergedTree = true).onLast()
+        val from = task.fetchSemanticsNode().boundsInRoot.center
+        val target = screen.onAllNodesWithText(to.dayOfMonth.toString(), useUnmergedTree = true).onFirst().fetchSemanticsNode().boundsInRoot.center
+        task.performTouchInput {
+            down(center)
+            advanceEventTime(1000)
+            repeat(10) { moveBy((target - from) / 10f) }
+            up()
+        }
+        until("The date didn't change") { "SCHEDULED: ${stamp(to, " 10:00 +1y")}" in file() }
     }
 
     @Test

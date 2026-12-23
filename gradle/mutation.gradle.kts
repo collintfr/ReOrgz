@@ -26,7 +26,9 @@ tasks.register<JavaExec>("mutationTest") {
         "--jvmArgs", "-Dproperty.cases=25",
         "--targetTests", "$targetPackage.*Test",
         "--sourceDirs", main.allSource.srcDirs.joinToString(",") { it.path },
-        "--threads", "4",
+        // Plant bugs only in the real code, not in the tests.
+        "--mutableCodePaths", main.output.classesDirs.files.joinToString(",") { it.path },
+        "--threads", "3",
         "--outputFormats", "XML,HTML",
         "--timestampedReports=false",
         "--timeoutConst", "2000",

@@ -1,6 +1,7 @@
 # Rules for working on ReOrgz
 
 ReOrgz is an org app for Android. These rules apply to people and to AI agents.
+The agent inside the app is called **Thoughty**. Use that name in all text and docs.
 This file is the only place for agent rules. Don't add a `CLAUDE.md`.
 
 ## 1. Use plain language
@@ -43,7 +44,7 @@ Add tools to `flake.nix`, not to your machine. Add Kotlin and Android libraries 
 - Use property tests for pure code.
 - Use unit tests for the outer layer.
 - Use scenario tests to follow a real task from start to end.
-- Remove a test if it adds no confidence. See `docs/TESTING.md`.
+- Remove a test if it adds no confidence. `docs/TESTING.md` sets a limit for each module.
 
 ## 5. Keep to standard org
 

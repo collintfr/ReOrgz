@@ -71,6 +71,7 @@
     <string name="save_note">Save note</string>
     <string name="note_saved">Note saved</string>
     <string name="not_saved">ReOrgz couldn\'t save the note. Check that it can use your notebooks folder.</string>
+    <string name="file_problem">ReOrgz couldn\'t use a file. Check your free space and the file access in your phone\'s settings.</string>
     <string name="plain_note">Note</string>
     <string name="state_todo">To do</string>
     <string name="state_done">Done</string>
