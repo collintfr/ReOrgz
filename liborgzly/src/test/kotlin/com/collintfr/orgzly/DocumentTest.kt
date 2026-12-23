@@ -1,0 +1,118 @@
+package com.collintfr.orgzly
+
+import java.time.LocalDate
+import java.time.LocalDateTime
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class DocumentTest {
+    private class Edit(val doc: Document, val i: Int, val edited: Entry, val title: String, val tags: List<String>, val stamp: Timestamp?, val text: String)
+
+    private val now = LocalDateTime.of(2026, 12, 23, 10, 0)
+
+    @Test
+    fun `saving an unchanged file gives the same text`() = forAll(gen { if (chance(50)) anyText() else orgText() }, 2000) {
+        val doc = Document.parse(it)
+        assertEquals(it, doc.text)
+        assertEquals(it, doc.preamble + doc.entries.joinToString("") { e -> e.headline + e.planning + e.drawer + e.body })
+    }
+
+    @Test
+    fun `an edit changes only its own entry and reads back as written`() = forAll(gen {
+        val doc = Document.parse(orgText())
+        val i = nextInt(doc.entries.size)
+        val e = doc.entries[i]
+        val title = "New ${words()}"
+        val tags = List(nextInt(3)) { tag() }.distinct()
+        val stamp = if (chance(70)) stamp() else null
+        val text = if (chance(80)) words() + "\n* not a heading\n" + words() else ""
+        val edited = e.withHeadline(state = of(null, "TODO", "DONE"), priority = of(null, 'A'), title = title, tags = tags)
+            .withPlan("SCHEDULED", stamp).withProperty("Kind", "a b").withText(text)
+        Edit(doc, i, edited, title, tags, stamp, text)
+    }) { c ->
+        val (doc, i, edited) = Triple(c.doc, c.i, c.edited)
+        val after = Document.parse(doc.replace(i, edited).text)
+        assertEquals(doc.entries.size, after.entries.size)
+        after.entries.forEachIndexed { j, e -> if (j != i) assertEquals(doc.entries[j].terminated().raw, e.terminated().raw) }
+        val back = after.entries[i]
+        assertEquals(c.title, back.title)
+        assertEquals(c.tags, back.tags)
+        assertEquals(c.stamp, back.scheduled)
+        assertEquals(doc.entries[i].deadline, back.deadline)
+        assertEquals("a b", back.property("Kind"))
+        assertEquals(doc.entries[i].property("Effort"), back.property("Effort"))
+        assertEquals(Entry.protect(c.text), back.text)
+    }
+
+    @Test
+    fun `removing what you added gives the old entry back`() = forAll(gen { entryText(1) }) {
+        val e = Entry.parse(it)
+        assertEquals(it, e.withProperty("X", "1").withProperty("X", null).raw)
+        if (e.deadline == null && !e.planning.startsWith(" ")) {
+            assertEquals(it, e.withPlan("DEADLINE", Timestamp(LocalDate.of(2026, 1, 1))).withPlan("DEADLINE", null).raw)
+        }
+    }
+
+    @Test
+    fun `moving entries never loses one`() = forAll(gen { Triple(Document.parse(orgText()), nextInt(100), chance(50)) }) { (doc, n, down) ->
+        val i = n % doc.entries.size
+        fun lines(d: Document) = d.entries.map { it.terminated().raw.trimStart('*') }.sorted()
+        assertEquals(lines(doc), lines(doc.move(i, down)))
+        assertEquals(lines(doc), lines(doc.changeLevel(i, if (down) 1 else -1)))
+        val shifted = doc.changeLevel(i, 1)
+        assertEquals(doc.subtree(i), shifted.subtree(i))
+    }
+
+    @Test
+    fun `archive then restore puts an entry back under its parent`() = forAll(gen { Document.parse(orgText()) to nextInt(100) }) { (doc, n) ->
+        val i = n % doc.entries.size
+        val done = doc.archive(i, "home.org", null, now)
+        assertEquals(doc.entries.size, done.source.entries.size + done.archive.entries.size)
+        val root = done.archive.entries.first()
+        assertEquals(1, root.level)
+        assertEquals("home.org", root.archivedFrom)
+        assertEquals("2026-12-23 Wed 10:00", root.property("ARCHIVE_TIME"))
+        val back = done.archive.restore(0, done.source)
+        assertTrue(back.archive.entries.isEmpty())
+        fun all(d: Document) = d.entries.indices.map { d.path(it) to d.entries[it].terminated().raw }.sortedBy { it.toString() }
+        // Two parents with the same path are the same place.
+        if (doc.entries.indices.map { doc.path(it) }.toSet().size == doc.entries.size) assertEquals(all(doc), all(back.source))
+    }
+
+    @Test
+    fun `the ARCHIVE setting chooses the file and heading`() {
+        val doc = Document.parse("#+ARCHIVE: old.org::* From %s\n* A\n* B\n:PROPERTIES:\n:ARCHIVE: ::* Old\n:END:\n")
+        assertEquals(ArchiveTarget("x/old.org", "From x/home.org"), doc.archiveTarget(0, "x/home.org"))
+        val same = doc.archive(1, "home.org", null, now).source
+        assertEquals(listOf("A", "Old", "B"), same.entries.map { it.title })
+        assertEquals(listOf("Old", "B"), same.path(2))
+        assertEquals(ArchiveTarget("x/home.org_archive", null), Document.parse("* A").archiveTarget(0, "x/home.org"))
+    }
+
+    @Test
+    fun `a file can name its own task words`() {
+        val doc = Document.parse("#+TODO: NEXT(n) WAIT(w@/!) | DONE(d) DROPPED\n* WAIT Mail\n* TODO Not a state\n")
+        assertEquals("WAIT", doc.entries[0].state)
+        assertNull(doc.entries[1].state)
+        assertTrue(doc.entries[0].changeState("DROPPED", now).entry.isDone)
+    }
+
+    @Test
+    fun `counts in titles follow checkboxes and child tasks`() {
+        val e = Entry.parse("* Shop [0/2]\n- [ ] milk\n  - [ ] oat\n- [ ] eggs\n").toggleCheckbox(0)
+        assertEquals("* Shop [1/2]\n- [X] milk\n  - [ ] oat\n- [ ] eggs\n", e.raw)
+        assertEquals("Shop [0/2]", e.toggleCheckbox(0).title)
+        val doc = Document.parse("* Move [0%]\n** TODO a\n** TODO b\n** note\n").changeState(1, "DONE", now)
+        assertEquals("Move [50%]", doc.entries[0].title)
+    }
+
+    @Test
+    fun `tags pass down from the file and parents`() {
+        val doc = Document.parse("#+FILETAGS: :f:\n* A :a:\n** B :b:\n")
+        assertEquals(listOf("f", "a", "b"), doc.allTags(1))
+        assertEquals("a_b", Entry.cleanTag(" a b! "))
+        assertNull(Entry.cleanTag("--"))
+    }
+}
