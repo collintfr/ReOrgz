@@ -5,7 +5,7 @@ one before it went into `main`.**
 
 They approved 1 to 39, some with changes, and then approved
 [40 to 50](#new-decisions-from-your-changes), which came from those changes.
-**[51 to 55](#releases-and-updates) are new and need your review.**
+[51 to 55](#releases-and-updates) cover releases and updates, and they approved those too.
 
 ## The ones that affect you most
 
@@ -419,7 +419,7 @@ You asked for releases through semantic-release and for update checks in the app
 - **Why:** It's the tool's rule.
 - **Other option:** Marking today's version as 0.2.0 first, so that the next one is 0.3.0.
 - **To change it later:** Hard after the first release
-- **Status:** To review
+- **Status:** Approved
 
 ### 52. Every merge into `main` can make a release
 
@@ -427,7 +427,7 @@ You asked for releases through semantic-release and for update checks in the app
 - **Why:** You get each fix at once.
 - **Other option:** Releasing only when you press a button.
 - **To change it later:** Easy
-- **Status:** To review
+- **Status:** Approved
 
 ### 53. GitHub holds your signing key
 
@@ -435,7 +435,7 @@ You asked for releases through semantic-release and for update checks in the app
 - **Why:** GitHub can't sign the app without them.
 - **Other option:** Signing each release on your computer.
 - **To change it later:** Easy
-- **Status:** To review
+- **Status:** Approved
 
 ### 54. The app asks before it updates
 
@@ -443,7 +443,7 @@ You asked for releases through semantic-release and for update checks in the app
 - **Why:** An update should never surprise you. You can turn off the daily check.
 - **Other option:** Installing new versions without asking.
 - **To change it later:** Easy
-- **Status:** To review
+- **Status:** Approved
 
 ### 55. ReOrgz can ask Android to install apps
 
@@ -451,4 +451,4 @@ You asked for releases through semantic-release and for update checks in the app
 - **Why:** Without the permission, you would download and open each file yourself.
 - **Other option:** A link to the releases page.
 - **To change it later:** Easy
-- **Status:** To review
+- **Status:** Approved
