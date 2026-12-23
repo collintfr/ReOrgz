@@ -1,0 +1,265 @@
+package com.collintfr.reorgz.ui
+
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.util.Log
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import com.collintfr.reorgz.Graph
+import com.collintfr.reorgz.R
+import com.collintfr.reorgz.core.EntryRef
+import com.collintfr.reorgz.core.LinkTarget
+import com.collintfr.reorgz.core.Links
+import androidx.core.net.toUri
+import com.collintfr.reorgz.data.AppSettings
+import com.collintfr.reorgz.data.ThemeMode
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.IOException
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+
+sealed interface Place {
+    data object Agenda : Place
+    data class Calendar(val day: LocalDate? = null) : Place
+    data object Notebooks : Place
+    data object Thoughty : Place
+    data class Outline(val notebook: String) : Place
+    data class Note(val ref: EntryRef) : Place
+    data class Editor(val notebook: String, val ref: EntryRef? = null) : Place
+    data class Search(val query: String = "") : Place
+    data object Sync : Place
+    data object WebDavSetup : Place
+    data object GitSetup : Place
+    data object SyncthingSetup : Place
+    data class Conflict(val key: String) : Place
+    data class History(val notebook: String) : Place
+    data object Settings : Place
+    data object ReminderSetup : Place
+    data object ThoughtySetup : Place
+    data object StopWays : Place
+    data class Learn(val code: Boolean) : Place
+    data object PickFolder : Place
+    data object Setup : Place
+    data object Updates : Place
+    data class Encoding(val notebook: String) : Place
+}
+
+/** What every screen can reach: the app's parts, the way between screens, and short messages. */
+class Ui(val graph: Graph, val context: Context, val scope: CoroutineScope) {
+    val places = mutableStateListOf(if (graph.settings.value.ready && graph.folder != null) Place.Agenda else Place.Setup)
+    val snack = SnackbarHostState()
+    val here: Place get() = places.last()
+
+    fun go(place: Place) { if (place != here) places += place }
+    fun back() { if (places.size > 1) places.removeAt(places.size - 1) }
+    fun root(place: Place) { places.clear(); places += place }
+    fun replace(place: Place) { places[places.size - 1] = place }
+    /** Finishes the work even if the screen closes, and tells the user if a file can't be saved. */
+    fun run(block: suspend () -> Unit) {
+        scope.launch { withContext(NonCancellable) { try { block() } catch (e: IOException) { Log.w("ReOrgz", e); say(R.string.file_problem) } } }
+    }
+    /** Opens an org link from the notebook [from]. */
+    fun open(link: String, from: String) {
+        when (val t = Links.resolve(link, from, graph.notes.notebooks.value)) {
+            is LinkTarget.Note -> go(Place.Note(t.ref))
+            is LinkTarget.Book -> go(Place.Outline(t.name))
+            is LinkTarget.Web -> view(Intent(Intent.ACTION_VIEW, t.address.toUri()))
+            is LinkTarget.File -> graph.folder?.share(t.name)?.let { view(Intent(Intent.ACTION_VIEW).setDataAndType(it, context.contentResolver.getType(it)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) } ?: say(R.string.link_gone)
+            null -> say(R.string.link_gone)
+        }
+    }
+
+    private fun view(intent: Intent) = try { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: ActivityNotFoundException) { say(R.string.link_no_app) }
+
+    fun text(id: Int, vararg values: Any): String = context.getString(id, *values)
+    fun say(id: Int, vararg values: Any) { scope.launch { snack.showSnackbar(text(id, *values)) } }
+
+    /** Tells the user what happened and offers to undo it. */
+    fun sayWithUndo(id: Int, vararg values: Any) {
+        scope.launch {
+            snack.currentSnackbarData?.dismiss()
+            if (snack.showSnackbar(text(id, *values), text(R.string.undo), withDismissAction = true) == SnackbarResult.ActionPerformed) graph.notes.undo()
+        }
+    }
+}
+
+val LocalUi = compositionLocalOf<Ui> { error("No Ui") }
+
+/** Black and green, for phones where the user turns off the phone's own colors. */
+private val Green = Color(0xFF4ADE80)
+private val DarkGreen = darkColorScheme(
+    primary = Green, onPrimary = Color(0xFF00391A), primaryContainer = Color(0xFF0E5A2C), onPrimaryContainer = Color(0xFFB6F5CA),
+    secondary = Color(0xFFA7D5B4), onSecondary = Color(0xFF12381F), secondaryContainer = Color(0xFF1E4A2C), onSecondaryContainer = Color(0xFFC6F0D0),
+    tertiary = Color(0xFF8FD3D9), background = Color(0xFF0D120E), surface = Color(0xFF0D120E), onSurface = Color(0xFFE1E8E1), onSurfaceVariant = Color(0xFFB0BDB1),
+)
+private val LightGreen = lightColorScheme(primary = Color(0xFF146C37), primaryContainer = Color(0xFFB6F5CA), onPrimaryContainer = Color(0xFF00210C), secondary = Color(0xFF4A6552), secondaryContainer = Color(0xFFCDEAD3), background = Color(0xFFF8FBF6), surface = Color(0xFFF8FBF6), surfaceVariant = Color(0xFFDDE5DB),
+    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF1F6EF), surfaceContainer = Color(0xFFEBF1E9), surfaceContainerHigh = Color(0xFFE5EBE3), surfaceContainerHighest = Color(0xFFDFE6DE))
+
+private fun ColorScheme.black() = copy(
+    background = Color.Black, surface = Color.Black, surfaceDim = Color.Black, surfaceContainerLowest = Color.Black, surfaceContainerLow = Color(0xFF0B0D0B),
+    surfaceContainer = Color(0xFF101310), surfaceContainerHigh = Color(0xFF181B18), surfaceContainerHighest = Color(0xFF212521),
+)
+
+@Composable
+fun isDark(settings: AppSettings) = when (settings.theme) { ThemeMode.SYSTEM -> isSystemInDarkTheme(); ThemeMode.LIGHT -> false; ThemeMode.DARK -> true }
+
+@Composable
+fun ReOrgzTheme(settings: AppSettings, content: @Composable () -> Unit) {
+    val dark = isDark(settings)
+    val context = LocalContext.current
+    val colors = when {
+        settings.phoneColors && Build.VERSION.SDK_INT >= 31 -> if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        dark -> DarkGreen
+        else -> LightGreen
+    }
+    MaterialTheme(if (dark && settings.pureBlack) colors.black() else colors, content = content)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun Page(title: String, back: Boolean = true, actions: @Composable RowScope.() -> Unit = {}, fab: @Composable () -> Unit = {}, content: @Composable (PaddingValues) -> Unit) {
+    val ui = LocalUi.current
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(title, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
+                navigationIcon = { if (back) Press(Icons.AutoMirrored.Filled.ArrowBack, R.string.back) { ui.back() } }, actions = actions,
+            )
+        },
+        floatingActionButton = fab, snackbarHost = { SnackbarHost(ui.snack) }, content = content,
+    )
+}
+
+/** A page with one long column. */
+@Composable
+fun ColumnPage(title: String, actions: @Composable RowScope.() -> Unit = {}, content: @Composable ColumnScope.() -> Unit) = Page(title, actions = actions) { space ->
+    Column(Modifier.padding(space).imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp), content = content)
+}
+
+@Composable
+fun Press(icon: ImageVector, label: Int, tint: Color = Color.Unspecified, enabled: Boolean = true, onClick: () -> Unit) = IconButton(onClick, enabled = enabled) {
+    if (tint == Color.Unspecified) Icon(icon, stringResource(label)) else Icon(icon, stringResource(label), tint = tint)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun Sheet(title: String, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) = ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    Column(Modifier.fillMaxWidth().heightIn(max = 720.dp).imePadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 20.dp), Arrangement.spacedBy(10.dp)) {
+        Text(title, style = MaterialTheme.typography.titleLarge)
+        content()
+    }
+}
+
+@Composable
+fun Heading(text: Int) = Text(stringResource(text), Modifier.padding(top = 20.dp, bottom = 6.dp), MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall)
+
+@Composable
+fun Hint(text: String, modifier: Modifier = Modifier) = Text(text, modifier, MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+
+@Composable
+fun Hint(text: Int, modifier: Modifier = Modifier) = Hint(stringResource(text), modifier)
+
+@Composable
+fun Toggle(label: Int, on: Boolean, hint: Int? = null, enabled: Boolean = true, onChange: (Boolean) -> Unit) = Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.weight(1f)) {
+        Text(stringResource(label))
+        hint?.let { Hint(it) }
+    }
+    Spacer(Modifier.width(12.dp))
+    Switch(on, onChange, enabled = enabled)
+}
+
+@Composable
+fun Field(label: Int, value: String, hint: Int? = null, secret: Boolean = false, lines: Int = 1, mono: Boolean = false, onChange: (String) -> Unit) = OutlinedTextField(
+    value, onChange, Modifier.fillMaxWidth().padding(vertical = 4.dp), label = { Text(stringResource(label)) }, singleLine = lines == 1, minLines = lines, maxLines = if (lines == 1) 1 else 12,
+    supportingText = hint?.let { { Text(stringResource(it)) } }, visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
+    textStyle = if (mono) MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace) else MaterialTheme.typography.bodyLarge,
+)
+
+/** Asks before an action that is hard to take back. */
+@Composable
+fun Ask(title: String, text: String, yes: Int, onNo: () -> Unit, onYes: () -> Unit) = AlertDialog(
+    onNo, { TextButton({ onNo(); onYes() }) { Text(stringResource(yes)) } }, dismissButton = { TextButton(onNo) { Text(stringResource(R.string.cancel)) } },
+    title = { Text(title) }, text = { Text(text) },
+)
+
+/** Asks for one line of text. */
+@Composable
+fun AskText(title: Int, label: Int, start: String, yes: Int, onNo: () -> Unit, onYes: (String) -> Unit) {
+    val value = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(start) }
+    AlertDialog(
+        onNo, { TextButton({ onNo(); onYes(value.value.trim()) }, enabled = value.value.isNotBlank()) { Text(stringResource(yes)) } },
+        dismissButton = { TextButton(onNo) { Text(stringResource(R.string.cancel)) } }, title = { Text(stringResource(title)) },
+        text = { OutlinedTextField(value.value, { value.value = it }, label = { Text(stringResource(label)) }, singleLine = true) },
+    )
+}
+
+@Composable
+fun Row2(content: @Composable RowScope.() -> Unit) = Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically, content)
+
+private val LONG_DAY = DateTimeFormatter.ofPattern("EEEE, d MMMM")
+
+@Composable
+fun dayName(day: LocalDate, today: LocalDate = LocalDate.now()): String = when (day) {
+    today -> stringResource(R.string.today_date, day.format(LONG_DAY))
+    today.plusDays(1) -> stringResource(R.string.tomorrow_date, day.format(LONG_DAY))
+    else -> day.format(if (day.year == today.year) LONG_DAY else DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL))
+}
+
+fun shortDay(day: LocalDate, today: LocalDate = LocalDate.now()): String = day.format(DateTimeFormatter.ofPattern(if (day.year == today.year) "EEE d MMM" else "d MMM yyyy"))

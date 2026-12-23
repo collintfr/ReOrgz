@@ -1,0 +1,45 @@
+# How we test
+
+Tests exist to find real problems. If a test never catches anything, delete it.
+
+| Module | Kind of test | Limit |
+|---|---|---|
+| `:liborgzly` | Property tests, and a comparison with Emacs | 45 tests, 30 seconds |
+| `:core` | Property tests, and examples for alarms and sync | 70 tests, 30 seconds |
+| `:app` outer layer | Unit tests with real WebDAV, Git and Syncthing servers | 20 tests, 30 seconds |
+| `:app` scenarios | One real task from start to end | 20 tests, 90 seconds |
+| Emulator | The folder picker, an update, an alarm, a restart, and another alarm | 4 tests, 12 minutes |
+
+Going over a limit isn't allowed without a reason in `docs/DECISIONS.md`. First look for a
+test to remove or join with another.
+
+## Before you add a test
+
+1. Can a wrong change make it fail? If not, don't write it.
+2. Does another test already fail for the same reason? If so, extend that one.
+3. Is it about a decision? Move the decision into `:core` and write a property.
+4. Is it about what a person does? Write a scenario, and name it after what they do.
+
+Don't test getters, layouts, or that a library works.
+
+## Find tests that catch nothing
+
+    nix run .#mutate
+    nix develop --command ./gradlew :core:mutationTest -Pmutate=Alarms
+
+This plants small bugs in the code and runs the tests. Look at
+`build/reports/mutation/index.html` in each module. Two lists matter:
+
+- **Bugs that survive** show code that no test checks.
+- **Tests that catch no bug** are the ones to delete.
+
+## Pictures of every screen
+
+    nix develop --command ./gradlew :app:testDebugUnitTest -Dscreenshots=$PWD/build/screens
+
+## Try Thoughty with a real model
+
+This sends made-up notes, never yours. Set the key in your network proxy or in the test.
+
+    nix develop --command ./gradlew :app:testDebugUnitTest --tests '*LiveThoughty*' \
+        -Dlive.agent=nvidia/nemotron-3.5-lightning:free

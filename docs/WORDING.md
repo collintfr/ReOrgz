@@ -1,0 +1,56 @@
+# Words
+
+ReOrgz uses plain language. See `AGENTS.md`, rule 1. This page lists the words to use, so
+one thing has the same name on every screen.
+
+## Words we use
+
+| Word | What it means |
+|---|---|
+| Notebook | One org file |
+| Note | A heading with its text. Org calls it an entry or a headline. |
+| Task | A note with a state, such as "To do" |
+| Start date | Org's `SCHEDULED` |
+| Due date | Org's `DEADLINE` |
+| Repeats | Org's repeaters: `+`, `++` and `.+` |
+| Last date | The end of a repeat, in the `REPEAT_UNTIL` property |
+| Tag | An org tag |
+| Archive | A file next to the notebook that holds finished notes |
+| Alarm | Rings over the lock screen until you stop it |
+| Reminder | A notification |
+| Way to sync | Syncthing, WebDAV or Git |
+| Thoughty | The agent. Never "the AI" or "the assistant". |
+| Suggestion | A change that Thoughty wants to make. You approve or reject it. |
+| Review | A regular look over your notes by Thoughty |
+
+## Words we avoid
+
+The build fails if app text uses a word on the left.
+
+| Avoid | Use |
+|---|---|
+| headline | note |
+| submit | send |
+| OK | the name of the action |
+| invalid | isn't valid |
+| failed to | couldn't |
+| unable to | can't |
+| error | problem |
+| abort | stop |
+| terminate | stop |
+| execute | run |
+| configure | set up |
+| configuration | settings |
+| authenticate | sign in |
+| authentication | sign-in |
+| credentials | user name and password |
+| synchronize | sync |
+| synchronization | sync |
+| utilize | use |
+| enable | turn on |
+| disable | turn off |
+| modify | change |
+| please | (leave it out) |
+| in order to | to |
+| prior to | before |
+| assistant | Thoughty |

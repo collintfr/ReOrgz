@@ -1,0 +1,454 @@
+# Decisions
+
+These are the choices I made while building ReOrgz. **The owner reviewed each
+one before it went into `main`.**
+
+They approved 1 to 39, some with changes, and then approved
+[40 to 50](#new-decisions-from-your-changes), which came from those changes.
+[51 to 55](#releases-and-updates) cover releases and updates, and they approved those too.
+
+## The ones that affect you most
+
+### 1. Every note change by Thoughty needs a card
+
+- **Choice:** Thoughty can read, search, ask and send reminders freely. It can't change a notebook without your approval. Suggestions from one request share a card. You clear the ones you don't want and approve the rest with one press. One undo takes back the whole batch.
+- **Why:** You asked for fewer presses and cards that are easy to read.
+- **To change it later:** Easy
+- **Status:** Changed as you asked
+
+### 2. Limits on Thoughty
+
+- **Choice:** You can set every limit in the app. At first, Thoughty sends at most 5 reminders a day and none from 22:00 to 8:00. It takes 16 steps for each request and gets about 60,000 characters of the chat.
+- **Why:** You asked to set all of the limits yourself.
+- **To change it later:** Easy
+- **Status:** Changed as you asked
+
+### 3. Reviews are off until you turn them on
+
+- **Choice:** Reviews are off until you turn them on. The setup pages show them, along with the folder, alarms, sync and the model.
+- **Why:** You asked for setup pages.
+- **To change it later:** Easy
+- **Status:** Changed as you asked
+
+### 4. Voice notes go to the inbox first
+
+- **Choice:** ReOrgz saves your words, then Thoughty suggests notes. The first copy stays in your inbox until you delete it.
+- **Why:** You lose nothing if the model fails.
+- **Other option:** Saving only what Thoughty suggests.
+- **To change it later:** Easy
+- **Status:** Approved for now. You want to try the inbox first.
+
+### 5. Only a note's own `:alarm:` tag rings
+
+- **Choice:** A note doesn't ring because its parent has the tag.
+- **Why:** One tag on a heading could set off many alarms.
+- **Other option:** Passing the tag down, as org does with other tags.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 6. An alarm rings for the next date even if the last one isn't done
+
+- **Choice:** A repeating alarm keeps ringing on each new date.
+- **Why:** A wake-up alarm must ring tomorrow even if you forget to mark today done.
+- **Other option:** Waiting until you finish the task.
+- **To change it later:** Medium
+- **Status:** Approved
+
+### 7. The way out of a code or item alarm
+
+- **Choice:** You can match a slider, tap 25 numbers in order, or write a reason. The slider starts at 10 matches, and the reason at 150 words. You choose which ones ReOrgz offers. Each one can also be the normal way to stop an alarm.
+- **Why:** You asked for the choices that QRAlarm has, and for the numbers task.
+- **To change it later:** Easy
+- **Status:** Changed as you asked
+
+### 8. Alarm volume and sound
+
+- **Choice:** The alarm rings at your phone's alarm volume from the start. When you scan, the sound drops low for 30 seconds, once for each ring.
+- **Why:** You asked for this.
+- **To change it later:** Easy
+- **Status:** Changed as you asked
+
+### 9. Late alarms
+
+- **Choice:** If the phone was off and an alarm is more than 60 minutes late, you get a "Missed alarm" notification. It doesn't ring.
+- **Why:** An old alarm at a random time is no help.
+- **Other option:** Always ringing.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 10. Sync stops before it deletes many files
+
+- **Choice:** If sync wants to delete at least 3 files and at least half of them, it waits for your approval.
+- **Why:** An empty server or folder is usually a mistake.
+- **Other option:** Always following the server.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 11. When sync tells you about problems
+
+- **Choice:** The wait between tries grows from 30 seconds to 6 hours. You hear about a sign-in or setup problem at once, and about other problems after 1 hour. Being offline doesn't count as a failure.
+- **Why:** You asked to hear about problems sooner.
+- **To change it later:** Easy
+- **Status:** Changed as you asked
+
+### 12. ReOrgz uses only one folder
+
+- **Choice:** You pick one folder in Android's folder picker. ReOrgz can't see anything else.
+- **Why:** You asked for access to only one folder.
+- **To change it later:** Hard
+- **Status:** Changed as you asked
+
+### 13. Colors
+
+- **Choice:** The app follows your phone's colors and its light or dark setting. Dark mode is pure black. If you turn off the phone's colors, you get black and green.
+- **Why:** It matches your home screen.
+- **Other option:** Always black and green.
+- **To change it later:** Easy
+- **Status:** Approved
+
+## Org files
+
+### 14. A new org library
+
+- **Choice:** ReOrgz has its own parser. It keeps each byte that you don't change.
+- **Why:** Orgzly's library changes spacing when it saves.
+- **Other option:** Orgzly's `org-java`.
+- **To change it later:** Hard
+- **Status:** Approved
+
+### 15. Your files are the only copy
+
+- **Choice:** ReOrgz keeps notes in memory and has no database. An alarm isn't linked to a note. The note itself holds the date and the alarm tag. Links to notes and files now open when you tap them.
+- **Why:** You asked how links work, and I found that links to notes didn't open.
+- **To change it later:** Medium
+- **Status:** Changed as you asked
+
+### 16. Dates move as in Emacs
+
+- **Choice:** One month after January 31 is March 3.
+- **Why:** The same file gives the same result in both apps.
+- **Other option:** The last day of the month.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 17. New repeats use `++`
+
+- **Choice:** New repeats use `++`, which skips the dates you missed. You can pick another kind. The app explains each kind and shows its next date.
+- **Why:** You asked for clear descriptions of all three kinds.
+- **To change it later:** Easy
+- **Status:** Changed as you asked
+
+### 18. The end of a repeat
+
+- **Choice:** The `REPEAT_UNTIL` property holds the last date. ReOrgz marks the task done after the last one. A date already in the file always counts, even if it's after the end.
+- **Why:** Org has no end date, and a property doesn't break other apps.
+- **Other option:** A special date format.
+- **To change it later:** Medium
+- **Status:** Approved
+
+### 19. Emacs doesn't know about the end date
+
+- **Choice:** If you finish a task in Emacs, it keeps repeating until you finish it in ReOrgz.
+- **Why:** Only a change to your Emacs setup could fix this.
+- **Other option:** Giving you an Emacs script. I can write one if you want it.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 20. Done tasks get a closed date
+
+- **Choice:** ReOrgz adds `CLOSED`. For repeats, it sets `LAST_REPEAT` and adds a line to `LOGBOOK`.
+- **Why:** Emacs does the same with common settings.
+- **Other option:** No record.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 21. An extra property, `ALARM_DAYS`
+
+- **Choice:** It limits an alarm to some weekdays. The plan didn't have it.
+- **Why:** "Weekdays only" is a common need, and org can't repeat that way.
+- **Other option:** Five separate alarms.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 22. Day names in dates are in English
+
+- **Choice:** `<2026-12-24 Thu>` stays the same in any phone language.
+- **Why:** Emacs and other apps expect it.
+- **Other option:** Your phone's language.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 23. Old text encodings stay until you convert them
+
+- **Choice:** A file that isn't UTF-8 stays as it is. You can convert it from the notebook's menu. You see a preview first, and you can undo it.
+- **Why:** You asked for a way to convert.
+- **To change it later:** Easy
+- **Status:** Changed as you asked
+
+### 24. Undo goes back 50 steps
+
+- **Choice:** Undo merges, so it keeps newer changes from sync. It resets when the app closes.
+- **Why:** It's enough for mistakes.
+- **Other option:** Saving undo steps in a file.
+- **To change it later:** Easy
+- **Status:** Approved
+
+## Sync
+
+### 25. One folder, several ways to sync
+
+- **Choice:** You can use Syncthing, WebDAV and Git together, for the same folder.
+- **Why:** It's simple, and the merge rules are the same for all.
+- **Other option:** A sync setting for each notebook, as in Orgzly.
+- **To change it later:** Hard
+- **Status:** Approved
+
+### 26. Merges go note by note
+
+- **Choice:** ReOrgz asks you only when both sides change the same part of the same note. For a closed date, it keeps the later one.
+- **Why:** Most changes don't really clash.
+- **Other option:** Merging line by line.
+- **To change it later:** Hard
+- **Status:** Approved
+
+### 27. Syncthing conflict files
+
+- **Choice:** ReOrgz merges each conflict file and then deletes it. If it can't tell which side deleted something, it keeps both.
+- **Why:** Syncthing doesn't keep the version that both started from.
+- **Other option:** Leaving the files for you.
+- **To change it later:** Medium
+- **Status:** Approved
+
+### 28. Where Git keeps its data
+
+- **Choice:** In the app's private storage, not in your notebooks folder. See decision 40.
+- **Why:** Syncthing must not copy a Git folder. It causes damage.
+- **Other option:** A `.git` folder next to your notes.
+- **To change it later:** Medium
+- **Status:** Approved
+
+### 29. Other files in Git
+
+- **Choice:** If a file that isn't org changes on both sides, ReOrgz keeps both. The server's copy gets "(from server)" in its name.
+- **Why:** It can't merge pictures.
+- **Other option:** Asking you.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 30. The first SSH connection
+
+- **Choice:** ReOrgz trusts a server the first time and remembers it. If its identity changes, sync stops and tells you.
+- **Why:** Most SSH apps work this way.
+- **Other option:** Showing you the fingerprint first.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 31. Home servers
+
+- **Choice:** ReOrgz allows addresses with no encryption (`http://`) and certificates that you add to the phone.
+- **Why:** Home servers and local models often need them. Use them only on a network you trust.
+- **Other option:** Only secure addresses.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 32. Syncthing's certificate
+
+- **Choice:** ReOrgz accepts Syncthing's own certificate only when Syncthing runs on this phone.
+- **Why:** Syncthing makes its own certificate, which Android doesn't trust. The connection never leaves the phone.
+- **Other option:** Asking you to install the certificate.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 33. No copies of passwords or settings in Google backups
+
+- **Choice:** Passwords and keys are encrypted on the phone and stay there.
+- **Why:** A backup could leak them. You set up sync again on a new phone.
+- **Other option:** Android's backup.
+- **To change it later:** Easy
+- **Status:** Approved
+
+## How it's built
+
+### 34. Android 12 to 16
+
+- **Choice:** The app needs Android 12 and is made for Android 16.
+- **Why:** You chose Android 12 or later.
+- **Other option:** Newer rules, which would add work with no gain.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 35. Fewer libraries
+
+- **Choice:** The app has no Room, Hilt or media3. It uses Android's own player.
+- **Why:** The code is shorter and builds faster.
+- **Other option:** The same set as QRAlarm.
+- **To change it later:** Medium
+- **Status:** Approved
+
+### 36. Alarms work before the first unlock
+
+- **Choice:** The phone keeps the next 3 rings for each alarm in storage that opens before you unlock it. It holds the titles of those notes.
+- **Why:** An alarm must ring after an overnight restart.
+- **Other option:** Ringing only after you unlock.
+- **To change it later:** Medium
+- **Status:** Approved
+
+### 37. The app file is about 107 MB
+
+- **Choice:** Most of it is code to recognize objects and labels, sounds, and libraries that I didn't shrink.
+- **Why:** Shrinking can break Git and the camera code in ways that only a phone shows.
+- **Other option:** Shrinking the code later.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 38. The app's own signing key
+
+- **Choice:** I made a key and sent it only to you. It isn't in Git.
+- **Why:** Updates install over the old app only with the same key.
+- **Other option:** A key in GitHub's secrets. You can add it later.
+- **To change it later:** Easy
+- **Status:** Approved. `docs/RELEASES.md` explains how to change the key later.
+
+### 39. Not included
+
+- **Choice:** Clock tables, habit graphs, running code, LaTeX, Dropbox and your phone's calendar. ReOrgz keeps org text that uses them.
+- **Why:** The plan left them out.
+- **Other option:** Adding them later.
+- **To change it later:** Easy
+- **Status:** Approved
+
+## New decisions from your changes
+
+Your changes to the first 39 led to these choices.
+
+### 40. Git works on a private copy of your notes
+
+- **Choice:** ReOrgz copies changes between your folder and Git's copy at each sync. Hidden files, such as `.gitignore`, stay only in Git's copy. Git also waits for your approval before it deletes many files.
+- **Why:** Git can't work inside a folder from Android's picker. A copy uses more space.
+- **Other option:** Leaving Git out.
+- **To change it later:** Hard
+- **Status:** Approved
+
+### 41. A different folder starts sync from the beginning
+
+- **Choice:** If you pick another folder, ReOrgz forgets what it synced before. The next sync joins both sides and deletes nothing.
+- **Why:** Otherwise, notes that aren't in the new folder would look deleted.
+- **Other option:** Asking you each time.
+- **To change it later:** Medium
+- **Status:** Approved
+
+### 42. A safety copy before each save
+
+- **Choice:** ReOrgz keeps the old and new text until a save is complete. If a save stops halfway, it repairs the file the next time it reads the folder.
+- **Why:** Android can't replace a file from the picker in one step.
+- **Other option:** No copy, with a small risk of a damaged note.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 43. When the ways out apply
+
+- **Choice:** They stop only alarms that need the camera. If you turn all three off, ReOrgz still offers all three. A written reason may be 50 words over your minimum.
+- **Why:** An alarm must always have a way to stop it.
+- **Other option:** Allowing an alarm with no way out.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 44. Scanning also stops the shaking
+
+- **Choice:** The phone doesn't vibrate during the 30 seconds of low sound.
+- **Why:** It's hard to scan with a phone that shakes.
+- **Other option:** Keeping the vibration on.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 45. A warning about low alarm volume
+
+- **Choice:** Settings and setup warn you if your alarm volume is under a quarter. ReOrgz doesn't change it.
+- **Why:** ReOrgz no longer raises the volume, so you could miss an alarm.
+- **Other option:** No warning.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 46. Changes that you clear count as rejected
+
+- **Choice:** When you approve a batch, Thoughty hears which changes you cleared, but not why. Press "Reject" to give a reason.
+- **Why:** The card closes in one press.
+- **Other option:** Keeping those changes open.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 47. The range of Thoughty's limits
+
+- **Choice:** You can set 4 to 50 steps and 10,000 to 500,000 characters.
+- **Why:** Lower values break most requests. Higher ones are more than most models accept.
+- **Other option:** Any number.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 48. Where links go
+
+- **Choice:** A link to a note opens the first note that matches. A link to another file, such as a picture, opens it in another app.
+- **Why:** Org has no rule for two notes with the same title. Links with an ID are exact.
+- **Other option:** Asking you which note you mean.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 49. You choose the old encoding
+
+- **Choice:** To convert a notebook, you pick the language of its text from 8 choices.
+- **Why:** ReOrgz can't detect old encodings with certainty.
+- **Other option:** A guess that may be wrong.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 50. Setup needs a folder
+
+- **Choice:** You can skip every setup step except the folder.
+- **Why:** ReOrgz can't show or save notes without one.
+- **Other option:** A private folder in the app.
+- **To change it later:** Easy
+- **Status:** Approved
+
+## Releases and updates
+
+You asked for releases through semantic-release and for update checks in the app.
+
+### 51. The first release is 1.0.0
+
+- **Choice:** semantic-release always starts there. Later versions follow the commit messages.
+- **Why:** It's the tool's rule.
+- **Other option:** Marking today's version as 0.2.0 first, so that the next one is 0.3.0.
+- **To change it later:** Hard after the first release
+- **Status:** Approved
+
+### 52. Every merge into `main` can make a release
+
+- **Choice:** GitHub first runs every check, including the phone test. If the commits hold no feature or fix, there's no release.
+- **Why:** You get each fix at once.
+- **Other option:** Releasing only when you press a button.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 53. GitHub holds your signing key
+
+- **Choice:** `nix run .#setup-key` adds the key and its password as GitHub secrets. Only a push to `main` uses them.
+- **Why:** GitHub can't sign the app without them.
+- **Other option:** Signing each release on your computer.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 54. The app asks before it updates
+
+- **Choice:** ReOrgz checks GitHub once a day and tells you once about each new version. It downloads and installs only when you press the button, and Android asks you to confirm.
+- **Why:** An update should never surprise you. You can turn off the daily check.
+- **Other option:** Installing new versions without asking.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 55. ReOrgz can ask Android to install apps
+
+- **Choice:** The app needs this permission to install its own updates. It accepts a download only if it matches GitHub's checksum, and Android accepts it only with your key.
+- **Why:** Without the permission, you would download and open each file yourself.
+- **Other option:** A link to the releases page.
+- **To change it later:** Easy
+- **Status:** Approved

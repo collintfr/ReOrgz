@@ -1,0 +1,642 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Common buttons -->
+    <string name="back">Back</string>
+    <string name="cancel">Cancel</string>
+    <string name="undo">Undo</string>
+    <string name="edit">Edit</string>
+    <string name="delete">Delete</string>
+    <string name="move">Move</string>
+    <string name="rename">Rename</string>
+    <string name="restore">Restore</string>
+    <string name="archive">Archive</string>
+    <string name="search">Search</string>
+    <string name="settings">Settings</string>
+    <string name="more_actions">More actions</string>
+    <string name="less">Less</string>
+    <string name="more">More</string>
+    <string name="name">Name</string>
+    <string name="title">Title</string>
+    <string name="text">Text</string>
+    <string name="address">Address</string>
+    <string name="all">All</string>
+    <string name="none">None</string>
+    <string name="off">Off</string>
+    <string name="never">Never</string>
+    <string name="other">Other</string>
+    <string name="earlier">Earlier</string>
+    <string name="later">Later</string>
+    <string name="minutes">%1$d min</string>
+    <string name="copied">Copied</string>
+
+    <!-- Main screens -->
+    <string name="notebooks">Notebooks</string>
+    <string name="sync">Sync</string>
+    <string name="today_date">Today, %1$s</string>
+    <string name="tomorrow_date">Tomorrow, %1$s</string>
+    <string name="nothing_today">Nothing is planned for today.</string>
+    <string name="note_gone">This note isn\'t here anymore. It may have moved or been deleted.</string>
+
+    <!-- Calendar -->
+    <string name="month">Month</string>
+    <string name="week">Week</string>
+    <string name="day">Day</string>
+    <string name="week_of">Week of %1$s</string>
+    <string name="drag_hint">To change a date, hold a task and drag it to another day.</string>
+    <string name="moved_to_day">Moved to %1$s</string>
+
+    <!-- Notebooks -->
+    <string name="no_notebooks">You have no notebooks yet. Create one, or add org files to your notebooks folder.</string>
+    <string name="new_notebook">New notebook</string>
+    <string name="create_notebook">Create notebook</string>
+    <string name="rename_notebook">Rename notebook</string>
+    <string name="name_taken">You can\'t use this name. Another notebook may have it. Try a different name.</string>
+    <string name="delete_notebook_title">Delete this notebook?</string>
+    <string name="delete_notebook_text">This deletes the file %1$s. If you sync, it also goes from your other devices.</string>
+    <string name="open_archive">Open archive</string>
+    <string name="archive_of">Archive of %1$s</string>
+    <string name="history">History</string>
+    <string name="empty_notebook">This notebook is empty. Add your first note.</string>
+    <string name="change_order">Change order</string>
+    <string name="stop_ordering">Stop changing order</string>
+    <string name="move_up">Move up</string>
+    <string name="move_down">Move down</string>
+    <string name="level_up">Move out</string>
+    <string name="level_down">Move in</string>
+    <string name="open_heading">Show notes inside</string>
+    <string name="close_heading">Hide notes inside</string>
+
+    <!-- Notes -->
+    <string name="no_title">(no title)</string>
+    <string name="save_note">Save note</string>
+    <string name="note_saved">Note saved</string>
+    <string name="not_saved">ReOrgz couldn\'t save the note. Check that it can use your notebooks folder.</string>
+    <string name="file_problem">ReOrgz couldn\'t use a file. Check your free space and your notebooks folder.</string>
+    <string name="plain_note">Note</string>
+    <string name="state_todo">To do</string>
+    <string name="state_done">Done</string>
+    <string name="mark_open">Mark not done</string>
+    <string name="marked_done">Marked done</string>
+    <string name="marked_open">Marked not done</string>
+    <string name="done_next_date">Done. The next one is %1$s.</string>
+    <string name="due">Due</string>
+    <string name="repeats">Repeats</string>
+    <string name="set_dates">Set dates</string>
+    <string name="set_tags">Set tags</string>
+    <string name="set_alarm">Set alarm</string>
+    <string name="alarm_on">Alarm is on</string>
+    <string name="priority">Priority</string>
+    <string name="priority_is">Priority %1$s</string>
+    <string name="repeats_until">Repeats until %1$s</string>
+    <string name="add_text">Add text</string>
+    <string name="notes_inside">Notes inside</string>
+    <string name="new_inside">New note inside</string>
+    <string name="add_note">Add note</string>
+    <string name="properties">Properties</string>
+    <string name="edit_org_text">Edit org text</string>
+    <string name="show_in_notebook">Show in notebook</string>
+    <string name="restored">Restored</string>
+    <string name="archived">Archived</string>
+    <string name="deleted">Deleted</string>
+    <string name="delete_entry_title">Delete this note?</string>
+    <string name="delete_entry_text">This deletes \"%1$s\" and all notes inside it.</string>
+    <string name="moved">Moved</string>
+    <string name="move_to">Move to</string>
+    <string name="find_place">Find a notebook or note</string>
+    <string name="save_in">Save in: %1$s</string>
+    <string name="task">Task</string>
+
+    <!-- Dates and repeats -->
+    <string name="when_title">When</string>
+    <string name="start_date">Start date</string>
+    <string name="due_date">Due date</string>
+    <string name="start_date_hint">The start date is the day you plan to work on this. Org calls it \"scheduled\".</string>
+    <string name="due_date_hint">The due date is the last day to finish this. Org calls it \"deadline\".</string>
+    <string name="this_weekend">This weekend</string>
+    <string name="next_week">Next week</string>
+    <string name="pick_date">Pick a date</string>
+    <string name="no_date">No date</string>
+    <string name="use_date">Use this date</string>
+    <string name="use_time">Use this time</string>
+    <string name="remove_date">Remove date</string>
+    <string name="add_time">Add a time</string>
+    <string name="remove_time">Remove time</string>
+    <string name="show_early">How early to show it in your agenda</string>
+    <string name="org_text">Org text</string>
+    <string name="save_dates">Save dates</string>
+    <string name="repeat_question">Does it repeat?</string>
+    <string name="every_hour">Every hour</string>
+    <string name="every_day">Every day</string>
+    <string name="every_week">Every week</string>
+    <string name="every_month">Every month</string>
+    <string name="every_year">Every year</string>
+    <string name="every_n">Every %1$s</string>
+    <string name="late_question">If you finish late, when is the next one?</string>
+    <string name="late_example">For example, it is planned for %1$s and you finish on %2$s.</string>
+    <string name="late_next">Keep to the pattern</string>
+    <string name="late_every">Catch up on every date</string>
+    <string name="late_from_done">Count from the day you finish</string>
+    <string name="late_next_about">You skip the dates you missed. Good for bills and weekly tasks.</string>
+    <string name="late_every_about">You get each date, even if it has passed. Good when you must do every one.</string>
+    <string name="late_from_done_about">The wait starts again when you finish. Good for watering plants or a haircut.</string>
+    <string name="next_one">Next one: %1$s</string>
+    <string name="ends_question">When does it end?</string>
+    <string name="last_date">Last date: %1$s</string>
+    <string name="pick_last_date">Pick a last date</string>
+    <string name="ends_too_early">The last date is before the first one. Pick a later date.</string>
+    <string name="ends_hint">When you finish the last one, ReOrgz marks the task done. Emacs keeps this date but doesn\'t stop the repeat.</string>
+    <string name="next_dates">Next dates</string>
+
+    <!-- Tags -->
+    <string name="find_or_add_tag">Find or add a tag</string>
+    <string name="add_tag">Add tag \"%1$s\"</string>
+    <string name="remove_tag">Remove tag %1$s</string>
+    <string name="recent_tags">Recent tags</string>
+    <string name="common_tags">Common tags</string>
+    <string name="action_tags">Tags that do something</string>
+    <string name="save_tags">Save tags</string>
+    <string name="tag_alarm">Rings an alarm</string>
+    <string name="tag_notify">Always reminds you</string>
+    <string name="tag_nag">Reminds you again until you act</string>
+    <string name="tag_silent">Reminds you with no sound</string>
+
+    <!-- Alarms -->
+    <string name="ring_alarm">Ring an alarm</string>
+    <string name="alarm_needs_date">This note needs a date before it can ring. Set a date first.</string>
+    <string name="ring_at">Ring at</string>
+    <string name="every_date">Every date</string>
+    <string name="alarm_all_day">This date has no time, so the alarm rings at %1$s.</string>
+    <string name="how_early">How early</string>
+    <string name="on_time">On time</string>
+    <string name="early">%1$s before</string>
+    <string name="how_to_stop">How to stop the alarm</string>
+    <string name="stop_button">Press a button</string>
+    <string name="stop_code">Scan a code</string>
+    <string name="stop_object">Show an object</string>
+    <string name="stop_items">Show your items</string>
+    <string name="stop_slider">Match a slider</string>
+    <string name="stop_numbers">Tap numbers in order</string>
+    <string name="stop_reason">Write a reason</string>
+    <string name="add_code">Add a code</string>
+    <string name="add_item">Add an item</string>
+    <string name="choose_code">Choose a code, or add one.</string>
+    <string name="choose_item">Choose at least one item, or add one.</string>
+    <string name="stop_object_hint">You show this kind of object to the camera. Any one works.</string>
+    <string name="stop_items_hint">You show each item you choose to the camera. ReOrgz knows an item by the words on its label.</string>
+    <string name="sound">Sound</string>
+    <string name="sound_guitar">Gentle guitar</string>
+    <string name="sound_kalimba">Kalimba</string>
+    <string name="sound_classic">Classic alarm</string>
+    <string name="sound_clock">Alarm clock</string>
+    <string name="sound_horn">Air horn</string>
+    <string name="sound_rooster">Rooster</string>
+    <string name="play_sound">Play sound</string>
+    <string name="stop_sound">Stop sound</string>
+    <string name="snooze">Snooze</string>
+    <string name="snooze_off">No snooze</string>
+    <string name="ring_days">Ring only on these days</string>
+    <string name="ring_days_hint">If you choose none, the alarm rings on every date.</string>
+    <string name="save_alarm">Save alarm</string>
+    <string name="show_to_stop">To stop the alarm, show this to the camera: %1$s</string>
+    <string name="open_camera">Open camera</string>
+    <string name="cant_scan">I can\'t scan it</string>
+    <string name="missing_stop_way">This phone doesn\'t have the code or item for this alarm. Choose another way to stop it.</string>
+    <string name="reason_text">Explain why you need to stop the alarm this way. Write %1$d to %2$d words in full sentences.</string>
+    <string name="choose_way_out">Choose another way to stop the alarm.</string>
+    <string name="slider_hint">Move the slider to the target, then lift your finger.</string>
+    <string name="slider_target">Target: %1$d</string>
+    <plurals name="matches_left"><item quantity="one">%1$d more match</item><item quantity="other">%1$d more matches</item></plurals>
+    <plurals name="matches"><item quantity="one">%1$d match</item><item quantity="other">%1$d matches</item></plurals>
+    <string name="numbers_hint">Tap the numbers in order, from 1 to %1$d.</string>
+    <string name="next_number">Next: %1$d</string>
+    <string name="ways_out">If you can\'t scan</string>
+    <string name="ways_out_hint">Choose the other ways that can stop a camera alarm. If you turn all of them off, ReOrgz offers all three.</string>
+    <string name="your_reason">Your reason</string>
+    <string name="reason_problem">Use real sentences. Don\'t repeat the same words, and don\'t write too much.</string>
+    <string name="use_reason">Use this reason</string>
+    <string name="stop_and_done">Stop and mark done</string>
+    <string name="wrong_code">This is a different code. Try again.</string>
+    <string name="recognition_problem">The camera can\'t recognize things right now. Try again, or tap \"I can\'t scan it\".</string>
+
+    <!-- Ways to stop alarms -->
+    <string name="stop_ways">Ways to stop alarms</string>
+    <string name="stop_ways_about">Codes, items, and what to do if you can\'t scan</string>
+    <string name="stop_ways_hint">Your codes and items stay on this phone. Your org files hold only their names.</string>
+    <string name="codes">Codes</string>
+    <string name="items">Items</string>
+    <string name="camera_permission">ReOrgz needs the camera to scan. It doesn\'t save pictures.</string>
+    <string name="allow_camera">Allow camera</string>
+    <string name="camera_problem">The camera didn\'t start. Close other camera apps, then try again.</string>
+    <string name="light_on">Turn on light</string>
+    <string name="light_off">Turn off light</string>
+    <string name="scan_code_hint">Point the camera at a QR code or a barcode.</string>
+    <string name="learn_item_hint">Choose something with words on it, such as a bottle or a box. Hold the label inside the square, then start.</string>
+    <string name="start_learning">Learn this item</string>
+    <string name="learn_failed">ReOrgz couldn\'t read enough words. Use more light, move closer, or try another item.</string>
+    <string name="code_found">Code found</string>
+    <string name="item_found">Label read</string>
+    <string name="stop_name_hint">For example: coffee tin</string>
+    <string name="test_item">Now test it. Show the item to the camera.</string>
+    <string name="item_works">It works.</string>
+    <string name="save_code">Save code</string>
+    <string name="save_item">Save item</string>
+    <string name="scan_again">Scan again</string>
+
+    <!-- Search -->
+    <string name="search_label">Words or a search</string>
+    <string name="search_examples">Try these</string>
+    <string name="save_search">Save search</string>
+    <string name="delete_search">Delete this saved search</string>
+    <string name="example_open">Open tasks</string>
+    <string name="example_today">Starts today or earlier</string>
+    <string name="example_due">Due within 7 days and not done</string>
+    <string name="example_tag">Has the tag \"work\"</string>
+    <string name="example_words">In the notebook \"home\", with the word \"bill\"</string>
+    <string name="example_priority">Priority A, sorted by due date</string>
+
+    <!-- Org text editor -->
+    <string name="insert_heading">Heading</string>
+    <string name="insert_task">Task</string>
+    <string name="insert_checkbox">Checkbox</string>
+    <string name="insert_date">Date</string>
+    <string name="insert_link">Link</string>
+    <string name="leave">Leave without saving</string>
+    <string name="leave_title">Leave without saving?</string>
+    <string name="leave_text">You lose the changes you made here.</string>
+    <string name="editor_entry_problem">ReOrgz can\'t save this. Keep at least one heading, and start with a heading. The note may also have changed somewhere else.</string>
+    <string name="editor_conflict">This notebook changed somewhere else in the same place. Copy your text, go back, and open it again.</string>
+    <string name="line_problem">Line %1$d: %2$s</string>
+    <string name="problem_date">This date isn\'t valid.</string>
+    <string name="problem_drawer">This section needs a line with :END: to close it.</string>
+    <string name="problem_block">This block needs an #+END line to close it.</string>
+    <string name="problem_dates_place">Dates work only on the line right under a heading.</string>
+    <string name="problem_properties_place">Properties work only under a heading and its dates.</string>
+    <string name="problem_level">This heading has too many stars. Use one more than the heading above it.</string>
+    <string name="problem_end">This note has a last date but doesn\'t repeat.</string>
+
+    <!-- Updates -->
+    <string name="version_now">You have version %1$s.</string>
+    <string name="download_install">Download and install (%1$d MB)</string>
+    <string name="update_hint">Android asks you to confirm. The first time, it may also ask you to let ReOrgz install apps. Your notes and settings stay.</string>
+    <string name="update_checking">Looking for a new version…</string>
+    <string name="update_current">You have the latest version.</string>
+    <string name="update_downloading">Downloading…</string>
+    <string name="update_installing">Installing. ReOrgz closes when it\'s done.</string>
+    <string name="update_no_answer">ReOrgz can\'t reach GitHub. Check your connection, then try again.</string>
+    <string name="update_bad_file">The download isn\'t complete. Try again.</string>
+    <string name="update_not_installed">Android didn\'t install the update. Check your free space, then try again.</string>
+    <string name="check_updates">Check for updates</string>
+    <string name="update_daily">Check every day</string>
+    <string name="update_daily_hint">ReOrgz asks GitHub for the latest version and tells you about a new one. It sends nothing about you or your notes.</string>
+
+    <!-- Links and old files -->
+    <string name="link_gone">ReOrgz can\'t find what this link points to.</string>
+    <string name="link_no_app">Your phone has no app that can open this link.</string>
+    <string name="convert_utf8">Convert to UTF-8</string>
+    <string name="convert_about">This notebook uses an old way to store letters. UTF-8 works in every current app and with every language.</string>
+    <string name="text_language">Language of the text</string>
+    <string name="preview">Preview</string>
+    <string name="convert_check">Check that the letters look right. If they don\'t, choose another language.</string>
+    <string name="converted">Notebook converted</string>
+    <string name="enc_western">Western European</string>
+    <string name="enc_central">Central European</string>
+    <string name="enc_cyrillic">Cyrillic</string>
+    <string name="enc_greek">Greek</string>
+    <string name="enc_turkish">Turkish</string>
+    <string name="enc_japanese">Japanese</string>
+    <string name="enc_korean">Korean</string>
+    <string name="enc_chinese">Chinese</string>
+
+    <!-- Thoughty -->
+    <string name="thoughty_hello">Hi, I\'m Thoughty. I can plan your day, find notes and suggest changes. I show you each change, and you decide.</string>
+    <string name="thoughty_not_ready">Thoughty needs a model before it can help. You can use an online service or a model on your own computer.</string>
+    <string name="set_up_thoughty">Set up Thoughty</string>
+    <string name="try_plan">Help me plan today</string>
+    <string name="try_late">What is late, and what should I do about it?</string>
+    <string name="try_tidy">Which notes could I archive?</string>
+    <string name="ask_thoughty">Ask Thoughty</string>
+    <string name="send">Send</string>
+    <string name="thinking">Thoughty is thinking…</string>
+    <string name="stop_thinking">Stop</string>
+    <string name="try_again">Try again</string>
+    <string name="clear_chat">Clear chat</string>
+    <string name="clear_chat_title">Clear this chat?</string>
+    <string name="clear_chat_text">This deletes the messages and any suggestions you haven\'t answered. Your notes don\'t change.</string>
+    <string name="read_notes">Looked at your notes</string>
+    <string name="approve">Approve</string>
+    <plurals name="approve_changes"><item quantity="one">Approve %1$d change</item><item quantity="other">Approve %1$d changes</item></plurals>
+    <string name="reject_all">Reject all</string>
+    <string name="untick_hint">Clear the box next to any change you don\'t want. Thoughty drops it.</string>
+    <string name="changes_saved">Changes saved</string>
+    <string name="edit_not_a_note">Each change must stay one note that starts with a star.</string>
+    <string name="show_org">Show org text</string>
+    <string name="hide_org">Hide org text</string>
+    <string name="show_note">Show note</string>
+    <string name="from_to">From %1$s to %2$s</string>
+    <string name="state">State</string>
+    <string name="repeats_to">Last date</string>
+    <string name="tags">Tags</string>
+    <string name="approved">Approved</string>
+    <string name="reject">Reject</string>
+    <string name="rejected">Rejected</string>
+    <string name="reject_reason">Why? (optional)</string>
+    <string name="expired">Expired because the note changed</string>
+    <string name="answered">Answered</string>
+    <string name="undo_edit">Undo my edits</string>
+    <string name="your_answer">Your answer</string>
+    <string name="send_answer">Send answer</string>
+    <string name="change_create">Add a note</string>
+    <string name="change_update">Change a note</string>
+    <string name="change_move">Move a note</string>
+    <string name="change_archive">Archive a note</string>
+    <string name="change_delete">Delete a note</string>
+
+    <!-- Voice notes -->
+    <string name="voice_permission">ReOrgz needs the microphone to turn your speech into a note.</string>
+    <string name="allow_mic">Allow microphone</string>
+    <string name="listening">Listening…</string>
+    <string name="stop_listening">Stop listening</string>
+    <string name="speak_more">Speak more</string>
+    <string name="your_words">Your words</string>
+    <string name="save_and_ask">Save and ask Thoughty for notes</string>
+    <string name="save_only">Save note only</string>
+    <string name="voice_working">Turning your speech into text…</string>
+    <string name="voice_no_mic">The microphone didn\'t start. Close other apps that use it, then try again.</string>
+    <string name="voice_missing">This phone can\'t turn speech into text. Add a speech service in Thoughty\'s settings.</string>
+    <string name="voice_language">Your phone needs to download your language for speech. Open the phone\'s speech settings.</string>
+    <string name="voice_problem">ReOrgz couldn\'t hear that. Try again.</string>
+    <string name="voice_server_problem">The speech service didn\'t answer. Check it in Thoughty\'s settings, or try again.</string>
+
+    <!-- Thoughty settings -->
+    <string name="thoughty_settings">Thoughty settings</string>
+    <string name="thoughty_about">Choose a model, and set how Thoughty works</string>
+    <string name="thoughty_setup_about">Thoughty works with any service that uses the OpenAI format, including a model on your home network.</string>
+    <string name="connection">Connection</string>
+    <string name="model_address_hint">For a model at home, use your computer\'s address. The address usually ends with /v1.</string>
+    <string name="api_key">Key</string>
+    <string name="key_optional">Leave this empty if your service doesn\'t need a key.</string>
+    <string name="keep_secret">Saved. Leave this empty to keep it.</string>
+    <string name="save_key">Save key</string>
+    <string name="key_saved">Key saved</string>
+    <string name="model">Model</string>
+    <string name="model_hint">Choose a model that can use tools.</string>
+    <string name="show_models">Show models</string>
+    <string name="find_model">Find a model</string>
+    <string name="models_problem">ReOrgz couldn\'t get the list of models. Check the address and key, or type the model\'s name.</string>
+    <string name="privacy_hint">Thoughty sends the notes it reads to this service. Free online services may keep them. A model at home keeps them private.</string>
+    <string name="behavior">How Thoughty works</string>
+    <string name="instructions">Instructions</string>
+    <string name="instructions_hint">Tell Thoughty how to act, in your own words.</string>
+    <string name="use_default_text">Use the original text</string>
+    <string name="hidden_notebooks">Hidden notebooks</string>
+    <string name="hidden_hint">Thoughty can\'t see or change the notebooks you choose here.</string>
+    <string name="reviews">Regular reviews</string>
+    <string name="reviews_hint">Thoughty looks over your notes, suggests changes and asks about open tasks.</string>
+    <string name="reviews_off">No reviews</string>
+    <string name="review_text">What to do in a review</string>
+    <string name="at_time">At %1$s</string>
+    <string name="from_time">From %1$s</string>
+    <string name="to_time">Until %1$s</string>
+    <string name="thoughty_reminders">Reminders from Thoughty</string>
+    <string name="thoughty_reminders_hint">Thoughty can send you reminders without asking first. These limits always apply.</string>
+    <string name="per_day">Up to %1$d a day</string>
+    <string name="quiet_hours">Quiet hours</string>
+    <string name="limits">Limits</string>
+    <string name="limits_hint">Higher limits help with big requests, but they can cost more and take longer.</string>
+    <plurals name="steps"><item quantity="one">Up to %1$d step for each request</item><item quantity="other">Up to %1$d steps for each request</item></plurals>
+    <plurals name="characters"><item quantity="one">Send up to %1$,d character of the chat</item><item quantity="other">Send up to %1$,d characters of the chat</item></plurals>
+    <string name="voice_notes">Voice notes</string>
+    <string name="voice_hint">Your phone turns speech into text. To use your own Whisper service instead, add its address.</string>
+    <string name="voice_address">Speech service address (optional)</string>
+
+    <!-- Reminders -->
+    <string name="reminders_and_alarms">Reminders and alarms</string>
+    <string name="reminders_about">Choose what reminds you, when, and how</string>
+    <string name="remind_about">Remind me about</string>
+    <string name="remind_start">Start dates</string>
+    <string name="remind_due">Due dates</string>
+    <string name="remind_event">Other dates in notes</string>
+    <string name="usual_style">Usual style</string>
+    <string name="style_silent">Silent</string>
+    <string name="style_standard">Normal</string>
+    <string name="style_persistent">Stays until you act</string>
+    <string name="style_nag">Repeats until you act</string>
+    <string name="style_alarm">Full-screen alarm</string>
+    <string name="no_time">Dates with no time</string>
+    <string name="no_time_text">Remind me at</string>
+    <string name="rules">Rules</string>
+    <string name="rules_hint">A rule changes the style for one tag or notebook. The first rule that fits wins.</string>
+    <string name="rule_tag">Tag: %1$s</string>
+    <string name="rule_notebook">Notebook: %1$s</string>
+    <string name="add_rule">Add rule</string>
+    <string name="by_tag">By tag</string>
+    <string name="by_notebook">By notebook</string>
+    <string name="tag">Tag</string>
+    <string name="save_rule">Save rule</string>
+    <string name="morning_summary">Morning summary</string>
+    <string name="show_summary">Show a summary each day</string>
+    <string name="summary_hint">One notification lists what is planned and what is late.</string>
+    <string name="alarms">Alarms</string>
+    <string name="repeat_reminder">Time between repeated reminders</string>
+    <string name="phone_notice_settings">Open the phone\'s notification settings</string>
+
+    <!-- Settings -->
+    <string name="look">Look</string>
+    <string name="theme_system">Same as phone</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="phone_colors">Use the phone\'s colors</string>
+    <string name="phone_colors_hint">Colors come from your wallpaper and home screen.</string>
+    <string name="pure_black">Pure black in dark mode</string>
+    <string name="pure_black_hint">Uses a black background in place of dark gray.</string>
+    <string name="week_monday">Start the week on Monday</string>
+    <string name="new_notes">New notes</string>
+    <string name="inbox">Notebook for new notes</string>
+    <string name="inbox_hint">Quick notes and voice notes go here.</string>
+    <string name="notebooks_folder">Notebooks folder</string>
+    <string name="about_app">ReOrgz %1$s. Free software under the GPLv3 license. It uses code from QRAlarm and ideas from Orgzly.</string>
+    <string name="checks_title">Your phone needs a few changes</string>
+    <string name="open_phone_setting">Open phone setting</string>
+    <string name="check_files">ReOrgz can\'t open your notebooks folder. Choose it again.</string>
+    <string name="check_notices">Notifications are off, so you won\'t see reminders.</string>
+    <string name="check_exact">Alarms may ring late. Allow alarms and reminders.</string>
+    <string name="check_full">Alarms can\'t show over the lock screen. Allow full-screen notifications.</string>
+    <string name="check_volume">Your alarm volume is very low, so you may not hear alarms. Turn it up.</string>
+    <string name="checks_good">Your phone is ready for alarms.</string>
+    <string name="check_battery">The phone may stop ReOrgz to save battery. Allow it to run in the background.</string>
+
+    <!-- First steps -->
+    <string name="welcome_text">Your notes stay in plain org files that you own. Emacs and other org apps can open them.</string>
+    <string name="setup_step">Step %1$d of %2$d</string>
+    <string name="setup_folder">Choose your notebooks folder</string>
+    <string name="setup_reminders">ReOrgz can remind you with a notification or ring like an alarm clock.</string>
+    <string name="setup_style">This is how dates remind you. You can change it later for each tag or notebook.</string>
+    <string name="setup_stop_ways">You can also stop alarms with a code, an item or a small task. Look in Settings, under \"Ways to stop alarms\".</string>
+    <string name="setup_sync">You can keep your notes the same on all your devices. Use one of these ways, more than one, or none.</string>
+    <string name="setup_thoughty">Thoughty is a helper that plans, finds notes and suggests changes. You can skip this step and set it up later.</string>
+    <string name="finish_setup">Start using ReOrgz</string>
+    <string name="next">Next</string>
+    <string name="setup_again">Go through setup again</string>
+    <string name="setup_about">Folder, reminders, sync and Thoughty</string>
+    <string name="folder_about">The one folder that ReOrgz can use</string>
+    <string name="change_folder">Choose another folder</string>
+    <string name="folder_limits">Android doesn\'t let apps use the Download folder or the top of your storage. Pick a folder inside them, or create one.</string>
+    <string name="choose_folder">Choose a folder</string>
+    <string name="choose_folder_hint">Pick the folder that holds your org files. ReOrgz can\'t see anything outside it. If you use Syncthing, pick the folder it syncs.</string>
+
+    <!-- Sync -->
+    <string name="sync_about">Syncthing, WebDAV and Git</string>
+    <string name="sync_off">Sync is off. Choose a way to sync below.</string>
+    <string name="sync_now">Sync now</string>
+    <string name="syncing">Syncing…</string>
+    <string name="sync_ways">Ways to sync</string>
+    <string name="sync_often">Sync every</string>
+    <string name="only_me">Only when I ask</string>
+    <string name="sync_wait_hint">If sync fails, ReOrgz waits longer after each try, up to 6 hours. It tells you only if you need to act, or after 1 hour of failure.</string>
+    <string name="not_synced_yet">Not synced yet</string>
+    <string name="synced_at">Synced: %1$s</string>
+    <string name="fail_reach">ReOrgz can\'t reach the server.</string>
+    <string name="fail_server">The server had a problem.</string>
+    <string name="fail_sign_in">The server refused your sign-in. Check your user name and password or key.</string>
+    <string name="fail_setup">A setting needs your attention.</string>
+    <string name="next_try">Next try: %1$s.</string>
+    <string name="deletes_hint">This can happen when a server or folder is empty by mistake. ReOrgz waits until you allow it.</string>
+    <string name="allow_deletes">Delete these files</string>
+    <string name="conflicts">Choose a version</string>
+    <string name="conflicts_hint">These notes changed in two places at once. Nothing is lost.</string>
+    <string name="conflict_in">%1$s (%2$s)</string>
+    <string name="syncthing_no_folder">Syncthing doesn\'t share your notebooks folder yet. Add the folder in the Syncthing app.</string>
+    <string name="syncthing_status">%1$d%% up to date. %2$s connected.</string>
+    <string name="test_connection">Test connection</string>
+    <string name="testing">Testing…</string>
+    <string name="connection_works">The connection works.</string>
+    <string name="save_settings">Save settings</string>
+    <string name="user_name">User name</string>
+    <string name="password">Password</string>
+    <string name="webdav_about">WebDAV works with Nextcloud and many home servers.</string>
+    <string name="use_webdav">Sync with WebDAV</string>
+    <string name="webdav_address_hint">The full address of the folder that holds your org files.</string>
+    <string name="certificate">Server certificate (optional)</string>
+    <string name="certificate_hint">Only for a home server with its own certificate. Paste the text that starts with BEGIN CERTIFICATE.</string>
+    <string name="git_about">ReOrgz saves each change to a Git repository and gets changes from it.</string>
+    <string name="use_git">Sync with Git</string>
+    <string name="git_address_hint">For example: https://example.com/me/notes.git or git@example.com:me/notes.git</string>
+    <string name="git_user_hint">With a token, most services accept any name.</string>
+    <string name="token">Token or password</string>
+    <string name="token_hint">Create a token on your Git service and let it read and write this repository.</string>
+    <string name="ssh_key">SSH key</string>
+    <string name="ssh_key_hint">Add this public key to your Git service. The private key stays on this phone.</string>
+    <string name="create_key">Create key</string>
+    <string name="copy_key">Copy public key</string>
+    <string name="forget_server">Forget this server\'s identity</string>
+    <string name="branch">Branch</string>
+    <string name="branch_hint">Test the connection to see the branches on the server.</string>
+    <string name="author">Author</string>
+    <string name="author_hint">Git saves this name and email with each change.</string>
+    <string name="email">Email</string>
+    <string name="syncthing_about">The Syncthing app moves your files. ReOrgz watches the folder and merges changes that clash.</string>
+    <string name="use_syncthing">Work with Syncthing</string>
+    <string name="optional_status">Show Syncthing\'s status (optional)</string>
+    <string name="syncthing_key_hint">In Syncthing, open Settings and copy the API key.</string>
+
+    <!-- Changes in two places -->
+    <string name="choose_version">Choose a version</string>
+    <string name="conflict_about">%1$s changed in two places. Choose what to keep for each part.</string>
+    <string name="conflict_gone">Nothing is left to choose here.</string>
+    <string name="conflict_changed">The notebook changed while you were choosing. Look at the parts again.</string>
+    <string name="conflict_settled">Your choices are saved</string>
+    <string name="save_choices">Save choices</string>
+    <string name="keep_mine">Keep this phone\'s version</string>
+    <string name="keep_theirs">Keep the other version</string>
+    <string name="keep_both">Keep both</string>
+    <string name="deleted_text">(deleted)</string>
+    <string name="part_heading">The heading changed in both places.</string>
+    <string name="part_dates">The dates changed in both places.</string>
+    <string name="part_properties">The properties changed in both places.</string>
+    <string name="part_text">The text changed in both places.</string>
+    <string name="part_removed_here">You deleted this note here, but it changed in the other place.</string>
+    <string name="part_removed_there">The other place deleted this note, but it changed here.</string>
+    <string name="part_start">The start of the file changed in both places.</string>
+
+    <!-- History -->
+    <string name="history_of">History of %1$s</string>
+    <string name="no_history">This notebook has no history yet. Sync with Git first.</string>
+    <string name="history_diff_hint">These are the changes if you restore this version.</string>
+    <string name="restore_version">Restore this version</string>
+    <string name="restore_title">Restore this version?</string>
+    <string name="restore_text">This replaces the notebook with the older version. You can undo it.</string>
+    <string name="version_restored">Version restored</string>
+
+    <!-- Widget setup -->
+    <string name="agenda_widget">Agenda widget</string>
+    <string name="widget_resize_hint">To change the size, hold the widget on your home screen and drag its edges.</string>
+    <string name="days_to_show">Days to show</string>
+    <string name="rows_to_show">Rows to show</string>
+    <string name="all_rows">All rows</string>
+    <string name="text_size">Text size</string>
+    <string name="show_background">Show a background</string>
+    <string name="show_only">Show only</string>
+    <string name="save_widget">Save widget</string>
+
+    <!-- Counts -->
+    <plurals name="hours">
+        <item quantity="one">%1$d hour</item>
+        <item quantity="other">%1$d hours</item>
+    </plurals>
+    <plurals name="days">
+        <item quantity="one">%1$d day</item>
+        <item quantity="other">%1$d days</item>
+    </plurals>
+    <plurals name="weeks">
+        <item quantity="one">%1$d week</item>
+        <item quantity="other">%1$d weeks</item>
+    </plurals>
+    <plurals name="months">
+        <item quantity="one">%1$d month</item>
+        <item quantity="other">%1$d months</item>
+    </plurals>
+    <plurals name="years">
+        <item quantity="one">%1$d year</item>
+        <item quantity="other">%1$d years</item>
+    </plurals>
+    <plurals name="days_before">
+        <item quantity="one">%1$d day before</item>
+        <item quantity="other">%1$d days before</item>
+    </plurals>
+    <plurals name="open_tasks">
+        <item quantity="one">%1$d open task</item>
+        <item quantity="other">%1$d open tasks</item>
+    </plurals>
+    <plurals name="results">
+        <item quantity="one">%1$d result</item>
+        <item quantity="other">%1$d results</item>
+    </plurals>
+    <plurals name="rows">
+        <item quantity="one">%1$d row</item>
+        <item quantity="other">%1$d rows</item>
+    </plurals>
+    <plurals name="suggestions">
+        <item quantity="one">%1$d suggestion waits for you</item>
+        <item quantity="other">%1$d suggestions wait for you</item>
+    </plurals>
+    <plurals name="with_inside">
+        <item quantity="one">Includes %1$d note inside it</item>
+        <item quantity="other">Includes %1$d notes inside it</item>
+    </plurals>
+    <plurals name="devices">
+        <item quantity="one">%1$d device</item>
+        <item quantity="other">%1$d devices</item>
+    </plurals>
+    <plurals name="org_files_here">
+        <item quantity="one">This folder has %1$d org file.</item>
+        <item quantity="other">This folder has %1$d org files.</item>
+    </plurals>
+    <plurals name="deletes_waiting">
+        <item quantity="one">Sync wants to delete %1$d file from this phone or the server.</item>
+        <item quantity="other">Sync wants to delete %1$d files from this phone or the server.</item>
+    </plurals>
+    <plurals name="words">
+        <item quantity="one">%1$d word</item>
+        <item quantity="other">%1$d words</item>
+    </plurals>
+</resources>

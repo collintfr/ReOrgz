@@ -1,0 +1,196 @@
+package com.collintfr.reorgz.ui
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.DriveFileMove
+import androidx.compose.material.icons.automirrored.filled.Label
+import androidx.compose.material.icons.filled.Alarm
+import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Event
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material.icons.filled.Unarchive
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.clickable
+import com.collintfr.orgzly.Entry
+import com.collintfr.reorgz.R
+import com.collintfr.reorgz.alarm.Notifications
+import com.collintfr.reorgz.core.AgendaItem
+import com.collintfr.reorgz.core.AppTags
+import com.collintfr.reorgz.core.DateKind
+import com.collintfr.reorgz.core.EntryRef
+import com.collintfr.reorgz.core.Notebook
+import com.collintfr.reorgz.core.find
+
+private val LINK = Regex("""\[\[([^]]+)](?:\[([^]]+)])?]""")
+/** A heading without org's link marks and dates. */
+fun plain(title: String): String = title.replace(LINK) { it.groupValues[2].ifEmpty { it.groupValues[1] } }
+    .replace(com.collintfr.orgzly.Timestamp.ACTIVE_PATTERN, "").replace("--", "").trim().ifEmpty { title }
+
+@Composable
+fun Tag(name: String) {
+    val acts = name in AppTags.all
+    Surface(shape = RoundedCornerShape(6.dp), color = if (acts) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest) {
+        Text(name, Modifier.padding(horizontal = 6.dp, vertical = 1.dp), style = MaterialTheme.typography.labelMedium, color = if (acts) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+fun StateMark(entry: Entry, late: Boolean = false, onClick: () -> Unit) {
+    if (entry.state == null) return Spacer(Modifier.width(12.dp))
+    Press(
+        if (entry.isDone) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked, if (entry.isDone) R.string.mark_open else R.string.mark_done,
+        tint = if (late) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary, onClick = onClick,
+    )
+}
+
+/** One entry in any list. A tap opens it, and a long press shows its actions. */
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
+@Composable
+fun EntryRow(entry: Entry, ref: EntryRef, note: String = "", late: Boolean = false, lead: @Composable () -> Unit = {}, modifier: Modifier = Modifier, longPress: Boolean = true) {
+    val ui = LocalUi.current
+    var menu by remember { mutableStateOf(false) }
+    val click = if (longPress) Modifier.combinedClickable(onLongClick = { menu = true }) { ui.go(Place.Note(ref)) } else Modifier.clickable { ui.go(Place.Note(ref)) }
+    Row(modifier.fillMaxWidth().then(click).padding(end = 12.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        lead()
+        StateMark(entry, late) { toggle(ui, ref, entry) }
+        Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                entry.priority?.let { Text("$it  ", color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.labelLarge) }
+                Text(
+                    plain(entry.title).ifEmpty { stringResource(R.string.no_title) }, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                    textDecoration = if (entry.isDone) TextDecoration.LineThrough else null, color = if (entry.isDone) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified,
+                )
+            }
+            val custom = entry.state?.takeIf { it != "TODO" && it != "DONE" }
+            if (note.isNotEmpty() || entry.tags.isNotEmpty() || custom != null) FlowRow(Modifier.padding(top = 2.dp), Arrangement.spacedBy(6.dp), Arrangement.spacedBy(3.dp)) {
+                custom?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium) }
+                if (note.isNotEmpty()) Text(note, color = if (late) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+                entry.tags.forEach { Tag(it) }
+            }
+        }
+    }
+    if (menu) EntryMenu(entry, ref) { menu = false }
+}
+
+fun toggle(ui: Ui, ref: EntryRef, entry: Entry) = ui.run {
+    val next = ui.graph.actions.toggle(ref) ?: return@run
+    val after = ui.graph.notes.notebooks.value.find(next)?.entry
+    val date = after?.takeIf { !entry.isDone && !it.isDone }?.let { it.deadline ?: it.scheduled }
+    // A repeating task stays open and moves to its next date.
+    if (date != null) ui.sayWithUndo(R.string.done_next_date, shortDay(date.date)) else ui.sayWithUndo(if (entry.isDone) R.string.marked_open else R.string.marked_done)
+}
+
+@Composable
+fun agendaNote(i: AgendaItem): String {
+    val time = i.time?.let { t -> Notifications.clock(i.due.atTime(t)) + (i.endTime?.let { "–" + Notifications.clock(i.due.atTime(it)) } ?: "") }
+    val when_ = when {
+        i.daysLate > 0 -> pluralStringResource(R.plurals.days_late, i.daysLate.toInt(), i.daysLate.toInt())
+        i.daysLeft > 0 -> pluralStringResource(R.plurals.due_in_days, i.daysLeft.toInt(), i.daysLeft.toInt())
+        i.kind == DateKind.DEADLINE -> stringResource(R.string.due)
+        else -> null
+    }
+    return listOfNotNull(time, when_, if (i.repeats) stringResource(R.string.repeats) else null, i.ref.notebook.removeSuffix(".org")).joinToString(" · ")
+}
+
+@Composable
+fun entryNote(e: Entry): String = listOfNotNull(
+    e.scheduled?.let { stringResource(R.string.starts_when, shortDay(it.date) + (it.time?.let { t -> " " + com.collintfr.reorgz.alarm.Notifications.clock(it.date.atTime(t)) } ?: "")) },
+    e.deadline?.let { stringResource(R.string.due_when, shortDay(it.date) + (it.time?.let { t -> " " + com.collintfr.reorgz.alarm.Notifications.clock(it.date.atTime(t)) } ?: "")) },
+).joinToString(" · ")
+
+@Composable
+private fun Action(icon: ImageVector, label: Int, onClick: () -> Unit) = ListItem(
+    { Text(stringResource(label)) }, Modifier.clickable(onClick = onClick), leadingContent = { Icon(icon, null, Modifier.size(22.dp)) }, colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+)
+
+enum class Panel { WHEN, TAGS, ALARM, MOVE }
+
+/** Everything the user can do to one entry. */
+@Composable
+fun EntryMenu(entry: Entry, ref: EntryRef, onClose: () -> Unit) {
+    val ui = LocalUi.current
+    var panel by remember { mutableStateOf<Panel?>(null) }
+    var deleting by remember { mutableStateOf(false) }
+    if (panel != null) return EntryPanel(panel!!, entry, ref, onClose)
+    if (deleting) return DeleteQuestion(entry, ref, onClose)
+    Sheet(plain(entry.title), onClose) {
+        States(entry) { s -> ui.run { ui.graph.actions.setState(ref, s) }; onClose() }
+        Column {
+            Action(Icons.Default.Event, R.string.set_dates) { panel = Panel.WHEN }
+            Action(Icons.AutoMirrored.Filled.Label, R.string.set_tags) { panel = Panel.TAGS }
+            Action(Icons.Default.Alarm, R.string.set_alarm) { panel = Panel.ALARM }
+            Action(Icons.AutoMirrored.Filled.DriveFileMove, R.string.move) { panel = Panel.MOVE }
+            Action(Icons.Default.Code, R.string.edit_org_text) { onClose(); ui.go(Place.Editor(ref.notebook, ref)) }
+            if (ref.notebook.endsWith(Notebook.ARCHIVE_ENDING)) Action(Icons.Default.Unarchive, R.string.restore) { onClose(); ui.run { ui.graph.actions.restore(ref); ui.sayWithUndo(R.string.restored) } }
+            else Action(Icons.Default.Archive, R.string.archive) { onClose(); ui.run { ui.graph.actions.archive(ref); ui.sayWithUndo(R.string.archived) } }
+            Action(Icons.Default.Delete, R.string.delete) { deleting = true }
+        }
+    }
+}
+
+@Composable
+fun DeleteQuestion(entry: Entry, ref: EntryRef, onClose: () -> Unit, after: () -> Unit = {}) {
+    val ui = LocalUi.current
+    Ask(stringResource(R.string.delete_entry_title), stringResource(R.string.delete_entry_text, plain(entry.title)), R.string.delete, onClose) {
+        after()
+        ui.run { ui.graph.actions.delete(ref); ui.sayWithUndo(R.string.deleted) }
+    }
+}
+
+@Composable
+fun EntryPanel(panel: Panel, entry: Entry, ref: EntryRef, onClose: () -> Unit, onChange: (EntryRef?) -> Unit = {}) {
+    val ui = LocalUi.current
+    var alarm by remember { mutableStateOf<EntryRef?>(null) }
+    alarm?.let { a ->
+        val now = ui.graph.notes.notebooks.value.find(a)?.entry ?: return onClose()
+        return AlarmSheet(now, onClose) { e -> ui.run { onChange(ui.graph.actions.change(a) { e(it) }) }; onClose() }
+    }
+    when (panel) {
+        Panel.WHEN -> WhenSheet(entry, onClose) { change -> ui.run { onChange(ui.graph.actions.change(ref, change)) }; onClose() }
+        Panel.TAGS -> TagSheet(entry.tags, onClose) { tags ->
+            // A new alarm needs settings, so show them next.
+            val askAlarm = AppTags.ALARM in tags && AppTags.ALARM !in entry.tags
+            ui.run {
+                val next = ui.graph.actions.setTags(ref, tags)
+                onChange(next)
+                if (askAlarm) alarm = next else onClose()
+            }
+        }
+        Panel.ALARM -> AlarmSheet(entry, onClose) { change -> ui.run { onChange(ui.graph.actions.change(ref) { change(it) }) }; onClose() }
+        Panel.MOVE -> MoveSheet(ref, onClose) { notebook, parent -> ui.run { onChange(ui.graph.actions.move(ref, notebook, parent)); ui.sayWithUndo(R.string.moved) }; onClose() }
+    }
+}
