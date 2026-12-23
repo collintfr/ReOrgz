@@ -143,7 +143,7 @@ class AgendaWidget : GlanceAppWidget() {
         Column(frame) {
             if (!small) Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    today.format(DateTimeFormatter.ofPattern(if (narrow) "EEE d" else "EEEE, d MMMM")), style = style(look.textSize + 2, GlanceTheme.colors.primary, bold = true), maxLines = 1,
+                    today.format(DateTimeFormatter.ofPattern(if (narrow) "EEE d" else if (size.width < 260.dp) "EEE d MMM" else "EEEE, d MMMM")), style = style(look.textSize + 2, GlanceTheme.colors.primary, bold = true), maxLines = 1,
                     modifier = GlanceModifier.defaultWeight().clickable(actionStartActivity(Widgets.open(context, "agenda") { putExtra(MainActivity.SCREEN, MainActivity.AGENDA) })),
                 )
                 IconButton(R.drawable.ic_add, R.string.new_note, actionStartActivity(Widgets.open(context, "capture") { putExtra(MainActivity.SCREEN, MainActivity.CAPTURE) }))
@@ -177,7 +177,7 @@ class AgendaWidget : GlanceAppWidget() {
                 Spacer(GlanceModifier.width(6.dp))
             }
             Column(GlanceModifier.defaultWeight().clickable(actionStartActivity(Widgets.open(context, "open" + i.ref.handle) { putExtra(MainActivity.OPEN, i.ref.handle) }))) {
-                Text(i.entry.title, style = style(size, strike = i.entry.isDone), maxLines = if (narrow) 1 else 2)
+                Text(com.collintfr.reorgz.ui.plain(i.entry.title), style = style(size, strike = i.entry.isDone), maxLines = if (narrow) 1 else 2)
                 val note = listOfNotNull(
                     i.time?.let { Notifications.clock(i.due.atTime(it)) },
                     if (late) context.resources.getQuantityString(R.plurals.days_late, i.daysLate.toInt(), i.daysLate.toInt()) else null,
@@ -230,7 +230,7 @@ class CalendarWidget : GlanceAppWidget() {
             Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(R.drawable.ic_back, R.string.previous_month, actionRunCallback<MonthCallback>(actionParametersOf(MonthCallback.STEP to -1L)), 32.dp)
                 Text(
-                    month.format(DateTimeFormatter.ofPattern("MMMM yyyy")), style = style(15, GlanceTheme.colors.primary, bold = true, align = TextAlign.Center), maxLines = 1,
+                    month.format(DateTimeFormatter.ofPattern(if (size.width < 220.dp) "MMM yyyy" else "MMMM yyyy")), style = style(15, GlanceTheme.colors.primary, bold = true, align = TextAlign.Center), maxLines = 1,
                     modifier = GlanceModifier.defaultWeight().clickable(actionRunCallback<MonthCallback>(actionParametersOf(MonthCallback.STEP to 0L))),
                 )
                 IconButton(R.drawable.ic_forward, R.string.next_month, actionRunCallback<MonthCallback>(actionParametersOf(MonthCallback.STEP to 1L)), 32.dp)
@@ -249,8 +249,8 @@ class CalendarWidget : GlanceAppWidget() {
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             val mark = if (day == today) GlanceModifier.cornerRadius(10.dp).background(GlanceTheme.colors.primary) else GlanceModifier
-                            Text(day.dayOfMonth.toString(), mark.padding(horizontal = 5.dp), style(12, color, bold = day == today, align = TextAlign.Center))
-                            if (titles > 0) items.take(titles).forEach { Text(it.entry.title, GlanceModifier.fillMaxWidth(), style(9, if (it.entry.isDone) GlanceTheme.colors.outline else GlanceTheme.colors.primary), maxLines = 1) }
+                            Text(day.dayOfMonth.toString(), mark.padding(horizontal = if (size.width < 260.dp) 1.dp else 5.dp), style(if (size.width < 220.dp) 11 else 12, color, bold = day == today, align = TextAlign.Center), maxLines = 1)
+                            if (titles > 0) items.take(titles).forEach { Text(com.collintfr.reorgz.ui.plain(it.entry.title), GlanceModifier.fillMaxWidth(), style(9, if (it.entry.isDone) GlanceTheme.colors.outline else GlanceTheme.colors.primary), maxLines = 1) }
                             else if (items.any { !it.entry.isDone }) Box(GlanceModifier.size(5.dp).cornerRadius(3.dp).background(GlanceTheme.colors.primary)) {}
                         }
                     }

@@ -21,8 +21,7 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
-        // Phones use arm64. The emulator uses x86_64.
-        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+        ndk { abiFilters += "arm64-v8a" }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     signingConfigs {
@@ -34,7 +33,15 @@ android {
         }
     }
     buildTypes {
-        debug { signingConfigs.findByName("personal")?.let { signingConfig = it } }
+        debug {
+            // The emulator uses x86_64.
+            ndk { abiFilters += "x86_64" }
+            signingConfigs.findByName("personal")?.let { signingConfig = it }
+        }
+        release {
+            isMinifyEnabled = false
+            signingConfigs.findByName("personal")?.let { signingConfig = it }
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
