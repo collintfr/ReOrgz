@@ -3,7 +3,7 @@
 GitHub makes each release. You don't choose a version or build an app by hand.
 
 1. You merge a change into `main`.
-2. GitHub runs every check, including the phone test. If the same files already passed on the
+2. GitHub runs the quick checks, including the phone test for models and updates. If the same files already passed on the
    branch, it skips this step.
 3. semantic-release reads the commit messages since the last release and picks the version.
 4. It builds the app, signs it, and publishes it with notes on the

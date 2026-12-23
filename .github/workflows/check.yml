@@ -2,10 +2,13 @@ name: Check
 on:
   push:
   workflow_dispatch:
+  # Every push runs the quick checks. Once a week, everything runs, including the slow alarm tests.
+  schedule:
+    - cron: "17 9 * * 1"
 permissions:
   contents: read
 concurrency:
-  group: check-${{ github.ref }}
+  group: check-${{ github.event_name }}-${{ github.ref }}
   # A new push stops old checks, but never a release.
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
@@ -34,6 +37,10 @@ jobs:
   check:
     needs: tested
     if: needs.tested.outputs.same != 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        tasks: ${{ fromJSON(github.event_name == 'push' && '[":liborgzly:test :core:test", ":app:testDebugUnitTest"]' || '["check"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -44,16 +51,18 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-check-${{ hashFiles('gradle/**', '**/*.gradle.kts') }}-${{ github.sha }}
+          key: gradle-check${{ strategy.job-index }}-${{ hashFiles('gradle/**', '**/*.gradle.kts') }}-${{ github.sha }}
           restore-keys: |
-            gradle-check-${{ hashFiles('gradle/**', '**/*.gradle.kts') }}-
+            gradle-check${{ strategy.job-index }}-${{ hashFiles('gradle/**', '**/*.gradle.kts') }}-
             gradle-
-      - name: Test and check the wording
-        run: nix develop --command ./gradlew --console=plain --continue check
+      - name: Check the wording
+        run: python3 scripts/check_wording.py
+      - name: Test
+        run: nix develop --command ./gradlew --console=plain --continue ${{ matrix.tasks }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: reports
+          name: reports-${{ strategy.job-index }}
           path: "**/build/reports/"
   build:
     needs: tested
@@ -85,7 +94,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [app, restart]
+        part: ${{ fromJSON(github.event_name == 'push' && '["app"]' || '["app", "alarm"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

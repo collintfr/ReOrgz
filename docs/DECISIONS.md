@@ -461,3 +461,11 @@ You asked for releases through semantic-release and for update checks in the app
 - **Other option:** Running every check again before each release.
 - **To change it later:** Easy
 - **Status:** Approved
+
+### 57. Slow alarm tests run once a week
+
+- **Choice:** Each push runs the quick tests. The alarm and restart tests on an emulator, and Android's code check, run each Monday or when you start them.
+- **Why:** You asked for a much faster suite. Waiting for real alarms took most of the time.
+- **Other option:** Running everything before each release. That would catch an alarm fault before you get it.
+- **To change it later:** Easy
+- **Status:** Approved
