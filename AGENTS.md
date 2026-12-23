@@ -1,0 +1,58 @@
+# Rules for working on ReOrgz
+
+ReOrgz is an org app for Android. These rules apply to people and to AI agents.
+This file is the only place for agent rules. Don't add a `CLAUDE.md`.
+
+## 1. Use plain language
+
+Follow the plainlanguage.gov guidelines, which now live at
+[digital.gov](https://digital.gov/guides/plain-language). The rule covers all app text,
+plans, docs and pull requests.
+
+- Speak to the user as "you". Use the active voice and the present tense.
+- Use short, common words and short sentences.
+- Name buttons after what they do: "Save note", not "OK".
+- In each error, say what happened and what to do next.
+- Explain an org term where it first appears.
+- Use one word for one thing. `docs/WORDING.md` lists the words we use.
+- Put all app text in `strings.xml`. `./gradlew checkWording` checks this.
+
+## 2. Use the Nix flake for tools
+
+The flake pins the JDK, the Android SDK, Emacs and the servers that tests use.
+Run every command through it:
+
+    nix develop --command ./gradlew check
+    nix run .#build      # build the app
+    nix run .#test       # run all tests and checks
+    nix run .#mutate     # find tests that catch nothing
+    nix run .#install    # install the app on a connected phone
+
+Add tools to `flake.nix`, not to your machine. Add Kotlin and Android libraries to
+`gradle/libs.versions.toml`.
+
+## 3. Keep logic pure
+
+- `:liborgzly` parses and edits org text. `:core` makes decisions. Both are pure Kotlin.
+- `:app` is a thin outer layer. It reads files, calls the network and talks to Android.
+- Pure code takes the time and random values as inputs. `./gradlew checkPurity` checks this.
+- A decision that needs a test belongs in `:core` or `:liborgzly`, not in `:app`.
+
+## 4. Choose the right test
+
+- Use property tests for pure code.
+- Use unit tests for the outer layer.
+- Use scenario tests to follow a real task from start to end.
+- Remove a test if it adds no confidence. See `docs/TESTING.md`.
+
+## 5. Keep to standard org
+
+Add features through tags and properties, not new syntax. Saving an unchanged file must
+give the same bytes. An edit must change only the entry you edit.
+See `docs/ORG_FORMAT.md`.
+
+## 6. Record decisions
+
+Write each open choice in `docs/DECISIONS.md`: what you chose, why, what else you
+considered, and how hard it is to change. Show the user every decision and get their
+approval before you open a pull request into `main`.
