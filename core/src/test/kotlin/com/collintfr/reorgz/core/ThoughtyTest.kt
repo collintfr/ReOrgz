@@ -203,14 +203,28 @@ class ThoughtyTest {
     }
 
     @Test
-    fun `reminders stay out of quiet hours and under the daily limit`() = forAll(make = {
+    fun `reminders come at the first time you allow, or not at all`() = forAll(make = {
         Triple(NOW.plusMinutes(nextLong(-500, 5000)), settings.copy(quietFromHour = nextInt(24), quietToHour = nextInt(24), remindersPerDay = nextInt(4)), nextInt(4))
     }) { (wanted, s, sent) ->
-        val at = Thoughty.placeReminder(wanted, NOW, List(sent) { SentReminder("", NOW) }, s) ?: return@forAll
-        assertTrue(at >= NOW && at >= wanted)
-        val (from, to) = s.quietFromHour to s.quietToHour
-        if (from < to) assertTrue(at.hour !in from until to) else if (from > to) assertTrue(at.hour in to until from)
-        if (at.toLocalDate() == TODAY) assertTrue(sent < s.remindersPerDay)
+        val quiet = generateSequence(s.quietFromHour) { (it + 1) % 24 }.takeWhile { it != s.quietToHour }.toSet()
+        var best = maxOf(wanted, NOW)
+        while (best.hour in quiet) best = best.plusHours(1).withMinute(0)
+        val at = Thoughty.placeReminder(wanted, NOW, List(sent) { SentReminder("", best) }, s)
+        assertEquals(if (sent < s.remindersPerDay) best else null, at)
+    }
+
+    @Test
+    fun `Thoughty reminds you without a card, up to your limit`() {
+        val app = App(emptyList(), settings.copy(remindersPerDay = 2))
+        val day = TODAY.plusDays(1)
+        fun remind(text: String, at: String) = call("send_reminder", "text" to text, "at" to at)
+        app.say("Remind me")
+        app.model(remind("Call Ana", "$day 17:30"), remind("Pack", "$day"), remind("Too many", "$day 18:00"))
+        assertEquals(listOf(SentReminder("Call Ana", day.atTime(17, 30)), SentReminder("Pack", day.atTime(9, 0))), app.reminders)
+        assertTrue(app.toolAnswer().startsWith("Not sent"))
+        assertTrue(app.chat.openCards.isEmpty())
+        app.model(remind("Bad", "soon"))
+        assertTrue("isn't a time" in app.toolAnswer(), app.toolAnswer())
     }
 
     @Test

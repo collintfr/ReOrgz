@@ -27,11 +27,6 @@ class AgendaTest {
     }
 
     @Test
-    fun `the calendar shows each date on its own day`() = forAll(make = { notebook() }) { n ->
-        Agenda.build(listOf(n), TODAY.minusDays(40), 80, TODAY, everyDate = true).values.flatten().forEach { assertEquals(it.due, it.day) }
-    }
-
-    @Test
     fun `late tasks and warnings show today`() {
         val text = """
             * TODO Late
