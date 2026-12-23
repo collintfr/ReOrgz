@@ -6,7 +6,7 @@ GitHub makes each release. You don't choose a version or build an app by hand.
 2. GitHub runs the quick checks, including the phone test for models and updates. If the same files already passed on the
    branch, it skips this step.
 3. semantic-release reads the commit messages since the last release and picks the version.
-4. It builds the app, signs it, and publishes it with notes on the
+4. It builds the app from the work that the branch already compiled, signs it, and publishes it with notes on the
    [releases page](https://github.com/collintfr/ReOrgz/releases).
 5. Within a day, the app on your phone tells you about it.
 

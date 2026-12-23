@@ -21,6 +21,7 @@ jobs:
       contents: read
     outputs:
       same: ${{ steps.look.outputs.same }}
+      run: ${{ steps.look.outputs.run }}
     steps:
       - uses: actions/checkout@v4
       - id: look
@@ -30,9 +31,11 @@ jobs:
         run: |
           files=$(git rev-parse 'HEAD^{tree}')
           runs="repos/$GITHUB_REPOSITORY/actions/workflows/check.yml/runs?event=push&status=success&per_page=50"
-          if gh api "$runs" --jq '.workflow_runs[].head_commit.tree_id' | grep -qx "$files"; then
-            echo "These exact files already passed every check."
-            echo "same=true" >> "$GITHUB_OUTPUT"
+          # The oldest match is the run on the branch, which also compiled the app.
+          run=$(gh api "$runs" --jq '.workflow_runs[] | "\(.head_commit.tree_id) \(.id)"' | awk -v files="$files" '$1 == files { id = $2 } END { print id }')
+          if [ -n "$run" ]; then
+            echo "Run $run already checked these exact files."
+            printf 'same=true\nrun=%s\n' "$run" >> "$GITHUB_OUTPUT"
           fi
   check:
     needs: tested
@@ -89,6 +92,31 @@ jobs:
           path: |
             app/build/outputs/apk/debug/app-debug.apk
             app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+  # Compiles the release while the tests run. The release then adds only the version and the signature.
+  compile:
+    needs: tested
+    if: needs.tested.outputs.same != 'true' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      BUILD_CACHE: ${{ github.workspace }}/build/compiled
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-build-${{ hashFiles('gradle/**', '**/*.gradle.kts') }}-${{ github.sha }}
+          restore-keys: |
+            gradle-build-${{ hashFiles('gradle/**', '**/*.gradle.kts') }}-
+            gradle-
+      - run: nix develop --command ./gradlew --console=plain :app:assembleRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: compiled
+          path: build/compiled
   phone:
     needs: build
     strategy:
@@ -123,14 +151,17 @@ jobs:
           path: build/phone/
           if-no-files-found: ignore
   release:
-    needs: [tested, check, phone]
+    needs: [tested, check, compile, phone]
     if: >-
       !cancelled() && github.ref == 'refs/heads/main' && github.event_name == 'push' &&
       (needs.tested.outputs.same == 'true' || (needs.check.result == 'success' && needs.phone.result == 'success'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
+      actions: read
       contents: write
+    env:
+      BUILD_CACHE: ${{ github.workspace }}/build/compiled
     steps:
       - uses: actions/checkout@v4
         with:
@@ -144,6 +175,14 @@ jobs:
             ~/.gradle/wrapper
           key: gradle-${{ hashFiles('gradle/**', '**/*.gradle.kts') }}
           restore-keys: gradle-
+      # Without this, the release still works but compiles everything again.
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: compiled
+          path: build/compiled
+          run-id: ${{ needs.tested.outputs.run || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Get the signing key
         env:
           KEY: ${{ secrets.SIGNING_KEY }}

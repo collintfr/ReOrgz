@@ -457,7 +457,7 @@ You asked for releases through semantic-release and for update checks in the app
 ### 56. A merge doesn't repeat checks
 
 - **Choice:** After a merge, GitHub compares the files on `main` with those that already passed every check. If they're identical, it releases at once. If anything differs, it runs every check first.
-- **Why:** A release takes about 4 minutes instead of 18, and the same tests on the same files show nothing new.
+- **Why:** A release takes about 2 minutes instead of 18, and the same tests on the same files show nothing new.
 - **Other option:** Running every check again before each release.
 - **To change it later:** Easy
 - **Status:** Approved

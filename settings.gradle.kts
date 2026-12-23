@@ -15,3 +15,6 @@ dependencyResolutionManagement {
 
 rootProject.name = "ReOrgz"
 include(":liborgzly", ":core", ":app")
+
+// GitHub passes compiled work from the branch to the release in this folder.
+System.getenv("BUILD_CACHE")?.let { folder -> buildCache { local { directory = File(folder) } } }
