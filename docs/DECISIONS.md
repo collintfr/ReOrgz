@@ -259,7 +259,15 @@ Change "To review" to "Approved", or write what you want instead.
 - **To change it later:** Easy
 - **Status:** To review
 
-### 32. No copies of passwords or settings in Google backups
+### 32. Syncthing's certificate
+
+- **Choice:** ReOrgz accepts Syncthing's own certificate only when Syncthing runs on this phone.
+- **Why:** Syncthing makes its own certificate, which Android doesn't trust. The connection never leaves the phone.
+- **Other option:** Asking you to install the certificate.
+- **To change it later:** Easy
+- **Status:** To review
+
+### 33. No copies of passwords or settings in Google backups
 
 - **Choice:** Passwords and keys are encrypted on the phone and stay there.
 - **Why:** A backup could leak them. You set up sync again on a new phone.
@@ -269,7 +277,7 @@ Change "To review" to "Approved", or write what you want instead.
 
 ## How it's built
 
-### 33. Android 12 to 16
+### 34. Android 12 to 16
 
 - **Choice:** The app needs Android 12 and is made for Android 16.
 - **Why:** You chose Android 12 or later.
@@ -277,7 +285,7 @@ Change "To review" to "Approved", or write what you want instead.
 - **To change it later:** Easy
 - **Status:** To review
 
-### 34. Fewer libraries
+### 35. Fewer libraries
 
 - **Choice:** The app has no Room, Hilt or media3. It uses Android's own player.
 - **Why:** The code is shorter and builds faster.
@@ -285,7 +293,7 @@ Change "To review" to "Approved", or write what you want instead.
 - **To change it later:** Medium
 - **Status:** To review
 
-### 35. Alarms work before the first unlock
+### 36. Alarms work before the first unlock
 
 - **Choice:** The phone keeps the next 3 rings for each alarm in storage that opens before you unlock it. It holds the titles of those notes.
 - **Why:** An alarm must ring after an overnight restart.
@@ -293,7 +301,7 @@ Change "To review" to "Approved", or write what you want instead.
 - **To change it later:** Medium
 - **Status:** To review
 
-### 36. The app file is about 107 MB
+### 37. The app file is about 107 MB
 
 - **Choice:** Most of it is code to recognize objects and labels, sounds, and libraries that I didn't shrink.
 - **Why:** Shrinking can break Git and the camera code in ways that only a phone shows.
@@ -301,7 +309,7 @@ Change "To review" to "Approved", or write what you want instead.
 - **To change it later:** Easy
 - **Status:** To review
 
-### 37. The app's own signing key
+### 38. The app's own signing key
 
 - **Choice:** I made a key and sent it only to you. It isn't in Git.
 - **Why:** Updates install over the old app only with the same key.
@@ -309,7 +317,7 @@ Change "To review" to "Approved", or write what you want instead.
 - **To change it later:** Easy
 - **Status:** To review
 
-### 38. Not included
+### 39. Not included
 
 - **Choice:** Clock tables, habit graphs, running code, LaTeX, Dropbox and your phone's calendar. ReOrgz keeps org text that uses them.
 - **Why:** The plan left them out.

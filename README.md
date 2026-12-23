@@ -35,6 +35,7 @@ Git ignores both.
 
 - [How ReOrgz uses org files](docs/ORG_FORMAT.md)
 - [Decisions](docs/DECISIONS.md)
+- [Check these on your phone](docs/PHONE_CHECK.md)
 - [How we test](docs/TESTING.md)
 - [Words we use](docs/WORDING.md)
 - [Rules for working on ReOrgz](AGENTS.md)
