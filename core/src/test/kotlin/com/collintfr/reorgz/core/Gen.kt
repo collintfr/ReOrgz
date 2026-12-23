@@ -21,7 +21,7 @@ import kotlin.random.Random
 
 /** Runs a property many times. A failure prints the seed that repeats it. */
 fun <A> forAll(runs: Int = 300, make: Random.() -> A, test: (A) -> Unit) {
-    runBlocking { checkAll(PropTestConfig(iterations = runs), arbitrary { Random(Arb.int().next(it)).make() }) { test(it) } }
+    runBlocking { checkAll(PropTestConfig(iterations = minOf(runs, Integer.getInteger("property.cases", runs))), arbitrary { Random(Arb.int().next(it)).make() }) { test(it) } }
 }
 
 val TODAY: LocalDate = LocalDate.of(2026, 12, 23)

@@ -1,5 +1,6 @@
 // Plants small bugs in the code and checks that a test catches each one.
-val pitest: Configuration by configurations.creating
+// Use -Pmutate=Alarms to check one file only.
+val pitest: Configuration = configurations.create("pitest")
 dependencies {
     pitest("org.pitest:pitest-command-line:1.31.1")
     pitest("org.pitest:pitest-junit5-plugin:1.2.3")
@@ -18,13 +19,16 @@ tasks.register<JavaExec>("mutationTest") {
     val report = layout.buildDirectory.dir("reports/mutation").get().asFile
     args(
         "--reportDir", report.path,
-        "--targetClasses", "$targetPackage.*",
+        "--targetClasses", (findProperty("mutate") as String?)?.let { name -> "$targetPackage.*$name*" } ?: "$targetPackage.*",
+        // Emacs starts too slowly to run for each planted bug.
+        "--excludedTestClasses", "$targetPackage.Emacs*",
+        // A few random cases catch most bugs. The normal tests use many more.
+        "--jvmArgs", "-Dproperty.cases=25",
         "--targetTests", "$targetPackage.*Test",
         "--sourceDirs", main.allSource.srcDirs.joinToString(",") { it.path },
         "--threads", "4",
         "--outputFormats", "XML,HTML",
         "--timestampedReports=false",
-        "--fullMutationMatrix=true",
-        "--timeoutConst", "8000",
+        "--timeoutConst", "2000",
     )
 }

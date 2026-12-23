@@ -14,7 +14,7 @@ import kotlin.random.Random
 
 /** Runs a property many times. A failure prints the seed that repeats it. */
 fun <A> forAll(gen: Arb<A>, runs: Int = 300, test: (A) -> Unit) {
-    runBlocking { checkAll(PropTestConfig(iterations = runs), gen) { test(it) } }
+    runBlocking { checkAll(PropTestConfig(iterations = minOf(runs, Integer.getInteger("property.cases", runs))), gen) { test(it) } }
 }
 
 fun <T> gen(make: Random.() -> T): Arb<T> = arbitrary { Random(Arb.int().next(it)).make() }
