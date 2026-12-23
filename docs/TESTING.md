@@ -8,7 +8,7 @@ Tests exist to find real problems. If a test never catches anything, delete it.
 | `:core` | Property tests, and examples for alarms and sync | 70 tests, 30 seconds |
 | `:app` outer layer | Unit tests with real WebDAV, Git and Syncthing servers | 20 tests, 30 seconds |
 | `:app` scenarios | One real task from start to end | 21 tests, 90 seconds |
-| Emulator, every push | The folder picker, a model at home, and an update | 3 tests, 2 minutes |
+| Emulator, every push | The folder picker, a model at home, the keyboard, and an update | 3 tests, 2 minutes |
 | Emulator, once a week | An alarm, a restart, and another alarm | 2 tests, 8 minutes |
 
 Every push skips Android's code check (lint) and the slow alarm tests. Run them before you change how
@@ -52,3 +52,9 @@ This sends made-up notes, never yours. Set the key in your network proxy or in t
 
     nix develop --command ./gradlew :app:testDebugUnitTest --tests '*LiveThoughty*' \
         -Dlive.agent=nvidia/nemotron-3.5-lightning:free
+
+To count how many everyday jobs a model finishes, add the number of rounds. Each round has 7 jobs,
+such as "Wake me at 7 on weekdays". Run it before and after you change Thoughty's instructions.
+
+    nix develop --command ./gradlew :app:testDebugUnitTest --tests '*LiveThoughty*jobs*' \
+        -Dlive.agent=nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free -Dlive.jobs=3

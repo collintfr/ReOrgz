@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -41,7 +42,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBars
 import com.collintfr.reorgz.Graph
 import com.collintfr.reorgz.R
@@ -88,9 +91,10 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-data class Capture(val text: String = "", val voice: Boolean = false, val notebook: String? = null, val day: LocalDate? = null)
+data class Capture(val text: String = "", val notebook: String? = null, val day: LocalDate? = null)
 
 /** The whole app. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ReOrgz(graph: Graph, incoming: MutableStateFlow<Intent?> = MutableStateFlow(null), ui: Ui = rememberUi(graph)) {
     val settings by graph.settings.flow.collectAsState()
@@ -113,7 +117,8 @@ fun ReOrgz(graph: Graph, incoming: MutableStateFlow<Intent?> = MutableStateFlow(
             MainActivity.SYNC -> { ui.root(Place.Notebooks); ui.go(Place.Sync) }
             MainActivity.UPDATES -> { ui.root(Place.Agenda); ui.go(Place.Updates) }
             MainActivity.CAPTURE -> capture = Capture()
-            MainActivity.VOICE -> capture = Capture(voice = true)
+            // The phone's own voice typing does the listening.
+            MainActivity.VOICE -> if (settings.thoughty.model.isBlank()) capture = Capture() else { graph.thoughty.fresh(); ui.root(Place.Thoughty); ui.typeNow = true }
         }
         if (i.action == Intent.ACTION_SEND) capture = Capture(listOfNotNull(i.getStringExtra(Intent.EXTRA_SUBJECT), i.getStringExtra(Intent.EXTRA_TEXT)).joinToString("\n"))
     }
@@ -125,12 +130,14 @@ fun ReOrgz(graph: Graph, incoming: MutableStateFlow<Intent?> = MutableStateFlow(
                 Column(Modifier.fillMaxSize()) {
                     val place = ui.here
                     val isMain = place is Place.Agenda || place is Place.Calendar || place is Place.Notebooks || place is Place.Thoughty
-                    Box(Modifier.weight(1f).then(if (isMain) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier)) {
+                    // The keyboard covers the bar's place, so hide the bar while the user types.
+                    val showBar = isMain && !WindowInsets.isImeVisible
+                    Box(Modifier.weight(1f).then(if (showBar) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier)) {
                         keep.SaveableStateProvider(place.toString()) { Show(place) { capture = it } }
                     }
-                    if (isMain) Bar(place)
+                    if (showBar) Bar(place)
                 }
-                capture?.let { c -> if (c.voice) VoiceSheet({ capture = null }) else CaptureSheet(c) { capture = null } }
+                capture?.let { c -> CaptureSheet(c) { capture = null } }
             }
         }
     }
@@ -154,7 +161,7 @@ private fun Bar(place: Place) {
         ).forEach { (to, icon, name) ->
             NavigationBarItem(
                 place::class == to::class, { ui.root(to) },
-                { BadgedBox({ if (to == Place.Thoughty && chat.openCards.isNotEmpty()) Badge { Text(chat.openCards.size.toString()) } }) { Icon(icon, null) } },
+                { BadgedBox({ if (to == Place.Thoughty && chat.openCards.isNotEmpty()) Badge { Text(chat.openCards.size.toString()) } }) { Icon(icon, null, tint = if (to == Place.Thoughty) LocalMarks.current.thoughty else LocalContentColor.current) } },
                 label = { Text(stringResource(name)) },
             )
         }
@@ -167,7 +174,7 @@ private fun Show(place: Place, capture: (Capture) -> Unit) {
         Place.Agenda -> AgendaScreen(capture)
         is Place.Calendar -> CalendarScreen(place.day, capture)
         Place.Notebooks -> NotebooksScreen(capture)
-        Place.Thoughty -> ThoughtyScreen { capture(Capture(voice = true)) }
+        Place.Thoughty -> ThoughtyScreen()
         is Place.Outline -> OutlineScreen(place.notebook, capture)
         is Place.Note -> NoteScreen(place.ref)
         is Place.Editor -> EditorScreen(place.notebook, place.ref)

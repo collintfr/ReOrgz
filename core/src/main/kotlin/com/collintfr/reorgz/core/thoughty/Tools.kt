@@ -2,18 +2,23 @@ package com.collintfr.reorgz.core.thoughty
 
 import com.collintfr.orgzly.Document
 import com.collintfr.orgzly.Entry
+import com.collintfr.orgzly.Merger
 import com.collintfr.orgzly.Query
 import com.collintfr.orgzly.Timestamp
 import com.collintfr.orgzly.archive
 import com.collintfr.orgzly.archiveTarget
 import com.collintfr.orgzly.changeState
 import com.collintfr.orgzly.repeatUntil
+import com.collintfr.orgzly.withLevel
 import com.collintfr.orgzly.withRepeatUntil
 import com.collintfr.reorgz.core.Agenda
+import com.collintfr.reorgz.core.AlarmPlan
+import com.collintfr.reorgz.core.AppTags
 import com.collintfr.reorgz.core.EntryRef
 import com.collintfr.reorgz.core.Found
 import com.collintfr.reorgz.core.Moment
 import com.collintfr.reorgz.core.Notebook
+import com.collintfr.reorgz.core.StopMethod
 import com.collintfr.reorgz.core.find
 import com.collintfr.reorgz.core.ref
 import kotlinx.serialization.Serializable
@@ -75,14 +80,22 @@ object Tools {
         Param("title", "The title."),
         Param("state", "A task word such as TODO or DONE. Use an empty string for a plain note."),
         Param("priority", "A, B or C. Use an empty string for none."),
-        Param("tags", "All tags for the entry. This replaces the old tags. Add 'alarm' to ring at the deadline.", type = "array"),
+        Param("tags", "The user's own tags. This replaces the old ones. For alarms and reminders, use 'reminder' instead.", type = "array"),
         Param("scheduled", "The day to start. ${WHEN}Use an empty string to remove it."),
         Param("deadline", "The day it is due. ${WHEN}Use an empty string to remove it."),
         Param("repeat_until", "The last day a repeating task may fall on, such as '2027-06-30'. Use an empty string to remove it."),
         Param("body", "The text under the title. This replaces the old text."),
+        Param("reminder", "How to remind the user: ${Guide.REMINDERS.keys.joinToString()}. An alarm rings at the deadline, or else at the scheduled time."),
+        Param("remind_before", "How early to remind, such as '10min', '1h' or '1d 1h'. Use '0' for on time."),
+        Param("remind_days", "The only weekdays to remind on, such as 'mon tue wed thu fri'. Use an empty string for every day."),
+        Param("alarm_stop", "What the user must do to stop the alarm: ${Guide.STOPS}."),
+        Param("alarm_sound", "One of: ${Guide.SOUNDS.joinToString()}."),
+        Param("alarm_snooze", "Minutes to snooze, from 0 to 120. 0 turns snooze off.", type = "integer"),
+        Param("alarm_at", "Which date rings: deadline, scheduled, event or all."),
     )
 
     val all = listOf(
+        Tool("app_help", "Learn how a part of ReOrgz works.", listOf(Param("topic", "One of: ${Guide.TOPICS.keys.joinToString()}.", true))),
         Tool("list_notebooks", "List the notebooks and how many entries each one has.", emptyList()),
         Tool("read_notebook", "Show the outline of a notebook, with the id of each entry.", listOf(Param("notebook", "The notebook name.", true))),
         Tool("read_entry", "Show the full text of an entry and the entries under it.", listOf(Param("id", "The entry id.", true))),
@@ -108,18 +121,18 @@ object Tools {
     )
 
     /** Runs a tool. [notebooks] must not include any that the user hides from the agent. */
-    fun run(call: ToolCall, notebooks: List<Notebook>, now: LocalDateTime): ToolResult {
+    fun run(call: ToolCall, notebooks: List<Notebook>, now: LocalDateTime, setup: Setup = Setup(), ids: IdBook = IdBook(emptyList(), notebooks)): ToolResult {
         val a = runCatching { Wire.json.parseToJsonElement(call.arguments) as JsonObject }.getOrNull()
             ?: return ToolResult.Info("Error: the arguments aren't valid JSON.")
         fun problem(text: String) = ToolResult.Info("Error: $text")
         fun arg(name: String) = a[name].text()
         val missing = all.firstOrNull { it.name == call.name }?.params?.firstOrNull { it.required && arg(it.name).isNullOrBlank() }
         if (missing != null) return problem("'${missing.name}' is missing.")
-        fun entry(name: String): Found? = arg(name)?.trim()?.trim('[', ']')?.let { notebooks.find(it) }
+        fun entry(name: String): Found? = arg(name)?.trim()?.trim('[', ']')?.let { ids.find(it) }
         fun notebook(): Notebook? = arg("notebook")?.trim()?.let { wanted ->
             notebooks.firstOrNull { it.name.equals(wanted, true) || it.name.removeSuffix(".org").equals(wanted, true) || it.label.equals(wanted, true) }
         }
-        val noEntry = problem("no entry has this id. Read the notebook or search again to get current ids.")
+        val noEntry = problem("no entry has this id. It may be deleted. Use search to find the entry.")
         val noNotebook = problem("no notebook has this name. The notebooks are: ${notebooks.filterNot { it.isArchive }.joinToString { it.name }}.")
         fun parent(): Result<EntryRef?> {
             if (arg("parent_id").isNullOrBlank()) return Result.success(null)
@@ -127,13 +140,14 @@ object Tools {
         }
 
         return when (call.name) {
+            "app_help" -> ToolResult.Info(Guide.help(arg("topic").orEmpty(), setup) ?: "Error: the topics are: ${Guide.TOPICS.keys.joinToString()}.")
             "list_notebooks" -> ToolResult.Info(
                 notebooks.filterNot { it.isArchive }.joinToString("\n") { n -> "${n.name}: ${n.doc.entries.size} entries, ${n.doc.entries.count { it.isOpen }} open tasks" }
                     .ifEmpty { "There are no notebooks yet." }
             )
-            "read_notebook" -> notebook()?.let { n -> ToolResult.Info(n.doc.entries.indices.joinToString("\n") { line(n, it, indent = true) }.ifEmpty { "This notebook is empty." }.short()) } ?: noNotebook
+            "read_notebook" -> notebook()?.let { n -> ToolResult.Info(n.doc.entries.indices.joinToString("\n") { line(ids, n, it, indent = true) }.ifEmpty { "This notebook is empty." }.short()) } ?: noNotebook
             "read_entry" -> entry("id")?.let { f ->
-                val children = f.notebook.doc.subtree(f.index).drop(1).joinToString("\n") { line(f.notebook, it, indent = true) }
+                val children = f.notebook.doc.subtree(f.index).drop(1).joinToString("\n") { line(ids, f.notebook, it, indent = true) }
                 ToolResult.Info(("Notebook: ${f.notebook.name}\n${f.entry.raw}" + if (children.isEmpty()) "" else "\nEntries under it:\n$children").short())
             } ?: noEntry
             "search" -> {
@@ -141,22 +155,22 @@ object Tools {
                 val hits = notebooks.filterNot { it.isArchive }.flatMap { n ->
                     n.doc.entries.indices.filter { q.matches(n.doc, it, n.name, now.toLocalDate()) }.map { Query.Target(n.doc, it, n.name, now.toLocalDate()) to n }
                 }.sortedWith { x, y -> q.comparator().compare(x.first, y.first) }
-                ToolResult.Info((if (hits.isEmpty()) "Nothing matches." else hits.joinToString("\n") { (t, n) -> line(n, t.index) + " in ${n.name}" }).short())
+                ToolResult.Info((if (hits.isEmpty()) "Nothing matches." else hits.joinToString("\n") { (t, n) -> line(ids, n, t.index) + " in ${n.name}" }).short())
             }
             "agenda" -> {
                 val from = arg("from")?.takeIf { it.isNotBlank() }?.let { parseWhen(it)?.date ?: return problem("'from' isn't a date.") } ?: now.toLocalDate()
-                ToolResult.Info(agendaText(notebooks, from, (arg("days")?.toDoubleOrNull()?.toInt() ?: 7).coerceIn(1, 60), now.toLocalDate()).short())
+                ToolResult.Info(agendaText(notebooks, from, (arg("days")?.toDoubleOrNull()?.toInt() ?: 7).coerceIn(1, 60), now.toLocalDate(), ids).short())
             }
             "create_entry" -> {
                 val n = notebook() ?: return noNotebook
                 val parent = parent().getOrElse { return noEntry }
                 if (parent != null && parent.notebook != n.name) return problem("the parent is in ${parent.notebook}, not in ${n.name}.")
-                edit(Entry.create(1, "", keywords = n.doc.keywords), a, now)
+                edit(Entry.create(1, "", keywords = n.doc.keywords), a, now, setup)
                     .fold({ ToolResult.Propose(Change(ChangeKind.CREATE, n.name, parent = parent, after = it.raw)) }, { problem(it.message.orEmpty()) })
             }
             "update_entry" -> {
                 val f = entry("id") ?: return noEntry
-                edit(f.entry, a, now).fold({
+                edit(f.entry, a, now, setup).fold({
                     if (it.raw == f.entry.raw) problem("this changes nothing.")
                     else ToolResult.Propose(Change(ChangeKind.UPDATE, f.notebook.name, f.notebook.ref(f.index), before = f.entry.raw, after = it.raw))
                 }, { problem(it.message.orEmpty()) })
@@ -202,7 +216,7 @@ object Tools {
         return Timestamp.parse("<$plain>")
     }
 
-    private fun edit(entry: Entry, a: JsonObject, now: LocalDateTime): Result<Entry> = runCatching {
+    private fun edit(entry: Entry, a: JsonObject, now: LocalDateTime, setup: Setup): Result<Entry> = runCatching {
         fun arg(name: String) = a[name].text()
         fun date(name: String): Timestamp? = arg(name)?.takeIf { it.isNotBlank() }?.let {
             requireNotNull(parseWhen(it)) { "'$name' isn't a date. Use a form such as '2026-12-24 10:00 +1w'." }
@@ -213,7 +227,8 @@ object Tools {
             require(p.isBlank() || p.trim().length == 1 && p.trim()[0].uppercaseChar() in 'A'..'Z') { "'priority' must be one letter." }
             e = e.withHeadline(priority = p.trim().firstOrNull()?.uppercaseChar())
         }
-        if ("tags" in a) e = e.withHeadline(tags = a.list("tags").mapNotNull { Entry.cleanTag(it) }.distinct())
+        // Only 'reminder' turns a reminder off, so new tags never drop an alarm by accident.
+        if ("tags" in a) e = e.withHeadline(tags = (a.list("tags").mapNotNull { Entry.cleanTag(it) } + entry.tags.filter { it in AppTags.all }).distinct())
         if (arg("scheduled") != null) e = e.withPlan("SCHEDULED", date("scheduled"))
         if (arg("deadline") != null) e = e.withPlan("DEADLINE", date("deadline"))
         if (arg("repeat_until") != null) e = e.withRepeatUntil(date("repeat_until")?.date)
@@ -223,14 +238,67 @@ object Tools {
             require(s.isEmpty() || word != null) { "'state' must be one of: ${e.keywords.all.joinToString()}." }
             e = if (entry.title.isEmpty()) e.withHeadline(state = word) else e.changeState(word, now).entry
         }
-        e
+        reminder(e, setup, entry.title.isEmpty()) { arg(it)?.trim() }
     }
 
-    private fun line(n: Notebook, i: Int, indent: Boolean = false): String {
+    /** Sets the tags and properties that make ReOrgz remind the user. */
+    private fun reminder(entry: Entry, setup: Setup, isNew: Boolean, arg: (String) -> String?): Entry {
+        var e = entry
+        fun set(name: String, value: String?) { e = e.withProperty(name, value) }
+        val forAlarm = listOf("alarm_stop", "alarm_sound", "alarm_snooze", "alarm_at").any { !arg(it).isNullOrEmpty() }
+        val style = arg("reminder")?.lowercase()?.trim(':') ?: if (forAlarm && AppTags.ALARM !in e.tags) "alarm" else null
+        if (style != null) {
+            require(style.isEmpty() || style in Guide.REMINDERS) { "'reminder' must be one of: ${Guide.REMINDERS.keys.joinToString()}." }
+            val tag = Guide.REMINDERS[style]
+            e = e.withHeadline(tags = e.tags.filter { it !in AppTags.all } + listOfNotNull(tag))
+            if (tag == null) listOf(AppTags.ALARM_AT, AppTags.ALARM_LEAD, AppTags.ALARM_DISMISS, AppTags.ALARM_SOUND, AppTags.ALARM_SNOOZE, AppTags.ALARM_DAYS).forEach { set(it, null) }
+        }
+        arg("remind_before")?.let { v ->
+            val lead = AlarmPlan.parseLead(v)
+            require(v.isEmpty() || lead.isNotEmpty()) { "'remind_before' must look like '10min', '1h' or '1d 1h'." }
+            // A new note with no early reminder needs no property.
+            set(AppTags.ALARM_LEAD, if (lead.isEmpty() || isNew && lead == listOf(0)) null else AlarmPlan.formatLead(lead))
+        }
+        arg("remind_days")?.let { v ->
+            val days = AlarmPlan.parseDays(v)
+            require(v.isEmpty() || days.isNotEmpty()) { "'remind_days' must look like 'mon tue wed thu fri'." }
+            set(AppTags.ALARM_DAYS, AlarmPlan.formatDays(days))
+        }
+        arg("alarm_stop")?.let { v ->
+            val stop = StopMethod.parse(if (v.equals("button", true)) "none" else v)
+            requireNotNull(stop) { "'alarm_stop' must be one of: ${Guide.STOPS}. Call app_help with the topic 'alarms' to see the things and names." }
+            val missing = when (stop) {
+                is StopMethod.Code -> listOf(stop.name).filter { n -> setup.codes.none { it.equals(n, true) } }
+                is StopMethod.Items -> stop.names.filter { n -> setup.items.none { it.equals(n, true) } }
+                else -> emptyList()
+            }
+            require(missing.isEmpty()) { "the user hasn't saved ${missing.joinToString()}. ${setup.saved()} The user can add one in Settings > Ways to stop alarms." }
+            set(AppTags.ALARM_DISMISS, if (stop == StopMethod.Button) null else stop.text)
+        }
+        arg("alarm_sound")?.let { v ->
+            val sound = v.lowercase().replace(' ', '_')
+            require(v.isEmpty() || sound in Guide.SOUNDS) { "'alarm_sound' must be one of: ${Guide.SOUNDS.joinToString()}." }
+            set(AppTags.ALARM_SOUND, sound.ifEmpty { null })
+        }
+        arg("alarm_snooze")?.let { v ->
+            val minutes = v.toDoubleOrNull()?.toInt()
+            require(v.isEmpty() || minutes != null && minutes in 0..120) { "'alarm_snooze' must be a number from 0 to 120." }
+            set(AppTags.ALARM_SNOOZE, minutes?.toString())
+        }
+        arg("alarm_at")?.lowercase()?.let { v ->
+            require(v.isEmpty() || v in listOf("deadline", "scheduled", "event", "all")) { "'alarm_at' must be deadline, scheduled, event or all." }
+            set(AppTags.ALARM_AT, v.ifEmpty { null })
+        }
+        val asked = (Guide.REMINDERS[style] != null || AppTags.ALARM in e.tags && AppTags.ALARM !in entry.tags)
+        require(!asked || e.scheduled != null || e.deadline != null || e.events.isNotEmpty()) { "a reminder needs a date. Give 'scheduled' or 'deadline' too." }
+        return e
+    }
+
+    private fun line(ids: IdBook, n: Notebook, i: Int, indent: Boolean = false): String {
         val e = n.doc.entries[i]
         return buildString {
             if (indent) append("  ".repeat(e.level - 1))
-            append("[").append(n.ref(i).handle).append("] ")
+            append("[").append(ids.of(n, i)).append("] ")
             e.state?.let { append(it).append(' ') }
             e.priority?.let { append("[#$it] ") }
             append(e.title)
@@ -241,11 +309,11 @@ object Tools {
         }
     }
 
-    fun agendaText(notebooks: List<Notebook>, from: LocalDate, days: Int, today: LocalDate): String =
+    fun agendaText(notebooks: List<Notebook>, from: LocalDate, days: Int, today: LocalDate, ids: IdBook = IdBook(emptyList(), notebooks)): String =
         Agenda.build(notebooks, from, days, today).filterValues { it.isNotEmpty() }.entries.joinToString("\n") { (day, items) ->
             "$day ${day.dayOfWeek.name.take(3)}${if (day == today) " (today)" else ""}\n" + items.joinToString("\n") { i ->
                 val late = if (i.daysLate > 0) " (${i.daysLate} days late)" else if (i.daysLeft > 0) " (due in ${i.daysLeft} days)" else ""
-                "  [${i.ref.handle}] ${i.time?.let { Timestamp.clock(it) + " " } ?: ""}${i.kind.name.lowercase()}: ${i.entry.state?.let { "$it " } ?: ""}${i.entry.title}$late in ${i.ref.notebook}"
+                "  [${ids.of(i.ref)}] ${i.time?.let { Timestamp.clock(it) + " " } ?: ""}${i.kind.name.lowercase()}: ${i.entry.state?.let { "$it " } ?: ""}${i.entry.title}$late in ${i.ref.notebook}"
             }
         }.ifEmpty { "Nothing is planned for these days." }
 
@@ -253,12 +321,22 @@ object Tools {
 }
 
 sealed interface Applied {
-    /** New text for each notebook that changed. */
-    data class Done(val documents: Map<String, Document>) : Applied
-    /** The entry changed or is gone, so the suggestion no longer fits. */
+    /**
+     * New text for each notebook that changed. [shift] says where notes went, and [added] is how
+     * many new ones came in at that place.
+     */
+    data class Done(val documents: Map<String, Document>, val shift: Shift, val added: Int = 0) : Applied
+    /** Both sides changed the same part, or the entry is gone. */
     data object Expired : Applied
     /** The edited text isn't one org entry. */
     data object NotAnEntry : Applied
+}
+
+private fun nowhere(name: String) = Shift(name, IntRange.EMPTY, name)
+private fun List<Entry>.sameAs(text: String): Boolean {
+    fun plain(entries: List<Entry>) = entries.joinToString("") { it.withLevel(it.level - entries.first().level + 1).terminated().raw }.trimEnd()
+    val old = Document.parse(text, first().keywords).entries
+    return old.isNotEmpty() && plain(old) == plain(this)
 }
 
 /** Makes an approved change. */
@@ -267,31 +345,54 @@ fun Change.apply(notebooks: List<Notebook>, now: LocalDateTime): Applied {
     if (kind == ChangeKind.CREATE) {
         val added = Document.parse(after, home.doc.keywords)
         if (added.entries.isEmpty() || added.preamble.isNotBlank()) return Applied.NotAnEntry
-        val at = parent?.let { home.find(it) ?: return Applied.Expired }
-        return Applied.Done(mapOf(home.name to home.doc.append(at, added.entries)))
+        val under = parent?.let { home.find(it) ?: return Applied.Expired }
+        val at = if (under == null) home.doc.entries.size else home.doc.subtree(under).last + 1
+        return Applied.Done(mapOf(home.name to home.doc.append(under, added.entries)), Shift(home.name, IntRange.EMPTY, home.name, at), added.entries.size)
     }
     val found = target?.let { notebooks.find(it) } ?: return Applied.Expired
     val doc = found.notebook.doc
-    val current = if (kind == ChangeKind.UPDATE) found.entry.raw else doc.subtreeEntries(found.index).joinToString("") { it.raw }
-    if (current.trimEnd() != before.trimEnd()) return Applied.Expired
+    val run = doc.subtree(found.index)
     return when (kind) {
         ChangeKind.UPDATE -> {
             val edited = Document.parse(after, doc.keywords)
             if (edited.entries.size != 1 || edited.preamble.isNotBlank()) return Applied.NotAnEntry
-            Applied.Done(mapOf(found.notebook.name to doc.replace(found.index, edited.entries.single())))
+            val mine = edited.entries.single()
+            val old = Document.parse(before, doc.keywords).entries.singleOrNull()
+            val entry = if (old == null || listOf(found.entry).sameAs(before)) {
+                if (old != null && mine.level == old.level) mine.withLevel(found.entry.level) else mine
+            } else {
+                // The note changed since the suggestion, so keep both changes if they fit together.
+                fun level(e: Entry) = e.withLevel(1).terminated().raw
+                val merged = Merger.merge(level(old), level(mine), level(found.entry), defaults = doc.keywords)
+                val one = Document.parse(merged.text, doc.keywords).entries.singleOrNull()
+                if (merged.conflicts.isNotEmpty() || one == null) return Applied.Expired
+                one.withLevel(found.entry.level)
+            }
+            Applied.Done(mapOf(found.notebook.name to doc.replace(found.index, entry)), nowhere(found.notebook.name))
         }
-        ChangeKind.DELETE -> Applied.Done(mapOf(found.notebook.name to doc.remove(found.index)))
+        ChangeKind.DELETE -> {
+            if (!doc.subtreeEntries(found.index).sameAs(before)) return Applied.Expired
+            Applied.Done(mapOf(found.notebook.name to doc.remove(found.index)), Shift(found.notebook.name, run, null))
+        }
         ChangeKind.ARCHIVE -> {
             val target = doc.archiveTarget(found.index, found.notebook.name).fileName
             val done = doc.archive(found.index, found.notebook.name, notebooks.firstOrNull { it.name == target }?.doc, now)
-            Applied.Done(mapOf(target to done.archive, found.notebook.name to done.source))
+            // The archive can add a heading of its own, so look for the note from the end.
+            val at = done.archive.entries.indexOfLast { it.title == found.entry.title && it.property("ARCHIVE_TIME") != null }
+            Applied.Done(mapOf(target to done.archive, found.notebook.name to done.source), Shift(found.notebook.name, run, target, at))
         }
         ChangeKind.MOVE -> {
+            if (parent != null && parent.notebook == found.notebook.name && found.notebook.find(parent)?.let { it in run } == true) return Applied.Expired
             val moved = doc.subtreeEntries(found.index)
             val left = Notebook(found.notebook.name, doc.remove(found.index))
             val into = if (home.name == left.name) left else home
-            val at = parent?.let { into.find(it) ?: return Applied.Expired }
-            Applied.Done(mapOf(left.name to left.doc, into.name to into.doc.append(at, moved)))
+            // Taking the note out can change which of two equal parents this is, so find it by its place.
+            val under = parent?.let { p ->
+                val i = home.find(p) ?: return Applied.Expired
+                if (home.name == left.name && i > run.last) i - moved.size else i
+            }
+            val at = if (under == null) into.doc.entries.size else into.doc.subtree(under).last + 1
+            Applied.Done(mapOf(left.name to left.doc, into.name to into.doc.append(under, moved)), Shift(left.name, run, into.name, at))
         }
         ChangeKind.CREATE -> error("handled above")
     }

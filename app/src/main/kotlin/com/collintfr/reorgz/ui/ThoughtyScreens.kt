@@ -1,45 +1,77 @@
 package com.collintfr.reorgz.ui
 
 import android.Manifest
-import android.content.Intent
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.pm.PackageManager
 import android.media.MediaRecorder
-import android.os.Bundle
-import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.EditNote
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Lightbulb
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedCard
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -47,340 +79,353 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.collintfr.orgzly.Diff
-import com.collintfr.orgzly.Document
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.withStyle
-import com.collintfr.reorgz.core.thoughty.Preview
-import com.collintfr.reorgz.core.thoughty.Values
+import androidx.compose.ui.unit.sp
 import com.collintfr.orgzly.Entry
-import com.collintfr.orgzly.Side
 import com.collintfr.orgzly.Timestamp
 import com.collintfr.reorgz.R
-import com.collintfr.reorgz.core.thoughty.Card
+import com.collintfr.reorgz.agent.PastChat
+import com.collintfr.reorgz.core.thoughty.Block
 import com.collintfr.reorgz.core.thoughty.CardStatus
-import com.collintfr.reorgz.core.thoughty.Change
-import com.collintfr.reorgz.core.thoughty.ChangeKind
 import com.collintfr.reorgz.core.thoughty.ChatEvent
-import com.collintfr.reorgz.core.thoughty.Message
+import com.collintfr.reorgz.core.thoughty.Look
 import com.collintfr.reorgz.core.thoughty.Phase
-import com.collintfr.reorgz.core.thoughty.Role
+import com.collintfr.reorgz.core.thoughty.Prose
+import com.collintfr.reorgz.core.thoughty.Step
 import com.collintfr.reorgz.core.thoughty.Thoughty
+import com.collintfr.reorgz.core.thoughty.Turn
+import com.collintfr.reorgz.core.thoughty.Turns
+import com.collintfr.reorgz.core.thoughty.Wire
 import com.collintfr.reorgz.data.Secrets
+import kotlinx.coroutines.launch
 import java.io.File
+import java.time.LocalDate
 import java.time.LocalDateTime
 
 @Composable
-fun ThoughtyScreen(voice: () -> Unit) {
+fun ThoughtyScreen() {
     val ui = LocalUi.current
     val chat by ui.graph.thoughty.state.collectAsState()
     val typing by ui.graph.thoughty.typing.collectAsState()
     val settings by ui.graph.settings.flow.collectAsState()
+    val drawer = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
     var text by rememberSaveable { mutableStateOf("") }
-    var clearing by remember { mutableStateOf(false) }
+    var editing by rememberSaveable { mutableStateOf(false) }
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
     val list = rememberLazyListState()
-    fun send(event: ChatEvent) = ui.run {
-        val before = ui.graph.notes.undoCount.value
-        ui.graph.thoughty.send(event)
-        if (event is ChatEvent.ApproveMany && ui.graph.notes.undoCount.value > before) ui.sayWithUndo(R.string.changes_saved)
-    }
-    val messages = chat.messages.filter { !it.hidden && it.role != Role.TOOL && (it.text.isNotBlank() || it.calls.isNotEmpty()) }
-    val answered = chat.cards.filter { it.status != CardStatus.OPEN }
-    LaunchedEffect(messages.size, chat.cards.size, typing.length / 80) { val n = list.layoutInfo.totalItemsCount; if (n > 0) list.animateScrollToItem(n - 1) }
-    if (clearing) Ask(stringResource(R.string.clear_chat_title), stringResource(R.string.clear_chat_text), R.string.clear_chat, { clearing = false }) { send(ChatEvent.Clear) }
+    var follow by remember { mutableStateOf(true) }
+    val turns = remember(chat) { Turns.of(chat) }
+    val busy = chat.phase == Phase.THINKING
+    // Only what arrives while this screen is open counts as new.
+    val seen = remember(chat.id) { chat.messages.size to chat.nextId }
+    val ready = settings.thoughty.model.isNotBlank()
 
-    Page(
-        stringResource(R.string.thoughty), back = false,
-        actions = {
-            if (messages.isNotEmpty()) Press(Icons.Default.DeleteSweep, R.string.clear_chat) { clearing = true }
-            Press(Icons.Default.Settings, R.string.thoughty_settings) { ui.go(Place.ThoughtySetup) }
-        },
-    ) { space ->
-        Column(Modifier.fillMaxSize().padding(space).imePadding()) {
-            LazyColumn(Modifier.weight(1f).fillMaxWidth(), list, contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (settings.thoughty.model.isBlank()) item {
-                    Text(stringResource(R.string.thoughty_not_ready))
-                    Button({ ui.go(Place.ThoughtySetup) }, Modifier.padding(top = 8.dp)) { Text(stringResource(R.string.set_up_thoughty)) }
-                } else if (messages.isEmpty() && chat.openCards.isEmpty()) item {
-                    Text(stringResource(R.string.thoughty_hello))
-                    listOf(R.string.try_plan, R.string.try_late, R.string.try_tidy).forEach { t -> val ask = stringResource(t); AssistChip({ send(ChatEvent.Said(ask)) }, { Text(ask) }) }
+    fun send(event: ChatEvent) {
+        if (event is ChatEvent.Said || event is ChatEvent.SayAgain) follow = true
+        ui.run {
+            val before = ui.graph.notes.undoCount.value
+            ui.graph.thoughty.send(event)
+            if (event is ChatEvent.ApproveMany && ui.graph.notes.undoCount.value > before) ui.sayWithUndo(R.string.changes_saved)
+        }
+    }
+    fun type() = scope.launch { withFrameNanos { }; runCatching { focus.requestFocus() }; keyboard?.show() }
+    fun newChat() { editing = false; follow = true; ui.run { ui.graph.thoughty.fresh() }; scope.launch { drawer.close() }; if (ready) type() }
+
+    // Stay at the end while Thoughty writes, but only if the user hasn't gone up to read.
+    val shown = typing.let { t -> remember(t) { Wire.visible(t) } }
+    LaunchedEffect(turns, shown.length, busy, list.layoutInfo.viewportSize.height) {
+        if (!follow || list.isScrollInProgress) return@LaunchedEffect
+        withFrameNanos { }
+        val n = list.layoutInfo.totalItemsCount
+        if (n > 0) list.scrollToItem(n - 1, 1_000_000)
+    }
+    LaunchedEffect(list) { snapshotFlow { list.isScrollInProgress }.collect { moving -> if (!moving) follow = !list.canScrollForward } }
+    LaunchedEffect(ui.typeNow) { if (ui.typeNow) { ui.typeNow = false; if (ready) type() } }
+    BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
+
+    ModalNavigationDrawer({ PastChats(chat.id, ::newChat) { id -> editing = false; follow = true; ui.run { ui.graph.thoughty.open(id) }; scope.launch { drawer.close() } } }, drawerState = drawer) {
+        Page(
+            stringResource(R.string.thoughty), lead = { Press(Icons.Default.Menu, R.string.past_chats) { keyboard?.hide(); scope.launch { drawer.open() } } },
+            actions = {
+                if (turns.isNotEmpty()) Press(Icons.Default.EditNote, R.string.new_chat) { newChat() }
+                Press(Icons.Default.Settings, R.string.thoughty_settings) { ui.go(Place.ThoughtySetup) }
+            },
+            // The box sits in the page's bottom slot, so a short message never covers it.
+            bottom = {
+                Column(Modifier.windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))) {
+                    if (remember(chat, settings.thoughty) { Thoughty.forgets(chat, settings.thoughty) }) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Hint(R.string.chat_long, Modifier.weight(1f))
+                        TextButton({ newChat() }) { Text(stringResource(R.string.new_chat)) }
+                    }
+                    InputBox(text, { text = it }, focus, ready, busy, editing, { editing = false; text = "" }, { send(ChatEvent.Stop) }) {
+                        send(if (editing) ChatEvent.SayAgain(text) else ChatEvent.Said(text))
+                        text = ""
+                        editing = false
+                    }
                 }
-                items(messages.size) { i -> Bubble(messages[i], answered) }
-                val batches = chat.openCards.filter { it.change != null }.groupBy { it.request }.toList()
-                items(batches.size, { "batch${batches[it].first}" }) { i -> BatchCard(batches[i].second, ::send) }
-                val questions = chat.openCards.filter { it.question != null }
-                items(questions.size, { "card${questions[it].id}" }) { i -> QuestionCard(questions[i]) { send(ChatEvent.Answer(questions[i].id, it)) } }
-                if (typing.isNotBlank()) item { Text(typing.trim()) }
-                if (chat.phase == Phase.THINKING) item { LinearProgressIndicator(Modifier.fillMaxWidth()); Hint(R.string.thinking) }
-                if (chat.phase == Phase.FAILED) item {
-                    Text(chat.error.ifBlank { stringResource(R.string.model_problem) }, color = MaterialTheme.colorScheme.error)
-                    TextButton({ send(ChatEvent.Retry) }) { Text(stringResource(R.string.try_again)) }
+            },
+        ) { space ->
+            Column(Modifier.fillMaxSize().padding(space)) {
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
+                        if (!ready) item { Welcome(Modifier.fillParentMaxSize(), R.string.thoughty_not_ready) { Button({ ui.go(Place.ThoughtySetup) }) { Text(stringResource(R.string.set_up_thoughty)) } } }
+                        else if (turns.isEmpty()) item {
+                            Welcome(Modifier.fillParentMaxSize(), R.string.thoughty_hello) {
+                                listOf(R.string.try_plan, R.string.try_wake, R.string.try_late, R.string.try_tidy).forEach { t ->
+                                    val ask = stringResource(t)
+                                    Surface({ send(ChatEvent.Said(ask)) }, Modifier.widthIn(max = 420.dp).fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer) { Text(ask, Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) }
+                                }
+                            }
+                        }
+                        val lastSaid = turns.lastOrNull { it.said != null }
+                        items(turns.size, { "${chat.id}-${turns[it].key}" }) { i ->
+                            val turn = turns[i]
+                            val last = i == turns.lastIndex
+                            TurnView(
+                                turn, live = last && busy, typing = if (last) shown else "", isNew = { m -> m >= seen.first }, isNewCard = { it >= seen.second }, send = ::send,
+                                onEdit = if (turn === lastSaid && !busy) ({ text = turn.said!!.text; editing = true; type() }) else null,
+                                onAgain = if (last && lastSaid != null && !busy) ({ send(ChatEvent.SayAgain(lastSaid.said!!.text)) }) else null,
+                            )
+                        }
+                        if (chat.phase == Phase.FAILED) item {
+                            Text(chat.error.ifBlank { stringResource(R.string.model_problem) }, color = MaterialTheme.colorScheme.error)
+                            TextButton({ send(ChatEvent.Retry) }) { Text(stringResource(R.string.try_again)) }
+                        }
+                    }
+                    if (!follow && list.canScrollForward) SmallFloatingActionButton({ follow = true; scope.launch { list.scrollToItem(list.layoutInfo.totalItemsCount - 1, 1_000_000) } }, Modifier.align(Alignment.BottomCenter).padding(8.dp), CircleShape) {
+                        Icon(Icons.Default.ArrowDownward, stringResource(R.string.go_latest))
+                    }
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(text, { text = it }, Modifier.weight(1f), placeholder = { Text(stringResource(R.string.ask_thoughty)) }, maxLines = 5, enabled = settings.thoughty.model.isNotBlank())
-                if (chat.phase == Phase.THINKING) Press(Icons.Default.Stop, R.string.stop_thinking) { send(ChatEvent.Stop) }
-                else if (text.isBlank()) Press(Icons.Default.Mic, R.string.voice_note, onClick = voice)
-                else Press(Icons.AutoMirrored.Filled.Send, R.string.send) { send(ChatEvent.Said(text)); text = "" }
-            }
         }
     }
 }
 
 @Composable
-private fun Bubble(m: Message, answered: List<Card>) = Column(Modifier.fillMaxWidth(), horizontalAlignment = if (m.role == Role.USER) Alignment.End else Alignment.Start) {
-    if (m.text.isNotBlank()) {
-        if (m.role == Role.USER) Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.primaryContainer) { Text(m.text, Modifier.padding(12.dp)) }
-        else Text(rich(m.text.replace(Regex("""\*\*(.+?)\*\*"""), "*$1*")))
-    }
-    val ids = m.calls.map { it.id }.toSet()
-    if (m.calls.any { it.name in setOf("list_notebooks", "read_notebook", "read_entry", "search", "agenda") }) Hint(R.string.read_notes)
-    answered.filter { it.callId in ids }.forEach { c ->
-        val status = stringResource(when (c.status) { CardStatus.APPROVED -> if (c.question != null) R.string.answered else R.string.approved; CardStatus.REJECTED -> R.string.rejected; else -> R.string.expired })
-        Hint(status + ": " + (c.question ?: c.change?.let { titleOf(it) }.orEmpty()) + if (c.answer.isBlank()) "" else " (${c.answer})")
-    }
+private fun Welcome(modifier: Modifier, words: Int, content: @Composable () -> Unit) = Column(modifier, Arrangement.spacedBy(12.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
+    Icon(Icons.Default.AutoAwesome, null, Modifier.size(40.dp), LocalMarks.current.thoughty)
+    Text(stringResource(words), Modifier.padding(horizontal = 24.dp, vertical = 8.dp), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium)
+    content()
 }
 
-private fun titleOf(c: Change): String = plain(Document.parse(c.after.ifEmpty { c.before }).entries.firstOrNull()?.title ?: c.target?.title.orEmpty())
-
-@OptIn(ExperimentalLayoutApi::class)
+/** The text and its buttons in one rounded box. */
 @Composable
-private fun QuestionCard(card: Card, onAnswer: (String) -> Unit) = OutlinedCard(Modifier.fillMaxWidth()) {
-    var text by rememberSaveable(card.id) { mutableStateOf("") }
-    Column(Modifier.padding(14.dp), Arrangement.spacedBy(8.dp)) {
-        Text(card.question.orEmpty(), style = MaterialTheme.typography.titleMedium)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { card.choices.forEach { c -> OutlinedButton({ onAnswer(c) }) { Text(c) } } }
-        OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.your_answer)) })
-        Button({ onAnswer(text) }, enabled = text.isNotBlank()) { Text(stringResource(R.string.send_answer)) }
-    }
-}
-
-/** Every suggestion from one request. Nothing changes until the user approves it. */
-@Composable
-private fun BatchCard(cards: List<Card>, send: (ChatEvent) -> Unit) {
-    var off by rememberSaveable { mutableStateOf(emptyList<Int>()) }
-    val edits = remember { mutableStateMapOf<Int, String>() }
-    val on = cards.filter { it.id !in off }
-    val one = cards.size == 1
-    OutlinedCard(Modifier.fillMaxWidth(), colors = CardDefaults.outlinedCardColors(MaterialTheme.colorScheme.surfaceContainerLow)) {
-        Column(Modifier.padding(14.dp), Arrangement.spacedBy(10.dp)) {
-            if (!one) {
-                Text(pluralStringResource(R.plurals.suggestions, cards.size, cards.size), style = MaterialTheme.typography.titleMedium)
-                Hint(R.string.untick_hint)
-            }
-            cards.forEach { c ->
-                if (!one) HorizontalDivider()
-                ChangePart(c, if (one) null else c.id in on.map { it.id }, { v -> off = if (v) off - c.id else off + c.id }, edits[c.id], { v -> if (v == null) edits.remove(c.id) else edits[c.id] = v }, { why -> send(ChatEvent.Reject(c.id, why)) })
-            }
-            val valid = on.all { c -> edits[c.id]?.let { t -> Document.parse(t).let { it.entries.size == 1 && it.preamble.isBlank() } } != false }
-            if (!valid) Text(stringResource(R.string.edit_not_a_note), color = MaterialTheme.colorScheme.error)
-            Button({ send(ChatEvent.ApproveMany(on.associate { it.id to edits[it.id] }, off.filter { id -> cards.any { it.id == id } })) }, Modifier.fillMaxWidth(), enabled = valid) {
-                Text(if (one) stringResource(R.string.approve) else if (on.isEmpty()) stringResource(R.string.reject_all) else pluralStringResource(R.plurals.approve_changes, on.size, on.size))
-            }
-        }
-    }
-}
-
-@Composable
-private fun ChangePart(card: Card, ticked: Boolean?, onTick: (Boolean) -> Unit, edit: String?, onEdit: (String?) -> Unit, onReject: (String) -> Unit) {
-    val original = card.change!!
-    val change = if (edit == null) original else original.copy(after = edit)
-    var showOrg by rememberSaveable(card.id) { mutableStateOf(false) }
-    var editing by rememberSaveable(card.id) { mutableStateOf(false) }
-    var rejecting by rememberSaveable(card.id) { mutableStateOf(false) }
-    var reason by rememberSaveable(card.id) { mutableStateOf("") }
-    val canEdit = change.kind == ChangeKind.CREATE || change.kind == ChangeKind.UPDATE
-    Row(Modifier.fillMaxWidth()) {
-        if (ticked != null) {
-            val name = titleOf(change)
-            Checkbox(ticked, onTick, Modifier.semantics { contentDescription = name })
-        }
-        Column(Modifier.weight(1f).padding(top = if (ticked == null) 0.dp else 12.dp), Arrangement.spacedBy(6.dp)) {
-            val kind = stringResource(when (change.kind) { ChangeKind.CREATE -> R.string.change_create; ChangeKind.UPDATE -> R.string.change_update; ChangeKind.MOVE -> R.string.change_move; ChangeKind.ARCHIVE -> R.string.change_archive; ChangeKind.DELETE -> R.string.change_delete })
-            Text(kind, color = if (change.kind == ChangeKind.DELETE) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
-            fun place(notebook: String, path: List<String>) = (listOf(notebook.removeSuffix(".org")) + path.map { plain(it) }).joinToString(" › ")
-            val from = change.target?.let { place(it.notebook, it.path.dropLast(1)) }
-            val to = place(change.notebook, change.parent?.path.orEmpty())
-            Hint(if (change.kind == ChangeKind.MOVE && from != null) stringResource(R.string.from_to, from, to) else if (change.kind == ChangeKind.CREATE) to else from ?: to)
-            val preview = remember(change) { Preview.of(change) }
-            if (editing) Field(R.string.org_text, change.after, lines = 4, mono = true) { onEdit(it) }
-            else if (preview != null) PreviewNote(preview)
-            if (showOrg && !editing) DiffView(change.before, if (canEdit) change.after else change.before)
-            if (preview != null && preview.inside > 0) Hint(pluralStringResource(R.plurals.with_inside, preview.inside, preview.inside))
-            if (rejecting) {
-                OutlinedTextField(reason, { reason = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.reject_reason)) })
-                Row2 { Button({ onReject(reason) }) { Text(stringResource(R.string.reject)) }; TextButton({ rejecting = false }) { Text(stringResource(R.string.cancel)) } }
-            } else FlowRow {
-                if (canEdit) TextButton({ editing = !editing }) { Text(stringResource(if (editing) R.string.show_note else R.string.edit)) }
-                if (edit != null && edit != original.after) TextButton({ onEdit(null); editing = false }) { Text(stringResource(R.string.undo_edit)) }
-                if (!editing) TextButton({ showOrg = !showOrg }) { Text(stringResource(if (showOrg) R.string.hide_org else R.string.show_org)) }
-                TextButton({ rejecting = true }) { Text(stringResource(R.string.reject)) }
-            }
-        }
-    }
-}
-
-/** The note as it looks in the app. Old values are crossed out, and new ones have a color. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun PreviewNote(p: Preview) {
-    val colors = MaterialTheme.colorScheme
-    val gone = SpanStyle(colors.error, textDecoration = TextDecoration.LineThrough)
-    val new = SpanStyle(colors.onPrimaryContainer, background = colors.primaryContainer)
-    fun marked(v: Values<String>) = buildAnnotatedString {
-        if (!v.changed) append(v.new) else {
-            if (v.old.isNotEmpty()) { withStyle(gone) { append(v.old) }; append("  ") }
-            if (v.new.isNotEmpty()) withStyle(new) { append(v.new) }
-        }
-    }
-    val note = stringResource(R.string.plain_note)
-    @Composable fun state(s: String?) = if (s == null) note else stateName(s)
-    @Composable fun stamp(s: Timestamp?): String = s?.let { t ->
-        listOfNotNull(shortDay(t.date), t.time?.let { com.collintfr.reorgz.alarm.Notifications.clock(t.date.atTime(it)) }, t.repeater?.let { repeatText(it).lowercase() }).joinToString(", ")
-    }.orEmpty()
-    @Composable fun line(label: Int, v: Values<String>) { if (v.old.isNotEmpty() || v.new.isNotEmpty()) Text(buildAnnotatedString { append(stringResource(label) + ": "); append(marked(v)) }, style = MaterialTheme.typography.bodyMedium) }
-
-    Text(marked(Values(plain(p.title.old), plain(p.title.new))), style = MaterialTheme.typography.titleMedium)
-    line(R.string.state, Values(state(p.state.old), state(p.state.new)))
-    line(R.string.start_date, Values(stamp(p.start.old), stamp(p.start.new)))
-    line(R.string.due_date, Values(stamp(p.due.old), stamp(p.due.new)))
-    line(R.string.repeats_to, Values(p.lastDate.old?.let { shortDay(it) }.orEmpty(), p.lastDate.new?.let { shortDay(it) }.orEmpty()))
-    line(R.string.priority, Values(p.priority.old?.toString().orEmpty(), p.priority.new?.toString().orEmpty()))
-    if (p.tags.isNotEmpty()) Text(buildAnnotatedString {
-        append(stringResource(R.string.tags) + ": ")
-        p.tags.forEachIndexed { i, (t, side) -> if (i > 0) append("  "); when (side) { Side.SAME -> append(t); Side.REMOVED -> withStyle(gone) { append(t) }; Side.ADDED -> withStyle(new) { append(t) } } }
-    }, style = MaterialTheme.typography.bodyMedium)
-    p.properties.filter { it.second.changed }.forEach { (name, v) -> Text(buildAnnotatedString { append("$name: "); append(marked(Values(v.old.orEmpty(), v.new.orEmpty()))) }, style = MaterialTheme.typography.bodySmall) }
-    // In a long note, show only the lines near a change.
-    val near = p.text.indices.filter { i -> p.text.size <= 12 || !p.changesText && i < 6 || (i - 1..i + 1).any { p.text.getOrNull(it)?.side.let { s -> s != null && s != Side.SAME } } }
-    var last = -1
-    Column { near.forEach { i ->
-        if (i > last + 1) Hint("…")
-        last = i
-        val l = p.text[i]
-        val t = l.text.trimEnd('\n', '\r')
-        when (l.side) {
-            Side.SAME -> Text(rich(t), style = MaterialTheme.typography.bodyMedium)
-            Side.REMOVED -> Text(rich(t), color = colors.error, textDecoration = TextDecoration.LineThrough, style = MaterialTheme.typography.bodyMedium)
-            Side.ADDED -> Text(rich(t), Modifier.background(colors.primaryContainer), colors.onPrimaryContainer, style = MaterialTheme.typography.bodyMedium)
-        }
-    }; if (last in 0 until p.text.lastIndex) Hint("…") }
-}
-
-@Composable
-fun DiffView(before: String, after: String) = Surface(Modifier.fillMaxWidth(), RoundedCornerShape(8.dp), MaterialTheme.colorScheme.surfaceContainer) {
-    val colors = MaterialTheme.colorScheme
-    Column(Modifier.padding(8.dp)) {
-        val lines = if (before.isEmpty()) after.trimEnd().lines().map { com.collintfr.orgzly.DiffLine(Side.ADDED, it) } else Diff.lines(before, after)
-        lines.forEach { l ->
-            val (mark, color) = when (l.side) { Side.ADDED -> "+ " to colors.primary; Side.REMOVED -> "− " to colors.error; Side.SAME -> "  " to colors.onSurfaceVariant }
-            Text(mark + l.text.trimEnd('\n'), Modifier.fillMaxWidth().background(if (l.side == Side.SAME) androidx.compose.ui.graphics.Color.Transparent else color.copy(alpha = 0.12f)), color, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
-        }
-    }
-}
-
-/** Turns speech into a note. It saves the words first, and then Thoughty suggests where they go. */
-@Composable
-fun VoiceSheet(onClose: () -> Unit) {
+private fun InputBox(text: String, onText: (String) -> Unit, focus: FocusRequester, ready: Boolean, busy: Boolean, editing: Boolean, onCancel: () -> Unit, onStop: () -> Unit, onSend: () -> Unit) {
     val ui = LocalUi.current
-    val settings = ui.graph.settings.value
-    val useServer = settings.thoughty.voiceUrl.isNotBlank()
-    var allowed by remember { mutableStateOf(ui.context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) }
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it }
-    var text by rememberSaveable { mutableStateOf("") }
-    var partial by remember { mutableStateOf("") }
-    var listening by remember { mutableStateOf(false) }
-    var working by remember { mutableStateOf(false) }
-    var problem by remember { mutableStateOf<Int?>(null) }
-    val recording = remember { File(ui.context.cacheDir, "voice.m4a") }
-    var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
-    val speech = remember {
-        if (useServer || !SpeechRecognizer.isRecognitionAvailable(ui.context) && !SpeechRecognizer.isOnDeviceRecognitionAvailable(ui.context)) null
-        else if (SpeechRecognizer.isOnDeviceRecognitionAvailable(ui.context)) SpeechRecognizer.createOnDeviceSpeechRecognizer(ui.context) else SpeechRecognizer.createSpeechRecognizer(ui.context)
+    val voice = ui.graph.settings.collectVoice()
+    Surface(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 10.dp), RoundedCornerShape(26.dp), MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Column {
+            if (editing) Row(Modifier.padding(start = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                Hint(R.string.editing_message, Modifier.weight(1f))
+                Press(Icons.Default.Close, R.string.cancel, onClick = onCancel)
+            }
+            Row(verticalAlignment = Alignment.Bottom) {
+                val none = Color.Transparent
+                TextField(
+                    text, onText, Modifier.weight(1f).focusRequester(focus), enabled = ready, placeholder = { Text(stringResource(R.string.ask_thoughty)) }, maxLines = 7,
+                    colors = TextFieldDefaults.colors(focusedContainerColor = none, unfocusedContainerColor = none, disabledContainerColor = none, focusedIndicatorColor = none, unfocusedIndicatorColor = none, disabledIndicatorColor = none),
+                )
+                Row(Modifier.padding(end = 6.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (voice && ready && !busy) VoiceButton { words -> onText((text.trim() + " " + words).trim()) }
+                    if (busy) FilledIconButton(onStop) { Icon(Icons.Default.Stop, stringResource(R.string.stop_thinking)) }
+                    else FilledIconButton(onSend, enabled = ready && text.isNotBlank()) { Icon(Icons.Default.ArrowUpward, stringResource(R.string.send)) }
+                }
+            }
+        }
     }
-    val request = remember { Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM).putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true) }
+}
 
+@Composable
+private fun com.collintfr.reorgz.data.Store<com.collintfr.reorgz.data.AppSettings>.collectVoice(): Boolean { val s by flow.collectAsState(); return s.thoughty.voiceUrl.isNotBlank() }
+
+@Composable
+private fun TurnView(turn: Turn, live: Boolean, typing: String, isNew: (Int) -> Boolean, isNewCard: (Int) -> Boolean, send: (ChatEvent) -> Unit, onEdit: (() -> Unit)?, onAgain: (() -> Unit)?) = Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
+    val ui = LocalUi.current
+    turn.said?.let { Said(it.text, onEdit) }
+    if (!live && turn.reasoning.isNotBlank()) Quiet(Icons.Default.Lightbulb, stringResource(R.string.reasoning)) { Hint(turn.reasoning) }
+    if (!live && turn.steps.isNotEmpty()) {
+        val one = turn.steps.distinct().singleOrNull()
+        if (one != null) QuietLine(Icons.Default.AutoAwesome, stepText(one, done = true)) else {
+            val n = turn.steps.distinct().size
+            Quiet(Icons.Default.AutoAwesome, pluralStringResource(if (turn.steps.all { it.look == Look.NOTE }) R.plurals.looked_at_notes else R.plurals.looked_at_places, n, n)) { turn.steps.distinct().forEach { Hint(stepText(it, done = true)) } }
+        }
+    }
+    val texts = turn.replies.filter { it.text.isNotBlank() }
+    if (texts.isNotEmpty()) Column(Modifier.flash(isNew(turn.key) && !live), Arrangement.spacedBy(12.dp)) { texts.forEach { Reply(it.text) } }
+    if (typing.isNotBlank()) Reply(typing)
+    if (live) Live(turn.steps.lastOrNull())
+    turn.cards.filter { it.status != CardStatus.OPEN }.forEach { ClosedCard(it) }
+    turn.cards.filter { it.status == CardStatus.OPEN && it.change != null }.let { open -> if (open.isNotEmpty()) BatchCard(open, isNewCard(open[0].id), send) }
+    turn.cards.filter { it.status == CardStatus.OPEN && it.question != null }.forEach { c -> QuestionCard(c, isNewCard(c.id)) { send(ChatEvent.Answer(c.id, it)) } }
+    if (!live && texts.isNotEmpty()) Row {
+        SmallPress(Icons.Default.ContentCopy, R.string.copy) { copy(ui, texts.joinToString("\n\n") { it.text }) }
+        if (onAgain != null) SmallPress(Icons.Default.Refresh, R.string.try_again, onAgain)
+    }
+}
+
+private fun copy(ui: Ui, text: String) {
+    ui.context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("ReOrgz", text))
+}
+
+@Composable
+private fun SmallPress(icon: ImageVector, label: Int, onClick: () -> Unit) = IconButton(onClick) { Icon(icon, stringResource(label), Modifier.size(18.dp), MaterialTheme.colorScheme.onSurfaceVariant) }
+
+/** The user's own words. A tap or a long press opens the menu. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Said(text: String, onEdit: (() -> Unit)?) = Box(Modifier.fillMaxWidth().padding(start = 48.dp), Alignment.CenterEnd) {
+    val ui = LocalUi.current
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.primaryContainer) {
+            Text(text, Modifier.combinedClickable(onClickLabel = stringResource(R.string.more_actions), onLongClick = { menu = true }) { menu = true }.padding(horizontal = 16.dp, vertical = 11.dp), style = MaterialTheme.typography.bodyLarge)
+        }
+        DropdownMenu(menu, { menu = false }) {
+            DropdownMenuItem({ Text(stringResource(R.string.copy)) }, { menu = false; copy(ui, text) })
+            if (onEdit != null) DropdownMenuItem({ Text(stringResource(R.string.edit_send_again)) }, { menu = false; onEdit() })
+            DropdownMenuItem({ Text(stringResource(R.string.save_to_inbox)) }, { menu = false; saveToInbox(ui, text) })
+        }
+    }
+}
+
+private fun saveToInbox(ui: Ui, words: String) = ui.run {
+    val now = LocalDateTime.now()
+    val title = words.lineSequence().first().let { if (it.length <= 60) it else it.take(60).substringBeforeLast(' ') + "…" }
+    val made = ui.graph.actions.add(ui.graph.settings.value.inbox, null) { k ->
+        Entry.create(1, title, keywords = k).withProperty("CREATED", Timestamp(now.toLocalDate(), now.toLocalTime().withSecond(0).withNano(0), active = false).toString()).let { if (title == words) it else it.withText(words) }
+    }
+    ui.sayWithUndo(if (made == null) R.string.not_saved else R.string.note_saved)
+}
+
+/** Thoughty's words over the full width, with lists, bold text and code. */
+@Composable
+private fun Reply(text: String) = Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+    val body = MaterialTheme.typography.bodyLarge.copy(lineHeight = 26.sp)
+    remember(text) { Prose.blocks(text) }.forEach { b ->
+        when (b) {
+            is Block.Heading -> Text(rich(b.text, ""), Modifier.padding(top = 6.dp), style = MaterialTheme.typography.titleMedium)
+            is Block.Paragraph -> Text(rich(b.text, ""), style = body)
+            is Block.Item -> Row(Modifier.padding(start = (4 + b.depth.coerceAtMost(4) * 16).dp)) {
+                Text(b.mark.ifEmpty { "•" }, Modifier.widthIn(min = 20.dp).padding(end = 6.dp), MaterialTheme.colorScheme.onSurfaceVariant, style = body)
+                Text(rich(b.text, ""), style = body)
+            }
+            is Block.Code -> Surface(Modifier.fillMaxWidth(), RoundedCornerShape(12.dp), MaterialTheme.colorScheme.surfaceContainer) {
+                Text(b.text, Modifier.horizontalScroll(rememberScrollState()).padding(12.dp), style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace))
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuietLine(icon: ImageVector, text: String, end: ImageVector? = null, color: Color = MaterialTheme.colorScheme.onSurfaceVariant, modifier: Modifier = Modifier) = Row(modifier.padding(vertical = 4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+    Icon(icon, null, Modifier.size(16.dp), color)
+    Text(text, Modifier.weight(1f, fill = false), color, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+    if (end != null) Icon(end, null, Modifier.size(18.dp), color)
+}
+
+/** A small gray row that opens when the user taps it. */
+@Composable
+private fun Quiet(icon: ImageVector, text: String, content: @Composable () -> Unit) = Column {
+    var open by rememberSaveable { mutableStateOf(false) }
+    QuietLine(icon, text, if (open) Icons.Default.ExpandLess else Icons.Default.ExpandMore, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { open = !open })
+    if (open) Column(Modifier.padding(start = 24.dp, top = 4.dp), Arrangement.spacedBy(4.dp)) { content() }
+}
+
+/** Names what Thoughty does right now. */
+@Composable
+private fun Live(step: Step?) {
+    val glow by rememberInfiniteTransition().animateFloat(1f, 0.45f, infiniteRepeatable(tween(900), RepeatMode.Reverse))
+    QuietLine(Icons.Default.AutoAwesome, step?.let { stepText(it, done = false) } ?: stringResource(R.string.thinking), color = LocalMarks.current.thoughty, modifier = Modifier.alpha(glow))
+}
+
+@Composable
+private fun stepText(s: Step, done: Boolean): String = when (s.look) {
+    Look.NOTEBOOKS -> stringResource(if (done) R.string.did_notebooks else R.string.doing_notebooks)
+    Look.NOTEBOOK -> stringResource(if (done) R.string.did_read else R.string.doing_read, s.what)
+    Look.NOTE -> stringResource(if (done) R.string.did_read else R.string.doing_read, plain(s.what).ifEmpty { stringResource(R.string.a_note) })
+    Look.SEARCH -> stringResource(if (done) R.string.did_search else R.string.doing_search, s.what)
+    Look.AGENDA -> stringResource(if (done) R.string.did_agenda else R.string.doing_agenda)
+    Look.HELP -> stringResource(if (done) R.string.did_help else R.string.doing_help)
+}
+
+/** The panel with every chat on this phone. */
+@Composable
+private fun PastChats(now: String, onNew: () -> Unit, onOpen: (String) -> Unit) = ModalDrawerSheet(Modifier.width(310.dp), drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+    val ui = LocalUi.current
+    val chats by ui.graph.thoughty.past.collectAsState()
+    var deleting by remember { mutableStateOf<PastChat?>(null) }
+    deleting?.let { c -> Ask(stringResource(R.string.delete_chat_title), stringResource(R.string.delete_chat_text), R.string.delete, { deleting = null }) { ui.run { ui.graph.thoughty.delete(c.id) } } }
+    val today = LocalDate.now()
+    val groups = chats.groupBy { c -> c.last?.toLocalDate().let { d -> if (d == today) R.string.today else if (d != null && d > today.minusDays(7)) R.string.this_week else R.string.older } }
+    LazyColumn(Modifier.padding(horizontal = 12.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
+        item { NavigationDrawerItem({ Text(stringResource(R.string.new_chat)) }, false, onNew, icon = { Icon(Icons.Default.EditNote, null, tint = LocalMarks.current.thoughty) }) }
+        if (chats.isEmpty()) item { Hint(R.string.no_chats, Modifier.padding(16.dp)) }
+        listOf(R.string.today, R.string.this_week, R.string.older).forEach { g ->
+            val part = groups[g] ?: return@forEach
+            item { Text(stringResource(g), Modifier.padding(start = 16.dp, top = 18.dp, bottom = 6.dp), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge) }
+            items(part.size, { part[it].id }) { i ->
+                val c = part[i]
+                NavigationDrawerItem(
+                    { Column { Text(c.title, maxLines = 1, overflow = TextOverflow.Ellipsis); if (g != R.string.today) c.last?.let { Hint(shortDay(it.toLocalDate())) } } }, c.id == now, { onOpen(c.id) },
+                    badge = { SmallPress(Icons.Default.Delete, R.string.delete_chat) { deleting = c } },
+                )
+            }
+        }
+    }
+}
+
+/** Records speech and turns it into text with the user's own speech service. */
+@Composable
+private fun VoiceButton(onWords: (String) -> Unit) {
+    val ui = LocalUi.current
+    val file = remember { File(ui.context.cacheDir, "voice.m4a") }
+    var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
+    var working by remember { mutableStateOf(false) }
     fun begin() {
-        problem = null
-        if (useServer) runCatching {
+        runCatching {
             recorder = MediaRecorder(ui.context).apply {
                 setAudioSource(MediaRecorder.AudioSource.MIC); setOutputFormat(MediaRecorder.OutputFormat.MPEG_4); setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-                setAudioEncodingBitRate(64_000); setAudioSamplingRate(16_000); setOutputFile(recording.path); prepare(); start()
+                setAudioEncodingBitRate(64_000); setAudioSamplingRate(16_000); setOutputFile(file.path); prepare(); start()
             }
-            listening = true
-        }.onFailure { problem = R.string.voice_no_mic }
-        else if (speech == null) problem = R.string.voice_missing
-        else { listening = true; speech.startListening(request) }
+        }.onFailure { recorder = null; ui.say(R.string.voice_no_mic) }
     }
     fun end() {
-        listening = false
-        if (!useServer) { speech?.stopListening(); return }
-        runCatching { recorder?.stop() }; recorder?.release(); recorder = null
+        runCatching { recorder?.stop() }
+        recorder?.release()
+        recorder = null
         working = true
+        val s = ui.graph.settings.value.thoughty
         ui.run {
-            runCatching { ui.graph.client.transcribe(settings.thoughty.voiceUrl, ui.graph.secrets[Secrets.VOICE], settings.thoughty.voiceModel, recording) }
-                .onSuccess { text = (text.trim() + " " + it).trim(); recording.delete() }.onFailure { problem = R.string.voice_server_problem }
+            runCatching { ui.graph.client.transcribe(s.voiceUrl, ui.graph.secrets[Secrets.VOICE], s.voiceModel, file) }.onSuccess(onWords).onFailure { ui.say(R.string.voice_server_problem) }
+            file.delete()
             working = false
         }
     }
-    DisposableEffect(speech) {
-        speech?.setRecognitionListener(object : RecognitionListener {
-            private fun words(b: Bundle?) = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-            override fun onResults(results: Bundle?) { text = (text.trim() + " " + words(results)).trim(); partial = ""; if (listening) speech.startListening(request) }
-            override fun onPartialResults(partialResults: Bundle?) { partial = words(partialResults) }
-            override fun onError(error: Int) {
-                // Silence isn't a problem. Keep listening until the user stops.
-                if (listening && (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)) speech.startListening(request)
-                else if (listening) { listening = false; problem = if (error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE || error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED) R.string.voice_language else R.string.voice_problem }
-            }
-            override fun onReadyForSpeech(params: Bundle?) = Unit
-            override fun onBeginningOfSpeech() = Unit
-            override fun onRmsChanged(rmsdB: Float) = Unit
-            override fun onBufferReceived(buffer: ByteArray?) = Unit
-            override fun onEndOfSpeech() = Unit
-            override fun onEvent(eventType: Int, params: Bundle?) = Unit
-        })
-        onDispose { listening = false; speech?.destroy(); recorder?.release() }
-    }
-    LaunchedEffect(allowed) { if (allowed) begin() else ask.launch(Manifest.permission.RECORD_AUDIO) }
-
-    fun save(tell: Boolean) {
-        val words = text.trim()
-        listening = false
-        onClose()
-        ui.run {
-            // Save the words first, so nothing is lost if the model fails.
-            val title = words.lineSequence().first().let { if (it.length <= 60) it else it.take(60).substringBeforeLast(' ') + "…" }
-            ui.graph.actions.add(settings.inbox, null) { k -> Entry.create(1, title, keywords = k).withProperty("CREATED", Timestamp(LocalDateTime.now().toLocalDate(), LocalDateTime.now().toLocalTime().withSecond(0).withNano(0), active = false).toString()).withText(words) }
-            if (tell) { ui.root(Place.Thoughty); ui.graph.thoughty.send(Thoughty.voice(words)) } else ui.sayWithUndo(R.string.note_saved)
-        }
-    }
-
-    Sheet(stringResource(R.string.voice_note), onClose) {
-        if (!allowed) { Text(stringResource(R.string.voice_permission)); Button({ ask.launch(Manifest.permission.RECORD_AUDIO) }) { Text(stringResource(R.string.allow_mic)) } } else {
-            if (listening) { Text(stringResource(R.string.listening), color = MaterialTheme.colorScheme.primary); LinearProgressIndicator(Modifier.fillMaxWidth()) }
-            if (working) { Hint(R.string.voice_working); LinearProgressIndicator(Modifier.fillMaxWidth()) }
-            problem?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
-            OutlinedTextField(if (listening && partial.isNotEmpty()) (text + " " + partial).trim() else text, { text = it }, Modifier.fillMaxWidth(), minLines = 3, label = { Text(stringResource(R.string.your_words)) }, readOnly = listening)
-            Row2 { if (listening) Button({ end() }) { Text(stringResource(R.string.stop_listening)) } else OutlinedButton({ begin() }, enabled = !working) { Text(stringResource(R.string.speak_more)) } }
-            val done = !listening && !working && text.isNotBlank()
-            if (settings.thoughty.model.isNotBlank()) Button({ save(tell = true) }, Modifier.fillMaxWidth(), enabled = done) { Text(stringResource(R.string.save_and_ask)) }
-            OutlinedButton({ save(tell = false) }, Modifier.fillMaxWidth(), enabled = done) { Text(stringResource(R.string.save_only)) }
-        }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) begin() else ui.say(R.string.voice_permission) }
+    DisposableEffect(Unit) { onDispose { recorder?.release() } }
+    if (recorder != null) Press(Icons.Default.Stop, R.string.stop_listening, MaterialTheme.colorScheme.error) { end() }
+    else Press(Icons.Default.Mic, if (working) R.string.voice_working else R.string.voice_note, enabled = !working) {
+        if (ui.context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) begin() else ask.launch(Manifest.permission.RECORD_AUDIO)
     }
 }

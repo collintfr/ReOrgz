@@ -72,6 +72,57 @@ class ThoughtyScenarios : Scenario() {
         }
     }
 
+    private fun call(id: String, name: String, arguments: String) = """{"index":0,"id":"$id","type":"function","function":{"name":"$name","arguments":${JsonPrimitive(arguments)}}}"""
+
+    @Test
+    fun `you change your mind in a chat, start another one, and come back to the first`() {
+        MockWebServer().use { server ->
+            server.start()
+            graph.alarms.saveCode(com.collintfr.reorgz.alarm.SavedCode("Kitchen", "123"))
+            graph.settings.update { it.copy(thoughty = ThoughtySettings(url = server.url("/v1").toString(), model = "test")) }
+            open("home.org" to start)
+            screen.runOnIdle { ui.root(Place.Thoughty) }
+            fun say(text: String) { type("Ask Thoughty", text); tapIcon("Send") }
+
+            server.enqueue(stream("""{"choices":[{"delta":{"reasoning_content":"They want an alarm.","tool_calls":[${call("r", "read_notebook", """{"notebook":"home.org"}""")}]}}]}"""))
+            server.enqueue(stream("""{"choices":[{"delta":{"content":"Here is a **weekday** alarm:\n- It rings at 7\n- You scan a code","tool_calls":[${call("a", "create_entry", """{"notebook":"home.org","title":"Wake up","scheduled":"$today 07:00 ++1d","reminder":"alarm","remind_days":"mon tue wed thu fri","alarm_stop":"code:Kitchen"}""")}]}}]}"""))
+            server.enqueue(stream("""{"choices":[{"delta":{"content":"Approve it to set the alarm."}}]}"""))
+            say("Wake me at 7")
+            listOf("Read home.org", "How Thoughty got there", "Adds an alarm.", "Only on Mon, Tue, Wed, Thu, Fri. Scan the code \"Kitchen\" to stop it.").let { all -> see("Approve it to set the alarm."); picture("chat-alarm"); all.forEach { scrollTo(it); see(it) } }
+
+            // A new message cancels the card, and Thoughty hears about it.
+            server.enqueue(stream("""{"choices":[{"delta":{"content":"No alarm then."}}]}"""))
+            say("Never mind")
+            see("Canceled: Wake up")
+            see("No alarm then.")
+            repeat(3) { server.takeRequest() }
+            assertTrue("these are canceled: suggestion 1" in server.takeRequest().body!!.utf8())
+            assertEquals(start, file())
+            tap("Never mind")
+            tap("Save to inbox")
+            until("The message isn't in the inbox") { "* Never mind" in file("inbox.org") }
+
+            tapIcon("New chat")
+            see("What can I do for you?")
+            picture("chat-empty")
+            server.enqueue(stream("""{"choices":[{"delta":{"content":"Hi again."}}]}"""))
+            say("Hello")
+            until("No answer: ${graph.thoughty.state.value} ${server.requestCount}") { sees("Hi again.") }
+            tapIcon("Past chats")
+            see("Today")
+            picture("chat-list")
+            tap("Wake me at 7")
+            see("Canceled: Wake up")
+            until("The first chat isn't open") { graph.thoughty.state.value.title == "Wake me at 7" && graph.thoughty.past.value.size == 2 }
+
+            // The first chat goes on, and "Try again" asks the same thing once more.
+            server.enqueue(stream("""{"choices":[{"delta":{"content":"Still nothing to do."}}]}"""))
+            tapIcon("Try again")
+            see("Still nothing to do.")
+            assertTrue(!sees("No alarm then."))
+        }
+    }
+
     @Test
     fun `you approve part of a batch, Thoughty hears why you reject one, and one undo takes it all back`() {
         MockWebServer().use { server ->

@@ -43,6 +43,15 @@ Codes and items stay on the phone. The file holds only their names.
     :REPEAT_UNTIL: 2027-01-31
     :END:
 
+## Lines at the top of a notebook
+
+| Line | What it holds | Examples |
+|---|---|---|
+| `#+REORGZ_COLOR:` | The notebook's color | `red`, `orange`, `yellow`, `lime`, `green`, `teal`, `blue`, `violet`, `pink`, `gray` |
+| `#+REORGZ_ICON:` | The notebook's icon | `home`, `work`, `garden`, `money` |
+
+ReOrgz adds them only when you pick a color or an icon.
+
 ## Repeats
 
 | Question in the app | Org text |

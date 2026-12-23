@@ -26,9 +26,11 @@ data class ToolCall(val id: String, val name: String, val arguments: String)
 @Serializable
 data class Message(
     val role: Role, val text: String, val calls: List<ToolCall> = emptyList(), val callId: String? = null, val hidden: Boolean = false,
+    /** What the model thought before it answered. It goes to the screen, never back to the model. */
+    val reasoning: String = "",
 )
 
-data class Reply(val text: String, val calls: List<ToolCall>)
+data class Reply(val text: String, val calls: List<ToolCall>, val reasoning: String = "")
 
 /** Turns messages into the OpenAI chat format and back. Most services and local servers accept it. */
 object Wire {
@@ -107,9 +109,18 @@ object Wire {
         return Reply(rest.trim(), calls)
     }
 
+    // Some servers leave the reasoning in the text, between these marks. The last part may still be coming.
+    private val THINK = Regex("""<think>(.*?)(?:</think>|$)""", RegexOption.DOT_MATCHES_ALL)
+
+    /** The text without any reasoning in it. */
+    fun visible(text: String): String = text.replace(THINK, "").trim()
+
     /** Adds up the pieces of a streamed reply. Also accepts a reply that comes in one piece. */
     class Collector {
         private val text = StringBuilder()
+        private val thoughts = StringBuilder()
+        /** The model's reasoning so far, if the server sends it. */
+        val reasoning: String get() = (thoughts.toString() + THINK.findAll(text).joinToString("\n") { it.groupValues[1] }).trim()
         private class Partial(var id: String = "", var name: String = "", val arguments: StringBuilder = StringBuilder())
         private val calls = sortedMapOf<Int, Partial>()
         var error: String? = null
@@ -137,6 +148,7 @@ object Wire {
                 }
             }
             val added = part["content"].text().orEmpty()
+            thoughts.append(part["reasoning_content"].text() ?: part["reasoning"].text().orEmpty())
             text.append(added)
             return added
         }
@@ -145,7 +157,8 @@ object Wire {
             val native = calls.values.filter { it.name.isNotEmpty() }.mapIndexed { i, c ->
                 ToolCall(c.id.ifEmpty { "call-${firstId + i}" }, c.name, c.arguments.toString().ifBlank { "{}" })
             }
-            return if (native.isNotEmpty()) Reply(text.toString().trim(), native) else readTextCalls(text.toString(), firstId)
+            val said = visible(text.toString())
+            return (if (native.isNotEmpty()) Reply(said, native) else readTextCalls(said, firstId)).copy(reasoning = reasoning)
         }
     }
 

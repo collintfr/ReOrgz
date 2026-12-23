@@ -22,6 +22,11 @@ one thing has the same name on every screen.
 | Thoughty | The agent. Never "the AI" or "the assistant". |
 | Suggestion | A change that Thoughty wants to make. You approve or reject it. |
 | Review | A regular look over your notes by Thoughty |
+| Card | The box that shows a suggestion or a question |
+| Coming up | Tasks due later, at the top of the agenda |
+| Late | One-time tasks from before today |
+| Repeating | Tasks with a repeat |
+| Chat | One conversation with Thoughty |
 
 ## Words we avoid
 

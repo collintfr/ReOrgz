@@ -12,6 +12,20 @@ class Document private constructor(val preamble: String, val entries: List<Entry
     fun setting(name: String): String? = preamble.lineSequence()
         .firstOrNull { it.trimStart().startsWith("#+$name:", true) }?.substringAfter(':')?.trim()
 
+    /** Sets a "#+NAME:" line, or removes it if [value] is null. The rest of the file stays the same. */
+    fun withSetting(name: String, value: String?): Document {
+        val lines = preamble.splitLines()
+        val at = lines.indexOfFirst { it.trimStart().startsWith("#+$name:", true) }
+        val newline = if (text.contains("\r\n")) "\r\n" else "\n"
+        val line = "#+$name: $value$newline"
+        val last = lines.indexOfLast { it.trimStart().startsWith("#+") }
+        return when {
+            at >= 0 -> withPreamble((lines.take(at) + listOfNotNull(line.takeIf { value != null }) + lines.drop(at + 1)).joinToString(""))
+            value == null -> this
+            else -> withPreamble(lines.take(last + 1).joinToString("") { if (it.endsWith("\n")) it else it + newline } + line + lines.drop(last + 1).joinToString(""))
+        }
+    }
+
     val title: String? get() = setting("TITLE")?.ifEmpty { null }
     val fileTags: List<String> by lazy { setting("FILETAGS")?.split(':', ' ')?.filter { it.isNotBlank() } ?: emptyList() }
 

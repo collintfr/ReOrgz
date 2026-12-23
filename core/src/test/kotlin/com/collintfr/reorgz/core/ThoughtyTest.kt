@@ -8,15 +8,21 @@ import com.collintfr.reorgz.core.thoughty.ChangeKind
 import com.collintfr.reorgz.core.thoughty.Chat
 import com.collintfr.reorgz.core.thoughty.ChatEffect
 import com.collintfr.reorgz.core.thoughty.ChatEvent
+import com.collintfr.reorgz.core.thoughty.Effect
+import com.collintfr.reorgz.core.thoughty.Guide
+import com.collintfr.reorgz.core.thoughty.Look
 import com.collintfr.reorgz.core.thoughty.Phase
 import com.collintfr.reorgz.core.thoughty.Preview
 import com.collintfr.reorgz.core.thoughty.Reply
 import com.collintfr.reorgz.core.thoughty.Role
 import com.collintfr.reorgz.core.thoughty.SentReminder
+import com.collintfr.reorgz.core.thoughty.Setup
+import com.collintfr.reorgz.core.thoughty.Step
 import com.collintfr.reorgz.core.thoughty.Thoughty
 import com.collintfr.reorgz.core.thoughty.ThoughtySettings
 import com.collintfr.reorgz.core.thoughty.ToolCall
 import com.collintfr.reorgz.core.thoughty.Tools
+import com.collintfr.reorgz.core.thoughty.Turns
 import com.collintfr.reorgz.core.thoughty.Wire
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
@@ -35,12 +41,12 @@ class ThoughtyTest {
     private val settings = ThoughtySettings(model = "test")
 
     /** Plays the part of the app: keeps the notebooks and carries out effects. */
-    private inner class App(var books: List<Notebook>, val s: ThoughtySettings = settings) {
+    private inner class App(var books: List<Notebook>, val s: ThoughtySettings = settings, val setup: Setup = Setup(listOf("Kitchen"), listOf("Pills"))) {
         var chat = Chat()
         val calls = mutableListOf<ChatEffect.CallModel>()
         val reminders = mutableListOf<SentReminder>()
         fun send(event: ChatEvent): List<ChatEffect> {
-            val (next, effects) = Thoughty.step(chat, event, books, s, NOW)
+            val (next, effects) = Thoughty.step(chat, event, books, s, NOW, setup)
             chat = Json.decodeFromString(Json.encodeToString(Chat.serializer(), next))
             effects.forEach { e ->
                 when (e) {
@@ -55,6 +61,8 @@ class ThoughtyTest {
         fun model(vararg calls: ToolCall, text: String = "") = send(ChatEvent.Replied(Reply(text, calls.toList())))
         fun toolAnswer() = chat.messages.last { it.role == Role.TOOL }.text
         fun id(title: String) = books.flatMap { n -> n.doc.entries.indices.map { n.ref(it) } }.first { it.title == title }.handle
+        /** Another app changes the files. */
+        fun outside(change: (Notebook) -> Document) { books = books.map { Notebook(it.name, change(it)) } }
         fun text(name: String = "home.org") = books.first { it.name == name }.doc.text
     }
 
@@ -114,7 +122,8 @@ class ThoughtyTest {
         yes.forEach { app.send(ChatEvent.Approve(it)) }
         no.forEach { app.send(ChatEvent.Reject(it)) }
         assertEquals(app.books.associate { it.name to it.doc.text } to app.chat.cards, together)
-        assertTrue(app.chat.cards.filter { it.id in no }.all { it.status == CardStatus.REJECTED })
+        // A card also closes if an approved one deleted its note.
+        assertTrue(app.chat.cards.filter { it.id in no }.all { it.status == CardStatus.REJECTED || it.status == CardStatus.EXPIRED })
     }
 
     @Test
@@ -150,7 +159,7 @@ class ThoughtyTest {
     }
 
     @Test
-    fun `a suggestion expires when the entry changes`() {
+    fun `a suggestion keeps your own change, and expires only if both changed the same part`() {
         val app = App(listOf(book(home)))
         app.say("Finish it")
         app.model(call("update_entry", "id" to app.id("Call Ann"), "state" to "DONE"))
@@ -158,8 +167,13 @@ class ThoughtyTest {
         assertTrue(app.chat.openCards.single().change!!.after.contains("CLOSED: [2026-12-23 Wed 10:00]"))
         app.books = listOf(book(home.replace("Call Ann", "Call Ann\nShe moved")))
         app.send(ChatEvent.Approve(1))
-        assertEquals(CardStatus.EXPIRED, app.chat.cards.single().status)
-        assertTrue("She moved" in app.text())
+        assertTrue("* DONE Call Ann\nCLOSED: [2026-12-23 Wed 10:00]\nShe moved\n" in app.text(), app.text())
+
+        app.model(call("update_entry", "id" to app.id("Pay rent"), "deadline" to "2026-12-30"), call("delete_entry", "id" to app.id("Ideas")))
+        app.outside { Document.parse(it.doc.text.replace("12-20 Sun", "12-21 Mon").replace("Garden", "Garden\nNew plan")) }
+        app.send(ChatEvent.ApproveMany(mapOf(2 to null, 3 to null)))
+        assertEquals(listOf(CardStatus.EXPIRED, CardStatus.EXPIRED), app.chat.cards.takeLast(2).map { it.status })
+        assertTrue("12-21 Mon" in app.text() && "New plan" in app.text())
     }
 
     @Test
@@ -192,6 +206,7 @@ class ThoughtyTest {
     fun `tools give the model useful answers and errors`() {
         val app = App(listOf(book(home)))
         fun answer(call: ToolCall): String { app.send(ChatEvent.Stop); app.say("x"); app.model(call); return app.toolAnswer() }
+        assertTrue("Saved codes: Kitchen" in answer(call("app_help", "topic" to "Alarms")) && "the topics are" in answer(call("app_help", "topic" to "zzz")))
         assertEquals("home.org: 4 entries, 2 open tasks", answer(call("list_notebooks")))
         assertTrue("  [${app.id("Garden")}] Garden" in answer(call("read_notebook", "notebook" to "HOME.org")))
         assertTrue("(3 days late)" in answer(call("agenda")))
@@ -232,6 +247,112 @@ class ThoughtyTest {
         assertEquals(Phase.THINKING, app.chat.phase)
         app.send(ChatEvent.NoToolSupport)
         assertEquals(false, app.calls.last().nativeTools)
+    }
+
+    @Test
+    fun `your next message cancels open cards, and each card stays with its own turn`() {
+        val app = App(listOf(book(home)))
+        app.say("Tidy up")
+        app.model(call("archive_entry", "id" to app.id("Call Ann")), ToolCall("q", "ask_user", """{"question":"Which one?"}"""))
+        app.model(call("read_notebook", "notebook" to "home"), text = "Two things.")
+        app.model(text = "Done.")
+        app.send(Thoughty.review(settings, app.books, NOW))
+        assertEquals(2, app.chat.openCards.size)
+        app.send(ChatEvent.Stop)
+        app.say("The second one")
+        assertTrue(app.chat.cards.all { it.status == CardStatus.CANCELED })
+        assertTrue("suggestion 1, question 2" in app.calls.last().messages.dropLast(1).last().text)
+        app.model(call("delete_entry", "id" to app.id("Garden")), text = "")
+        app.model(text = "Here it is.")
+        val turns = Turns.of(app.chat)
+        assertEquals(listOf(listOf(1, 2), emptyList(), listOf(3)), turns.map { t -> t.cards.map { it.id } })
+        assertEquals(listOf("Two things.", "Done."), turns[0].replies.map { it.text })
+        assertEquals(listOf(Step(Look.NOTEBOOK, "home")), turns[0].steps)
+
+        app.send(ChatEvent.Approve(3))
+        app.send(ChatEvent.SayAgain("The first one"))
+        assertEquals("The first one", app.calls.last().messages.last().text)
+        assertTrue(app.calls.last().messages.none { it.text == "The second one" || it.text == "Here it is." })
+        assertTrue(app.calls.last().messages.any { "approved suggestion 3" in it.text })
+    }
+
+    @Test
+    fun `an id still finds its note after moves, new titles and approved changes`() = forAll(make = { Random(nextInt()) }) { random ->
+        // Each note has its own words, so the test can tell which one it is.
+        fun numbered(n: Notebook) = Notebook(n.name, Document.parse(n.doc.entries.mapIndexed { i, e -> e.withText("${n.name} note $i").terminated().raw }.joinToString("")))
+        val app = App(listOf(numbered(random.notebook()), numbered(random.notebook("work.org"))))
+        app.say("Hi")
+        app.model(call("read_notebook", "notebook" to "home"), call("read_notebook", "notebook" to "work"))
+        val wanted = app.chat.ids.associate { k -> k.id to app.books.find(k.ref)!!.entry.text }
+        assertEquals(app.books.sumOf { it.doc.entries.size }, wanted.size)
+        fun notes() = app.books.flatMap { it.doc.entries }.map { it.text }
+        val asks = List(4) {
+            val id = random.of(*wanted.keys.toTypedArray())
+            when (random.nextInt(4)) {
+                0 -> call("update_entry", "id" to id, "title" to random.of("Pay1", "Renamed", "Other"))
+                1 -> call("create_entry", "notebook" to random.of("home", "work"), "title" to random.of("Pay1", "Call2"), "body" to "new $it")
+                2 -> call("archive_entry", "id" to id)
+                else -> call("move_entry", "id" to id, "notebook" to random.of("home", "work").let { n -> n }, "parent_id" to "")
+            }
+        }
+        app.model(*asks.toTypedArray())
+        // Another app renames and moves notes while the cards wait.
+        app.outside { n ->
+            val i = random.nextInt(n.doc.entries.size)
+            if (random.chance(50)) n.doc.replace(i, n.doc.entries[i].withHeadline(title = "Outside ${n.name}")) else n.doc.move(i, down = random.chance(50))
+        }
+        for (card in app.chat.openCards.map { it.id }.shuffled(random)) {
+            val before = notes().size
+            app.send(ChatEvent.Approve(card))
+            assertTrue(notes().size >= before)
+            for ((id, text) in wanted) {
+                val found = app.books.find(app.chat.ids.first { it.id == id }.ref)
+                assertEquals(text, found?.entry?.text, "Lost $id after card $card of ${app.chat.cards.map { c -> c.change?.kind to c.status }}")
+            }
+        }
+        // Only a title that both sides changed can stop a card.
+        assertTrue(app.chat.cards.all { it.status == CardStatus.APPROVED || it.status == CardStatus.EXPIRED && it.change!!.kind == ChangeKind.UPDATE }, app.chat.cards.toString())
+    }
+
+    @Test
+    fun `every reminder field reaches the file, and the card says what will ring`() = forAll(make = { Random(nextInt()) }) { random ->
+        val app = App(listOf(book(home)))
+        app.say("Hi")
+        val style = random.of(*Guide.REMINDERS.keys.toTypedArray())
+        val lead = random.of("10min", "1h", "1d 2h")
+        val stop = random.of("code:kitchen", "item:Pills", "object:toothbrush", "slider", "numbers", "reason", "button")
+        val sound = random.of(*Guide.SOUNDS.toTypedArray())
+        val snooze = random.nextInt(0, 121)
+        val args = listOf("reminder" to style, "remind_before" to lead, "remind_days" to "Mon, fri", "scheduled" to "2026-12-${random.nextInt(24, 31)} 07:30 ++1d")
+        val more = if (style == "alarm") listOf("alarm_stop" to stop, "alarm_sound" to sound, "alarm_snooze" to "$snooze") else emptyList()
+        val isNew = random.chance(50)
+        app.model(if (isNew) call("create_entry", "notebook" to "home", "title" to "Up", *(args + more).toTypedArray()) else call("update_entry", "id" to app.id("Garden"), *(args + more).toTypedArray()))
+        val change = app.chat.openCards.single().change!!
+        val effect = Effect.of(change, app.books, app.setup.reminders, NOW)!!
+        app.send(ChatEvent.Approve(1))
+        val ring = AlarmPlan.build(app.books, NOW, app.setup.reminders, 1).first { it.ref.title == if (isNew) "Up" else "Garden" }
+        assertEquals(listOf(ring.at, ring.style, ring.stop, ring.sound, ring.snoozeMinutes), effect.new!!.let { listOf(it.at, it.style, it.stop, it.sound, it.snooze) })
+        val styles = mapOf("alarm" to NotifyStyle.ALARM, "nag" to NotifyStyle.NAG, "silent" to NotifyStyle.SILENT)
+        assertEquals(styles[style] ?: NotifyStyle.STANDARD, ring.style)
+        assertTrue(ring.due.dayOfWeek.value in listOf(1, 5))
+        assertEquals(AlarmPlan.parseLead(lead).max(), effect.new.leads.max())
+        if (style == "alarm") assertEquals(listOf(StopMethod.parse(stop.replace("button", "none"))!!.text, sound, snooze), listOf(ring.stop.text, ring.sound, ring.snoozeMinutes))
+        assertNull(effect.old)
+    }
+
+    @Test
+    fun `alarm fields that can't work tell the model what can`() {
+        val app = App(listOf(book(home)))
+        fun answer(vararg args: Pair<String, String>): String { app.send(ChatEvent.Stop); app.say("x"); app.model(call("update_entry", "id" to app.id("Pay rent"), *args)); return app.toolAnswer() }
+        assertTrue("Saved codes: Kitchen" in answer("alarm_stop" to "code:Garage"))
+        assertTrue("rooster" in answer("alarm_sound" to "duck"))
+        assertTrue("must be one of: alarm, nag" in answer("reminder" to "loud"))
+        // New tags never drop an alarm, and a way to stop only makes sense for an alarm.
+        answer("alarm_stop" to "slider", "tags" to "money")
+        assertTrue(app.chat.openCards.single().change!!.after.lines().first().let { it.startsWith("* TODO Pay rent") && it.endsWith(":money:alarm:") }, app.chat.openCards.toString())
+        app.send(ChatEvent.Stop); app.say("x")
+        app.model(call("update_entry", "id" to app.id("Garden"), "reminder" to "alarm"))
+        assertTrue("needs a date" in app.toolAnswer())
     }
 
     @Test
@@ -301,6 +422,8 @@ class ThoughtyTest {
             """data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"ys\":3}"}}]}}]}""", "data: [DONE]",
         ).joinToString("") { streamed.line(it) }
         assertEquals("Let me look.", shown)
+        val thinks = Wire.Collector().apply { line("""data: {"choices":[{"delta":{"reasoning_content":"Hmm. "}}]}"""); line("""data: {"choices":[{"delta":{"content":"<think>Maybe</think>Yes"}}]}""") }
+        assertEquals(Reply("Yes", emptyList(), "Hmm. Maybe"), thinks.reply(1))
         assertEquals(Reply("Let me look.", listOf(ToolCall("a", "agenda", """{"days":3}"""))), streamed.reply(1))
 
         val whole = Wire.Collector().apply { line("""{"choices":[{"message":{"content":null,"tool_calls":[{"id":"b","function":{"name":"agenda","arguments":{"days":1}}}]}}]}""") }
@@ -323,6 +446,7 @@ class ThoughtyTest {
         assertEquals(Role.USER, sent.first().role)
         val made = sent.flatMap { m -> m.calls.map { it.id } }
         assertEquals(made, sent.mapNotNull { it.callId })
+        assertTrue(Thoughty.forgets(app.chat, app.s) && !Thoughty.forgets(app.chat, settings.copy(maxCharacters = 500_000)))
     }
 
     @Test

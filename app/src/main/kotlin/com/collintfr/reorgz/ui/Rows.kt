@@ -1,8 +1,10 @@
 package com.collintfr.reorgz.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.DriveFileMove
@@ -31,16 +34,25 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -56,6 +68,8 @@ import com.collintfr.reorgz.core.Notebook
 import com.collintfr.reorgz.core.find
 
 private val LINK = Regex("""\[\[([^]]+)](?:\[([^]]+)])?]""")
+private val CHECKBOX = Regex("""^(\s*)[-+] \[([ xX-])] """)
+private val BULLET = Regex("""^(\s*)[-+] """)
 /** A heading without org's link marks and dates. */
 fun plain(title: String): String = title.replace(LINK) { it.groupValues[2].ifEmpty { it.groupValues[1] } }
     .replace(com.collintfr.orgzly.Timestamp.ACTIVE_PATTERN, "").replace("--", "").trim().ifEmpty { title }
@@ -69,38 +83,73 @@ fun Tag(name: String) {
 }
 
 @Composable
-fun StateMark(entry: Entry, late: Boolean = false, onClick: () -> Unit) {
+fun StateMark(entry: Entry, onClick: () -> Unit) {
     if (entry.state == null) return Spacer(Modifier.width(12.dp))
     Press(
         if (entry.isDone) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked, if (entry.isDone) R.string.mark_open else R.string.mark_done,
-        tint = if (late) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary, onClick = onClick,
+        tint = stateColor(entry), onClick = onClick,
+    )
+}
+
+@Composable
+fun stateColor(entry: Entry): Color = LocalMarks.current.let { if (entry.isDone) it.done else if (entry.state == "TODO") it.todo else it.otherState }
+
+/** The start of a note's text. "Show more" opens the rest if [canOpen]. */
+@Composable
+fun Description(entry: Entry, lines: Int, canOpen: Boolean = false) {
+    val text = remember(entry) { entry.text.lines().filter { it.isNotBlank() }.joinToString("\n") { it.replace(CHECKBOX) { m -> m.groupValues[1] + if (m.groupValues[2] in "xX") "☑ " else "☐ " }.replace(BULLET, "$1• ") } }
+    if (text.isEmpty()) return
+    var open by rememberSaveable { mutableStateOf(false) }
+    var cut by remember { mutableStateOf(false) }
+    Text(
+        rich(text), Modifier.padding(top = 2.dp), MaterialTheme.colorScheme.onSurfaceVariant, maxLines = if (open) Int.MAX_VALUE else lines, overflow = TextOverflow.Ellipsis,
+        style = MaterialTheme.typography.bodyMedium, onTextLayout = { if (!open) cut = it.hasVisualOverflow },
+    )
+    if (canOpen && (cut || open)) Text(
+        stringResource(if (open) R.string.show_less else R.string.show_more), Modifier.clickable { open = !open }.padding(vertical = 6.dp),
+        MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge,
     )
 }
 
 /** One entry in any list. A tap opens it, and a long press shows its actions. */
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
-fun EntryRow(entry: Entry, ref: EntryRef, note: String = "", late: Boolean = false, lead: @Composable () -> Unit = {}, modifier: Modifier = Modifier, longPress: Boolean = true) {
+fun EntryRow(
+    entry: Entry, ref: EntryRef, note: CharSequence = "", lead: @Composable () -> Unit = {}, modifier: Modifier = Modifier, longPress: Boolean = true,
+    /** The lines of text to show under the title. */
+    lines: Int = 0, canOpen: Boolean = false,
+    /** Fills a rounded box behind the row. */
+    box: Color? = null, notebook: Notebook? = null,
+) {
     val ui = LocalUi.current
     var menu by remember { mutableStateOf(false) }
     val click = if (longPress) Modifier.combinedClickable(onLongClick = { menu = true }) { ui.go(Place.Note(ref)) } else Modifier.clickable { ui.go(Place.Note(ref)) }
-    Row(modifier.fillMaxWidth().then(click).padding(end = 12.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+    val fresh by ui.graph.notes.fresh.collectAsState()
+    val settings by ui.graph.settings.flow.collectAsState()
+    val shape = RoundedCornerShape(14.dp)
+    Row(modifier.fillMaxWidth().then(if (box == null) Modifier else Modifier.clip(shape).background(box)).then(click).padding(end = 12.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         lead()
-        StateMark(entry, late) { toggle(ui, ref, entry) }
+        StateMark(entry) { toggle(ui, ref, entry) }
         Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 entry.priority?.let { Text("$it  ", color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.labelLarge) }
                 Text(
-                    plain(entry.title).ifEmpty { stringResource(R.string.no_title) }, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                    plain(entry.title).ifEmpty { stringResource(R.string.no_title) }, Modifier.weight(1f, fill = false), maxLines = 3, overflow = TextOverflow.Ellipsis,
                     textDecoration = if (entry.isDone) TextDecoration.LineThrough else null, color = if (entry.isDone) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified,
                 )
+                if (ref in fresh) {
+                    val name = stringResource(R.string.new_or_changed)
+                    Box(Modifier.padding(start = 8.dp).size(9.dp).background(LocalMarks.current.fresh, CircleShape).semantics { contentDescription = name })
+                }
             }
             val custom = entry.state?.takeIf { it != "TODO" && it != "DONE" }
-            if (note.isNotEmpty() || entry.tags.isNotEmpty() || custom != null) FlowRow(Modifier.padding(top = 2.dp), Arrangement.spacedBy(6.dp), Arrangement.spacedBy(3.dp)) {
-                custom?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium) }
-                if (note.isNotEmpty()) Text(note, color = if (late) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+            if (note.isNotEmpty() || notebook != null || entry.tags.isNotEmpty() || custom != null) FlowRow(Modifier.padding(top = 2.dp), Arrangement.spacedBy(6.dp), Arrangement.spacedBy(3.dp)) {
+                notebook?.let { NotebookIcon(it, 16.dp) }
+                custom?.let { Text(it, color = LocalMarks.current.otherState, style = MaterialTheme.typography.labelMedium) }
+                if (note.isNotEmpty()) Text(note as? AnnotatedString ?: AnnotatedString(note.toString()), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
                 entry.tags.forEach { Tag(it) }
             }
+            if (lines > 0 && settings.showText) Description(entry, lines, canOpen)
         }
     }
     if (menu) EntryMenu(entry, ref) { menu = false }
@@ -115,7 +164,7 @@ fun toggle(ui: Ui, ref: EntryRef, entry: Entry) = ui.run {
 }
 
 @Composable
-fun agendaNote(i: AgendaItem): String {
+fun agendaNote(i: AgendaItem, showNotebook: Boolean = true): AnnotatedString {
     val time = i.time?.let { t -> Notifications.clock(i.due.atTime(t)) + (i.endTime?.let { "–" + Notifications.clock(i.due.atTime(it)) } ?: "") }
     val when_ = when {
         i.daysLate > 0 -> pluralStringResource(R.plurals.days_late, i.daysLate.toInt(), i.daysLate.toInt())
@@ -123,7 +172,15 @@ fun agendaNote(i: AgendaItem): String {
         i.kind == DateKind.DEADLINE -> stringResource(R.string.due)
         else -> null
     }
-    return listOfNotNull(time, when_, if (i.repeats) stringResource(R.string.repeats) else null, i.ref.notebook.removeSuffix(".org")).joinToString(" · ")
+    val repeat = listOfNotNull(i.entry.deadline, i.entry.scheduled).firstNotNullOfOrNull { it.repeater }?.let { repeatText(it) }
+    val parts = listOfNotNull(time, when_, if (i.repeats) repeat ?: stringResource(R.string.repeats) else null, if (showNotebook) i.ref.notebook.removeSuffix(".org") else null)
+    val late = LocalMarks.current.late
+    return buildAnnotatedString {
+        parts.forEachIndexed { n, part ->
+            if (n > 0) append(" · ")
+            if (i.daysLate > 0 && part == when_) withStyle(SpanStyle(late)) { append(part) } else append(part)
+        }
+    }
 }
 
 @Composable

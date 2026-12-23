@@ -7,10 +7,15 @@ import kotlinx.serialization.Serializable
 /** An org file. [name] is its path inside the notebooks folder, such as "home/bills.org". */
 data class Notebook(val name: String, val doc: Document) {
     val isArchive: Boolean get() = name.endsWith(ARCHIVE_ENDING)
+    /** The color and the icon that the user picked, or null. */
+    val color: String? get() = doc.setting(COLOR)?.lowercase()?.takeIf { it in Palette.notebooks }
+    val icon: String? get() = doc.setting(ICON)?.lowercase()?.takeIf { it in NotebookIcons.all }
     val label: String get() = doc.title ?: name.removeSuffix(".org")
 
     companion object {
         const val ARCHIVE_ENDING = "_archive"
+        const val COLOR = "REORGZ_COLOR"
+        const val ICON = "REORGZ_ICON"
         fun isNotebook(name: String): Boolean = name.endsWith(".org") || name.endsWith(".org$ARCHIVE_ENDING")
     }
 }

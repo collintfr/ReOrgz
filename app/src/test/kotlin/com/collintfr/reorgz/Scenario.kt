@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
@@ -16,6 +17,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
@@ -78,6 +80,8 @@ abstract class Scenario {
     private fun SemanticsNodeInteraction.tap() { runCatching { performScrollTo() }; performClick(); screen.waitForIdle() }
     fun sees(text: String) = screen.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
     fun see(text: String) = until("Can't see \"$text\"") { sees(text) }
+    /** Scrolls the first long list on the screen until [text] shows. */
+    fun scrollTo(text: String) { runCatching { screen.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText(text, substring = true)) }; screen.waitForIdle() }
     fun tap(text: String, last: Boolean = false) { until("Can't find \"$text\"") { screen.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }; screen.onAllNodesWithText(text).let { if (last) it.onLast() else it.onFirst() }.tap() }
     fun tapIcon(name: String) { until("Can't find the button \"$name\"") { screen.onAllNodesWithContentDescription(name).fetchSemanticsNodes().isNotEmpty() }; screen.onAllNodesWithContentDescription(name).onFirst().tap() }
     fun type(label: String, text: String) { until("Can't find the field \"$label\"") { screen.onAllNodes(hasSetTextAction() and hasText(label)).fetchSemanticsNodes().isNotEmpty() }; screen.onAllNodes(hasSetTextAction() and hasText(label)).onFirst().performTextInput(text); screen.waitForIdle() }

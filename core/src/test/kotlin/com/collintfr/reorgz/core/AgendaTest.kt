@@ -46,6 +46,23 @@ class AgendaTest {
     }
 
     @Test
+    fun `each task has exactly one group on a day, and only one-time tasks count as late`() = forAll(make = { Triple(notebook(), notebook("work.org"), of(0, 3, 14, 40)) }) { (a, b, coming) ->
+        val books = listOf(a, b)
+        val page = Agenda.page(books, 7, TODAY, coming)
+        val all = Agenda.build(books, TODAY, 7, TODAY, warningDays = coming.toLong())
+        val today = page.coming + page.late + page.days.getValue(TODAY).values.flatten()
+        assertEquals(today.size, today.distinctBy { it.ref to it.kind }.size)
+        val hidden = all.getValue(TODAY).toSet() - today.toSet()
+        assertTrue(hidden.all { it.daysLeft > 0 && (coming == 0 || it.repeats) })
+        all.filterKeys { it != TODAY }.forEach { (day, items) -> assertEquals(items.toSet(), page.days.getValue(day).values.flatten().toSet()) }
+        assertTrue(page.late.none { it.repeats } && page.late.all { it.daysLate > 0 } && page.coming.all { it.daysLeft in 1..maxOf(coming, 0).toLong() })
+        for (parts in page.days.values) {
+            assertEquals(parts.keys.sorted(), parts.keys.toList())
+            parts[DayPart.WITH_TIME].orEmpty().let { items -> assertEquals(items.sortedBy { it.time }.map { it.time }, items.map { it.time }) }
+        }
+    }
+
+    @Test
     fun `a late repeat shows today and on its next dates`() {
         val text = "* TODO Water\nSCHEDULED: <2026-12-21 Mon +2d>"
         assertEquals(setOf(TODAY, TODAY.plusDays(2)), titles(text).keys)

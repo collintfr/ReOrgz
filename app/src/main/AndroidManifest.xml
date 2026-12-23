@@ -20,7 +20,6 @@
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <queries>
-        <intent><action android:name="android.speech.RecognitionService" /></intent>
         <package android:name="com.nutomic.syncthingandroid" />
         <package android:name="com.github.catfriend1.syncthingandroid" />
     </queries>

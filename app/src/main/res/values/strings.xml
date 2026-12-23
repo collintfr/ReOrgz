@@ -308,7 +308,7 @@
     <string name="enc_chinese">Chinese</string>
 
     <!-- Thoughty -->
-    <string name="thoughty_hello">Hi, I\'m Thoughty. I can plan your day, find notes and suggest changes. I show you each change, and you decide.</string>
+    <string name="thoughty_hello">What can I do for you?</string>
     <string name="thoughty_not_ready">Thoughty needs a model before it can help. You can use an online service or a model on your own computer.</string>
     <string name="set_up_thoughty">Set up Thoughty</string>
     <string name="try_plan">Help me plan today</string>
@@ -319,10 +319,6 @@
     <string name="thinking">Thoughty is thinking…</string>
     <string name="stop_thinking">Stop</string>
     <string name="try_again">Try again</string>
-    <string name="clear_chat">Clear chat</string>
-    <string name="clear_chat_title">Clear this chat?</string>
-    <string name="clear_chat_text">This deletes the messages and any suggestions you haven\'t answered. Your notes don\'t change.</string>
-    <string name="read_notes">Looked at your notes</string>
     <string name="approve">Approve</string>
     <plurals name="approve_changes"><item quantity="one">Approve %1$d change</item><item quantity="other">Approve %1$d changes</item></plurals>
     <string name="reject_all">Reject all</string>
@@ -345,26 +341,17 @@
     <string name="undo_edit">Undo my edits</string>
     <string name="your_answer">Your answer</string>
     <string name="send_answer">Send answer</string>
-    <string name="change_create">Add a note</string>
-    <string name="change_update">Change a note</string>
-    <string name="change_move">Move a note</string>
-    <string name="change_archive">Archive a note</string>
-    <string name="change_delete">Delete a note</string>
+    <string name="change_create">Adds a note</string>
+    <string name="change_update">Changes a note</string>
+    <string name="change_move">Moves a note</string>
+    <string name="change_archive">Archives a note</string>
+    <string name="change_delete">Deletes a note</string>
 
     <!-- Voice notes -->
-    <string name="voice_permission">ReOrgz needs the microphone to turn your speech into a note.</string>
-    <string name="allow_mic">Allow microphone</string>
-    <string name="listening">Listening…</string>
+    <string name="voice_permission">ReOrgz needs the microphone to turn your speech into text. Allow it in your phone\'s settings.</string>
     <string name="stop_listening">Stop listening</string>
-    <string name="speak_more">Speak more</string>
-    <string name="your_words">Your words</string>
-    <string name="save_and_ask">Save and ask Thoughty for notes</string>
-    <string name="save_only">Save note only</string>
     <string name="voice_working">Turning your speech into text…</string>
     <string name="voice_no_mic">The microphone didn\'t start. Close other apps that use it, then try again.</string>
-    <string name="voice_missing">This phone can\'t turn speech into text. Add a speech service in Thoughty\'s settings.</string>
-    <string name="voice_language">Your phone needs to download your language for speech. Open the phone\'s speech settings.</string>
-    <string name="voice_problem">ReOrgz couldn\'t hear that. Try again.</string>
     <string name="voice_server_problem">The speech service didn\'t answer. Check it in Thoughty\'s settings, or try again.</string>
 
     <!-- Thoughty settings -->
@@ -408,7 +395,7 @@
     <plurals name="steps"><item quantity="one">Up to %1$d step for each request</item><item quantity="other">Up to %1$d steps for each request</item></plurals>
     <plurals name="characters"><item quantity="one">Send up to %1$,d character of the chat</item><item quantity="other">Send up to %1$,d characters of the chat</item></plurals>
     <string name="voice_notes">Voice notes</string>
-    <string name="voice_hint">Your phone turns speech into text. To use your own Whisper service instead, add its address.</string>
+    <string name="voice_hint">To speak, use the microphone on your keyboard. To use your own Whisper service, add its address. The chat then shows a microphone button.</string>
     <string name="voice_address">Speech service address (optional)</string>
 
     <!-- Reminders -->
@@ -448,13 +435,13 @@
     <string name="theme_light">Light</string>
     <string name="theme_dark">Dark</string>
     <string name="phone_colors">Use the phone\'s colors</string>
-    <string name="phone_colors_hint">Colors come from your wallpaper and home screen.</string>
+    <string name="phone_colors_hint">Colors come from your wallpaper and home screen. To do, done and late always keep their own colors.</string>
     <string name="pure_black">Pure black in dark mode</string>
     <string name="pure_black_hint">Uses a black background in place of dark gray.</string>
     <string name="week_monday">Start the week on Monday</string>
     <string name="new_notes">New notes</string>
     <string name="inbox">Notebook for new notes</string>
-    <string name="inbox_hint">Quick notes and voice notes go here.</string>
+    <string name="inbox_hint">Quick notes go here.</string>
     <string name="notebooks_folder">Notebooks folder</string>
     <string name="about_app">ReOrgz %1$s. Free software under the GPLv3 license. It uses code from QRAlarm and ideas from Orgzly.</string>
     <string name="checks_title">Your phone needs a few changes</string>
@@ -641,4 +628,117 @@
         <item quantity="one">%1$d word</item>
         <item quantity="other">%1$d words</item>
     </plurals>
+
+    <!-- Colors, groups, chats and cards -->
+    <string name="show_more">Show more</string>
+    <string name="show_less">Show less</string>
+    <string name="new_or_changed">New or changed</string>
+    <string name="copy">Copy</string>
+    <string name="coming_up">Coming up</string>
+    <string name="late">Late</string>
+    <string name="part_no_time">No time</string>
+    <string name="part_with_time">With a time</string>
+    <string name="part_repeating">Repeating</string>
+    <string name="open_group">Show this group</string>
+    <string name="close_group">Hide this group</string>
+    <string name="coming_hint">\"Coming up\" shows tasks due soon at the top of your agenda. Choose how many days ahead it looks.</string>
+    <string name="show_text">Show text under titles</string>
+    <string name="show_text_hint">Lists show the first lines of each note.</string>
+    <string name="color_and_icon">Color and icon</string>
+    <string name="no_color">No color</string>
+    <string name="save_look">Save color and icon</string>
+    <string name="look_hint">ReOrgz saves your choice in the org file, so your other devices get it too.</string>
+    <string name="new_chat">New chat</string>
+    <string name="past_chats">Past chats</string>
+    <string name="no_chats">You have no chats yet.</string>
+    <string name="this_week">This week</string>
+    <string name="older">Older</string>
+    <string name="delete_chat">Delete chat</string>
+    <string name="delete_chat_title">Delete this chat?</string>
+    <string name="delete_chat_text">This deletes its messages. Your notes don\'t change.</string>
+    <string name="chat_long">This chat is long. Thoughty no longer sees its first messages.</string>
+    <string name="go_latest">Go to latest</string>
+    <string name="reasoning">How Thoughty got there</string>
+    <string name="editing_message">You are changing your last message.</string>
+    <string name="edit_send_again">Edit and send again</string>
+    <string name="save_to_inbox">Save to inbox</string>
+    <string name="try_wake">Wake me at 7 on weekdays</string>
+    <string name="canceled">Canceled</string>
+    <string name="reject_why">Reject and say why</string>
+    <string name="doing_notebooks">Looking at your notebooks</string>
+    <string name="did_notebooks">Looked at your notebooks</string>
+    <string name="doing_read">Reading %1$s</string>
+    <string name="did_read">Read %1$s</string>
+    <string name="a_note">a note</string>
+    <string name="doing_search">Searching for %1$s</string>
+    <string name="did_search">Searched for %1$s</string>
+    <string name="doing_agenda">Checking your agenda</string>
+    <string name="did_agenda">Checked your agenda</string>
+    <string name="doing_help">Reading how ReOrgz works</string>
+    <string name="did_help">Read how ReOrgz works</string>
+    <string name="effect_alarm_new">Adds an alarm.</string>
+    <string name="effect_alarm_changed">Changes the alarm.</string>
+    <string name="effect_alarm_gone">Removes the alarm.</string>
+    <string name="effect_reminder_new">Adds a reminder.</string>
+    <string name="effect_reminder_changed">Changes the reminder.</string>
+    <string name="effect_reminder_gone">Removes the reminder.</string>
+    <string name="effect_rings">It rings %1$s.</string>
+    <string name="effect_comes">It comes %1$s.</string>
+    <string name="effect_never">It won\'t ring, because the note has no date ahead.</string>
+    <string name="today_at">today at %1$s</string>
+    <string name="tomorrow_at">tomorrow at %1$s</string>
+    <string name="day_at">%1$s at %2$s</string>
+    <string name="effect_days">Only on %1$s.</string>
+    <string name="effect_until">The last one is %1$s.</string>
+    <string name="effect_stop_code">Scan the code \"%1$s\" to stop it.</string>
+    <string name="effect_stop_show">Show this to the camera to stop it: %1$s.</string>
+    <string name="effect_stop_slider">Match a slider to stop it.</string>
+    <string name="effect_stop_numbers">To stop it, tap numbers in order.</string>
+    <string name="effect_stop_reason">Write a reason to stop it.</string>
+    <string name="effect_sound">Sound: %1$s.</string>
+    <string name="effect_no_snooze">You can\'t snooze it.</string>
+    <string name="effect_snooze">Snooze: %1$s.</string>
+    <string name="color_red">Red</string>
+    <string name="color_orange">Orange</string>
+    <string name="color_yellow">Yellow</string>
+    <string name="color_lime">Lime</string>
+    <string name="color_green">Green</string>
+    <string name="color_teal">Teal</string>
+    <string name="color_blue">Blue</string>
+    <string name="color_violet">Violet</string>
+    <string name="color_pink">Pink</string>
+    <string name="color_gray">Gray</string>
+    <string name="icon_book">Book</string>
+    <string name="icon_home">Home</string>
+    <string name="icon_work">Work</string>
+    <string name="icon_school">School</string>
+    <string name="icon_health">Health</string>
+    <string name="icon_fitness">Fitness</string>
+    <string name="icon_food">Food</string>
+    <string name="icon_shopping">Shopping</string>
+    <string name="icon_money">Money</string>
+    <string name="icon_travel">Travel</string>
+    <string name="icon_car">Car</string>
+    <string name="icon_flight">Flight</string>
+    <string name="icon_garden">Garden</string>
+    <string name="icon_pet">Pet</string>
+    <string name="icon_family">Family</string>
+    <string name="icon_friends">Friends</string>
+    <string name="icon_music">Music</string>
+    <string name="icon_movie">Movie</string>
+    <string name="icon_game">Game</string>
+    <string name="icon_art">Art</string>
+    <string name="icon_code">Code</string>
+    <string name="icon_science">Science</string>
+    <string name="icon_idea">Idea</string>
+    <string name="icon_star">Star</string>
+    <string name="icon_heart">Heart</string>
+    <string name="icon_calendar">Calendar</string>
+    <string name="icon_mail">Mail</string>
+    <string name="icon_phone">Phone</string>
+    <string name="icon_tools">Tools</string>
+    <string name="icon_inbox">Inbox</string>
+    <plurals name="notes"><item quantity="one">%1$d note</item><item quantity="other">%1$d notes</item></plurals>
+    <plurals name="looked_at_notes"><item quantity="one">Looked at %1$d note</item><item quantity="other">Looked at %1$d notes</item></plurals>
+    <plurals name="looked_at_places"><item quantity="one">Looked in %1$d place</item><item quantity="other">Looked in %1$d places</item></plurals>
 </resources>

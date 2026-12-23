@@ -120,6 +120,10 @@ fun SettingsScreen() {
 
         Heading(R.string.agenda)
         Stepper(s.agendaDays, 1..60, pluralStringResource(R.plurals.days, s.agendaDays, s.agendaDays)) { v -> change { it.copy(agendaDays = v) } }
+        Text(stringResource(R.string.coming_up), style = MaterialTheme.typography.titleSmall)
+        Hint(R.string.coming_hint)
+        Stepper(s.comingDays, 0..90, if (s.comingDays == 0) stringResource(R.string.off) else pluralStringResource(R.plurals.days, s.comingDays, s.comingDays)) { v -> change { it.copy(comingDays = v) } }
+        Toggle(R.string.show_text, s.showText, R.string.show_text_hint) { v -> change { it.copy(showText = v) } }
         Toggle(R.string.week_monday, s.weekStartsMonday) { v -> change { it.copy(weekStartsMonday = v) } }
 
         Heading(R.string.new_notes)

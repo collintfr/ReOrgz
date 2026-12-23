@@ -34,6 +34,9 @@ class NoteActions(private val notes: Notes, private val settings: Store<AppSetti
     /** Changes one entry. Returns its reference, which differs if the title changed. */
     suspend fun change(ref: EntryRef, change: (Entry) -> Entry): EntryRef? = at(ref) { f, _ -> f.with(f.notebook.doc.replace(f.index, change(f.entry))) }
 
+    /** Sets a notebook's color and icon. Null takes one away. */
+    suspend fun setLook(name: String, color: String?, icon: String?) = notes.edit(name) { it.doc.withSetting(Notebook.COLOR, color).withSetting(Notebook.ICON, icon) }
+
     suspend fun setState(ref: EntryRef, state: String?, at: LocalDateTime = clock()): EntryRef? = at(ref) { f, _ -> f.with(f.notebook.doc.changeState(f.index, state, at)) }
 
     suspend fun finish(ref: EntryRef, at: LocalDateTime = clock()): EntryRef? = at(ref) { f, _ ->

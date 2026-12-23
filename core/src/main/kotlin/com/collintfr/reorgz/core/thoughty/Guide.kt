@@ -1,0 +1,90 @@
+package com.collintfr.reorgz.core.thoughty
+
+import com.collintfr.reorgz.core.AppTags
+import com.collintfr.reorgz.core.NotifyStyle
+import com.collintfr.reorgz.core.ReminderSettings
+import com.collintfr.reorgz.core.recognition.ObjectCategories
+
+/** What the user set up on this phone. The org files hold only the names. */
+data class Setup(val codes: List<String> = emptyList(), val items: List<String> = emptyList(), val reminders: ReminderSettings = ReminderSettings()) {
+    fun saved(): String =
+        "Saved codes: ${codes.joinToString().ifEmpty { "none" }}. Saved items: ${items.joinToString().ifEmpty { "none" }}."
+}
+
+/** What Thoughty knows about ReOrgz. The model gets a short guide each time, and asks for more by topic. */
+object Guide {
+    /** Each way to remind the user, and the tag that asks for it. */
+    val REMINDERS: Map<String, String?> = linkedMapOf(
+        "alarm" to AppTags.ALARM, "nag" to AppTags.NAG, "notify" to AppTags.NOTIFY, "silent" to AppTags.SILENT, "usual" to null,
+    )
+    val SOUNDS = listOf("gentle_guitar", "kalimba", "classic_alarm", "alarm_clock", "air_horn", "rooster")
+    const val STOPS = "button, code:<saved code>, item:<saved item>, object:<thing>, slider, numbers or reason"
+
+    private fun usual(s: ReminderSettings) = when (s.style) {
+        NotifyStyle.SILENT -> "a silent notification"
+        NotifyStyle.STANDARD -> "one notification"
+        NotifyStyle.PERSISTENT -> "a notification that stays until the user acts"
+        NotifyStyle.NAG -> "a notification that repeats until the user acts"
+        NotifyStyle.ALARM -> "an alarm"
+    }
+
+    fun brief(setup: Setup): String = buildString {
+        val s = setup.reminders
+        val nine = s.allDayTime.toString()
+        appendLine("What ReOrgz can do:")
+        appendLine("- An entry is a note. With a state such as TODO, it is a task. 'scheduled' is the day to start, and 'deadline' is the day it is due.")
+        appendLine("- Every task with a date reminds the user. The usual way is ${usual(s)}. A date with no time reminds at $nine.")
+        appendLine("- The 'reminder' field changes that for one entry, and saves it as a tag:")
+        appendLine("  alarm (:${AppTags.ALARM}:) rings over the lock screen until the user stops it. Use it for \"wake me\" and \"set an alarm\".")
+        appendLine("  nag (:${AppTags.NAG}:) sends a notification every ${s.nagMinutes} minutes until the user acts. Use it for \"keep bugging me\".")
+        appendLine("  notify (:${AppTags.NOTIFY}:) sends one notification. silent (:${AppTags.SILENT}:) sends one with no sound. usual removes the special reminder.")
+        appendLine("- An alarm can make the user prove that they are up: 'alarm_stop' asks for a saved code (code:Name), a photo of a saved item (item:Name) or of a common thing (object:toothbrush), a slider, a number puzzle or a written reason. ${setup.saved()}")
+        appendLine("- Alarms also have an early time, weekdays, a sound and a snooze time. See the fields of create_entry.")
+        appendLine("- A repeat goes in the date: ' ++1w' for each week. 'repeat_until' ends it. For weekdays only, use ' ++1d' with remind_days 'mon tue wed thu fri'.")
+        appendLine("- send_reminder sends one message without a note. For anything the user must do or wake up for, use an entry with a reminder.")
+        appendLine("- Each notebook has an archive for finished notes. The user can undo every change.")
+        append("- For details, call app_help. Call it before you tell the user that ReOrgz can't do something.")
+    }
+
+    val TOPICS: Map<String, (Setup) -> String> = linkedMapOf(
+        "alarms" to { s ->
+            "Set 'reminder' to alarm. The entry needs a date. It rings at the deadline, or else at the scheduled time, or else at the first date in the text. 'alarm_at' chooses another.\n" +
+                "remind_before: how early, such as '1h', or '1d 1h' for two alarms.\nremind_days: only these weekdays.\n" +
+                "alarm_stop: button is the usual way. code:<name> scans a saved barcode or QR code. item:<name>, <name> takes a photo of saved items. object:<thing> takes a photo of a common thing. " +
+                "slider matches a number many times. numbers taps 1 to 25 in order. reason writes a long text. If the user can't scan, the app offers the last three.\n" +
+                "Things for object: ${ObjectCategories.ids.joinToString()}.\n${s.saved()} The user adds more in Settings > Ways to stop alarms. You can't add them.\n" +
+                "alarm_sound: ${SOUNDS.joinToString()}. The usual one is ${s.reminders.sound}.\nalarm_snooze: minutes, or 0 for no snooze. The usual time is ${s.reminders.snoozeMinutes}.\n" +
+                "Only the entry's own tag rings, not a tag on its parent. An alarm for a finished task doesn't ring."
+        },
+        "reminders" to { s ->
+            "The usual reminder is ${usual(s.reminders)}. The user can set rules for a tag or a notebook in Settings > Reminders and alarms. " +
+                "The tags nag, notify and silent also work on a parent, for every entry under it.\n" +
+                "Rules now: " + s.reminders.rules.joinToString("; ") { r -> (if (r.tag.isNotEmpty()) "tag ${r.tag}" else "notebook ${r.notebook}") + " uses " + r.style.name.lowercase() }.ifEmpty { "none" } + "."
+        },
+        "dates" to {
+            "Dates look like '2026-12-24' or '2026-12-24 10:00' or '2026-12-24 10:00-11:00'. Add a repeat at the end:\n" +
+                "' ++1w' goes to the next date that is still ahead. ' +1w' goes one step on from the old date. ' .+1w' counts from the day the user finishes. Units are h, d, w, m and y.\n" +
+                "'repeat_until' holds the last date. After it, the task is done. When the user finishes a repeating task, it stays open and moves to its next date.\n" +
+                "An event is a date in the text, such as <2026-12-24 Thu 12:30>. It shows in the agenda without a state."
+        },
+        "tags" to {
+            "The user can make any tag. Entries get the tags of their parents. These tags do something: ${AppTags.all.joinToString()}. Set those with 'reminder'.\n" +
+                "Tag names hold letters, numbers and _."
+        },
+        "archive" to { "archive_entry moves an entry and everything under it to a file next to the notebook, such as home.org_archive. It leaves the agenda and search, and its alarms stop. The user can restore it." },
+        "links" to {
+            "Write a link in the body as [[address][words]]. [[*Title]] goes to an entry in the same notebook, and [[file:work.org::*Title][words]] to one in another. " +
+                "*bold*, /italic/, =code=, lists with '- ', and checkboxes with '- [ ]' also work."
+        },
+        "search" to {
+            "Words find entries with those words. b.home is a notebook, t.work a tag, i.todo a state, it.todo open tasks, it.done finished tasks. " +
+                "s.today and d.7d find start and due dates up to that day. p.a is a priority, o.d sorts by due date. A dot in front, as in .it.done, means the opposite. 'or' takes either side."
+        },
+        "app" to {
+            "Agenda shows tasks to come, late tasks, and each day. Calendar shows a month, a week or a day. Notebooks lists the files, with colors and icons that the user picks. " +
+                "The Thoughty screen keeps past chats. ReOrgz syncs with Syncthing, WebDAV or Git, and has home screen widgets. The user changes settings, you can't."
+        },
+    )
+
+    fun help(topic: String, setup: Setup): String? = TOPICS[topic.trim().lowercase()]?.invoke(setup)
+}

@@ -13,7 +13,8 @@ No test here can check these. Use a **copy** of your org files until you trust t
 6. **Ways out:** press "I can't scan it" and stop an alarm with the slider, then with the numbers.
 7. **Battery:** set an alarm for the next morning and leave the phone alone all night.
 8. **Widgets:** add all three. Resize the agenda, and check the colors.
-9. **Voice:** say a note with two tasks. Check the text and Thoughty's suggestions.
+9. **Voice:** press the microphone on the quick note widget and say two tasks with your keyboard's
+   voice typing. Check Thoughty's suggestions.
 10. **Your servers:** set up WebDAV, Git and Syncthing one at a time. Change the same note in
    two places and check the result.
 11. **Thoughty at home:** enter the address of your own model and ask what is late.

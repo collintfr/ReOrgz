@@ -74,6 +74,7 @@ android {
                 it.systemProperty("robolectric.graphicsMode", "NATIVE")
                 it.systemProperty("screenshots", System.getProperty("screenshots") ?: "")
                 it.systemProperty("live.agent", System.getProperty("live.agent") ?: "")
+                it.systemProperty("live.jobs", System.getProperty("live.jobs") ?: "")
                 it.testLogging.showStandardStreams = System.getProperty("live.agent") != null
             }
         }

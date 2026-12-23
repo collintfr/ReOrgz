@@ -24,7 +24,7 @@ adb shell "cat '$folder/sub/made here.org'" | grep "From the app"
 if [ "$part" != alarm ]; then
   python3 scripts/home_model.py & server=$!
   trap 'kill $server' EXIT
-  run aModelAtHomeAnswers
+  run aModelAtHomeAnswers || { adb exec-out screencap -p > build/phone/chat.png; exit 1; }
   # An install over the old app stops the test, so compare the install times instead.
   installed() { adb shell dumpsys package $app | grep -m1 lastUpdateTime; }
   adb shell appops set $app REQUEST_INSTALL_PACKAGES allow

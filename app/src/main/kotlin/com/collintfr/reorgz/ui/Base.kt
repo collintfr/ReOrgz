@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.util.Log
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
@@ -23,6 +25,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -32,6 +35,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -45,8 +49,12 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -105,6 +113,8 @@ class Ui(val graph: Graph, val context: Context, val scope: CoroutineScope) {
     val places = mutableStateListOf(if (graph.settings.value.ready && graph.folder != null) Place.Agenda else Place.Setup)
     val snack = SnackbarHostState()
     val here: Place get() = places.last()
+    /** True when the chat must open with the keyboard ready. */
+    var typeNow by mutableStateOf(false)
 
     fun go(place: Place) { if (place != here) places += place }
     fun back() { if (places.size > 1) places.removeAt(places.size - 1) }
@@ -134,7 +144,7 @@ class Ui(val graph: Graph, val context: Context, val scope: CoroutineScope) {
     fun sayWithUndo(id: Int, vararg values: Any) {
         scope.launch {
             snack.currentSnackbarData?.dismiss()
-            if (snack.showSnackbar(text(id, *values), text(R.string.undo), withDismissAction = true) == SnackbarResult.ActionPerformed) graph.notes.undo()
+            if (snack.showSnackbar(text(id, *values), text(R.string.undo), withDismissAction = true, duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) graph.notes.undo()
         }
     }
 }
@@ -144,11 +154,11 @@ val LocalUi = compositionLocalOf<Ui> { error("No Ui") }
 /** Black and green, for phones where the user turns off the phone's own colors. */
 private val Green = Color(0xFF4ADE80)
 private val DarkGreen = darkColorScheme(
-    primary = Green, onPrimary = Color(0xFF00391A), primaryContainer = Color(0xFF0E5A2C), onPrimaryContainer = Color(0xFFB6F5CA),
+    primary = Green, inversePrimary = Color(0xFF146C37), onPrimary = Color(0xFF00391A), primaryContainer = Color(0xFF0E5A2C), onPrimaryContainer = Color(0xFFB6F5CA),
     secondary = Color(0xFFA7D5B4), onSecondary = Color(0xFF12381F), secondaryContainer = Color(0xFF1E4A2C), onSecondaryContainer = Color(0xFFC6F0D0),
     tertiary = Color(0xFF8FD3D9), background = Color(0xFF0D120E), surface = Color(0xFF0D120E), onSurface = Color(0xFFE1E8E1), onSurfaceVariant = Color(0xFFB0BDB1),
 )
-private val LightGreen = lightColorScheme(primary = Color(0xFF146C37), primaryContainer = Color(0xFFB6F5CA), onPrimaryContainer = Color(0xFF00210C), secondary = Color(0xFF4A6552), secondaryContainer = Color(0xFFCDEAD3), background = Color(0xFFF8FBF6), surface = Color(0xFFF8FBF6), surfaceVariant = Color(0xFFDDE5DB),
+private val LightGreen = lightColorScheme(primary = Color(0xFF146C37), inversePrimary = Green, primaryContainer = Color(0xFFB6F5CA), onPrimaryContainer = Color(0xFF00210C), secondary = Color(0xFF4A6552), secondaryContainer = Color(0xFFCDEAD3), background = Color(0xFFF8FBF6), surface = Color(0xFFF8FBF6), surfaceVariant = Color(0xFFDDE5DB),
     surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF1F6EF), surfaceContainer = Color(0xFFEBF1E9), surfaceContainerHigh = Color(0xFFE5EBE3), surfaceContainerHighest = Color(0xFFDFE6DE))
 
 private fun ColorScheme.black() = copy(
@@ -168,28 +178,35 @@ fun ReOrgzTheme(settings: AppSettings, content: @Composable () -> Unit) {
         dark -> DarkGreen
         else -> LightGreen
     }
-    MaterialTheme(if (dark && settings.pureBlack) colors.black() else colors, content = content)
+    val shown = if (dark && settings.pureBlack) colors.black() else colors
+    CompositionLocalProvider(LocalMarks provides marks(dark, shown.primary)) { MaterialTheme(shown, content = content) }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun Page(title: String, back: Boolean = true, actions: @Composable RowScope.() -> Unit = {}, fab: @Composable () -> Unit = {}, content: @Composable (PaddingValues) -> Unit) {
+fun Page(title: String, back: Boolean = true, lead: (@Composable () -> Unit)? = null, onTitle: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}, fab: @Composable () -> Unit = {}, bottom: @Composable () -> Unit = {}, content: @Composable (PaddingValues) -> Unit) {
     val ui = LocalUi.current
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(title, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
-                navigationIcon = { if (back) Press(Icons.AutoMirrored.Filled.ArrowBack, R.string.back) { ui.back() } }, actions = actions,
+                title = {
+                    Row(if (onTitle == null) Modifier else Modifier.clickable(onClick = onTitle), verticalAlignment = Alignment.CenterVertically) {
+                        Text(title, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        if (onTitle != null) Icon(Icons.Default.ArrowDropDown, null)
+                    }
+                },
+                navigationIcon = { if (lead != null) lead() else if (back) Press(Icons.AutoMirrored.Filled.ArrowBack, R.string.back) { ui.back() } }, actions = actions,
             )
         },
-        floatingActionButton = fab, snackbarHost = { SnackbarHost(ui.snack) }, content = content,
+        floatingActionButton = fab, bottomBar = bottom, snackbarHost = { SnackbarHost(ui.snack) }, content = content,
     )
 }
 
 /** A page with one long column. */
 @Composable
 fun ColumnPage(title: String, actions: @Composable RowScope.() -> Unit = {}, content: @Composable ColumnScope.() -> Unit) = Page(title, actions = actions) { space ->
-    Column(Modifier.padding(space).imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp), content = content)
+    // Use up the space first, or the keyboard's space counts twice.
+    Column(Modifier.padding(space).consumeWindowInsets(space).imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp), content = content)
 }
 
 @Composable

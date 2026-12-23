@@ -44,7 +44,10 @@ data class WidgetLook(val days: Int = 7, val rows: Int = 0, val textSize: Int = 
 data class AppSettings(
     val folder: String = "", val ready: Boolean = false,
     val theme: ThemeMode = ThemeMode.SYSTEM, val phoneColors: Boolean = true, val pureBlack: Boolean = true,
-    val inbox: String = "inbox.org", val agendaDays: Int = 7, val weekStartsMonday: Boolean = true,
+    val inbox: String = "inbox.org", val agendaDays: Int = 7,
+    /** How many days ahead "Coming up" looks. 0 hides it. */
+    val comingDays: Int = 14, val comingOpen: Boolean = true, val showText: Boolean = true,
+    val weekStartsMonday: Boolean = true,
     val reminders: ReminderSettings = ReminderSettings(), val thoughty: ThoughtySettings = ThoughtySettings(),
     val webDav: WebDavSettings = WebDavSettings(), val git: GitSettings = GitSettings(), val syncthing: SyncthingSettings = SyncthingSettings(),
     val syncMinutes: Int = 30, val checkUpdates: Boolean = true,

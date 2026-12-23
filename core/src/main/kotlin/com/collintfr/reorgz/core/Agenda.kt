@@ -24,6 +24,12 @@ data class AgendaItem(
     val daysLeft: Long get() = (due.toEpochDay() - day.toEpochDay()).coerceAtLeast(0)
 }
 
+/** The groups inside one day, in the order that they show. */
+enum class DayPart { NO_TIME, WITH_TIME, REPEATING }
+
+/** The whole agenda screen. [coming] and [late] sit above the days. */
+data class AgendaPage(val coming: List<AgendaItem>, val late: List<AgendaItem>, val days: Map<LocalDate, Map<DayPart, List<AgendaItem>>>)
+
 object Agenda {
     const val WARNING_DAYS = 14L
 
@@ -49,7 +55,7 @@ object Agenda {
      */
     fun build(
         notebooks: List<Notebook>, from: LocalDate, days: Int, today: LocalDate,
-        query: Query? = null, everyDate: Boolean = false, showDone: Boolean = false,
+        query: Query? = null, everyDate: Boolean = false, showDone: Boolean = false, warningDays: Long = WARNING_DAYS,
     ): Map<LocalDate, List<AgendaItem>> {
         val to = from.plusDays(days - 1L)
         val items = mutableListOf<AgendaItem>()
@@ -67,7 +73,7 @@ object Agenda {
 
             fun task(kind: DateKind, s: Timestamp) {
                 val pinned = !everyDate && !e.isDone && today in from..to
-                val warnFrom = if (kind == DateKind.DEADLINE) s.warningDate(WARNING_DAYS) else null
+                val warnFrom = if (kind == DateKind.DEADLINE) s.warningDate(warningDays) else null
                 if (pinned && s.date < today) add(kind, s, today)
                 else if (pinned && s.date > today && warnFrom != null && warnFrom <= today) add(kind, s, today)
                 // A repeat that is late shows today, and its next dates still show on their days.
@@ -91,6 +97,30 @@ object Agenda {
         val byDay = items.groupBy { it.day }
         return generateSequence(from) { it.plusDays(1) }.take(days).associateWith { byDay[it].orEmpty().sortedWith(order) }
     }
+
+    /**
+     * Sorts the agenda into groups. Tasks due in the next [comingDays] days go into one group at the
+     * top, so they don't fill today. 0 turns that group off.
+     */
+    fun page(notebooks: List<Notebook>, days: Int, today: LocalDate, comingDays: Int, query: Query? = null): AgendaPage {
+        val all = build(notebooks, today, days, today, query, warningDays = comingDays.toLong())
+        val now = all.getValue(today)
+        val coming = now.filter { it.daysLeft > 0 }
+        // A task that repeats stays with the others that repeat, or daily tasks would fill this group.
+        val late = now.filter { it.daysLate > 0 && !it.repeats }
+        return AgendaPage(
+            coming.filter { comingDays > 0 && !it.repeatsOften }.sortedBy { it.due }, late.sortedBy { it.due },
+            all.mapValues { (day, items) -> (if (day == today) items - coming.toSet() - late.toSet() else items).groupBy(::partOf).toSortedMap() },
+        )
+    }
+
+    fun partOf(item: AgendaItem): DayPart = if (item.repeats) DayPart.REPEATING else if (item.time == null) DayPart.NO_TIME else DayPart.WITH_TIME
+
+    /** Each week or more often. Such a task always has a next date soon, so that is no news. */
+    private val AgendaItem.repeatsOften: Boolean
+        get() = entry.deadline?.repeater?.takeIf { repeats }?.let { r ->
+            when (r.unit) { TimeUnit.HOUR -> r.value <= 168; TimeUnit.DAY -> r.value <= 7; TimeUnit.WEEK -> r.value <= 1; else -> false }
+        } ?: false
 }
 
 /** What the "When" screen shows before you save. */

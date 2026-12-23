@@ -28,7 +28,6 @@ import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SwapVert
@@ -115,19 +114,21 @@ private fun NotebookRow(n: Notebook, hasArchive: Boolean) {
     var old by remember { mutableStateOf(false) }
     LaunchedEffect(menu) { if (menu) old = ui.graph.notes.charset(n.name).let { it != null && it != Charsets.UTF_8 } }
     when (ask) {
+        "look" -> LookSheet(n) { ask = "" }
         "rename" -> AskText(R.string.rename_notebook, R.string.name, n.name.substringAfterLast('/').removeSuffix(".org"), R.string.rename, { ask = "" }) { name -> ui.run { if (ui.graph.actions.renameNotebook(n.name, name) == null) ui.say(R.string.name_taken) } }
         "delete" -> Ask(stringResource(R.string.delete_notebook_title), stringResource(R.string.delete_notebook_text, n.name), R.string.delete, { ask = "" }) { ui.run { ui.graph.actions.deleteNotebook(n.name); ui.sayWithUndo(R.string.deleted) } }
     }
     ListItem(
-        { Text(n.label) }, Modifier.clickable { ui.go(Place.Outline(n.name)) }, colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        { Text(n.label) }, Modifier.clickable { ui.go(Place.Outline(n.name)) }, leadingContent = { NotebookIcon(n, 28.dp) }, colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         supportingContent = {
             val open = n.doc.entries.count { it.isOpen }
-            Text(listOfNotNull(n.name.takeIf { n.doc.title != null }, pluralStringResource(R.plurals.open_tasks, open, open)).joinToString(" · "))
+            Text(listOfNotNull(n.name.takeIf { n.doc.title != null }, pluralStringResource(R.plurals.notes, n.doc.entries.size, n.doc.entries.size), pluralStringResource(R.plurals.open_tasks, open, open)).joinToString(" · "))
         },
         trailingContent = {
             Press(Icons.Default.MoreVert, R.string.more_actions) { menu = true }
             DropdownMenu(menu, { menu = false }) {
                 fun pick(block: () -> Unit): () -> Unit = { menu = false; block() }
+                DropdownMenuItem({ Text(stringResource(R.string.color_and_icon)) }, pick { ask = "look" })
                 DropdownMenuItem({ Text(stringResource(R.string.edit_org_text)) }, pick { ui.go(Place.Editor(n.name)) })
                 if (hasArchive) DropdownMenuItem({ Text(stringResource(R.string.open_archive)) }, pick { ui.go(Place.Outline(n.name + Notebook.ARCHIVE_ENDING)) })
                 if (ui.graph.settings.value.git.on) DropdownMenuItem({ Text(stringResource(R.string.history)) }, pick { ui.go(Place.History(n.name)) })
@@ -173,7 +174,7 @@ fun OutlineScreen(name: String, capture: (Capture) -> Unit) {
                 val i = shown[row]
                 val e = doc.entries[i]
                 val ref = refs[i]
-                EntryRow(e, ref, entryNote(e), modifier = Modifier.padding(start = ((e.level - 1).coerceAtMost(6) * 18).dp), lead = {
+                EntryRow(e, ref, entryNote(e), lines = 6, canOpen = true, modifier = Modifier.padding(start = ((e.level - 1).coerceAtMost(6) * 18).dp), lead = {
                     if (doc.subtree(i).count() > 1) {
                         val open = ref.handle !in closed
                         Press(if (open) Icons.Default.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight, if (open) R.string.close_heading else R.string.open_heading) { closed = if (open) closed + ref.handle else closed - ref.handle }
@@ -258,6 +259,7 @@ fun NoteScreen(start: EntryRef) {
     var menu by remember { mutableStateOf(false) }
     if (found == null) return Page(ref.title) { if (loaded) Text(stringResource(R.string.note_gone), Modifier.padding(it).padding(16.dp)) }
     val e = found.entry
+    LaunchedEffect(ref, found.entry) { ui.graph.notes.seen(ref) }
     // A new title or notebook changes the reference, so follow it.
     fun follow(next: EntryRef?) { if (next != null && next != ref) ui.replace(Place.Note(next)) }
 
@@ -342,10 +344,8 @@ fun CaptureSheet(start: Capture, onClose: () -> Unit) {
     // The dates, tags and alarm of the new entry, before it goes into a notebook.
     var draft by remember { mutableStateOf(Entry.create(1, "x").let { e -> if (start.day == null) e else e.withPlan("SCHEDULED", Timestamp(start.day)) }) }
     var panel by remember { mutableStateOf<Panel?>(null) }
-    var voice by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
 
-    if (voice) return VoiceSheet(onClose)
     when (panel) {
         Panel.WHEN -> return WhenSheet(draft, { panel = null }) { draft = it(draft); panel = null }
         Panel.TAGS -> return TagSheet(draft.tags, { panel = null }) { tags -> val ask = AppTags.ALARM in tags && AppTags.ALARM !in draft.tags; draft = draft.withHeadline(tags = tags); panel = if (ask) Panel.ALARM else null }
@@ -354,7 +354,7 @@ fun CaptureSheet(start: Capture, onClose: () -> Unit) {
         null -> Unit
     }
     Sheet(stringResource(R.string.new_note), onClose) {
-        OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth().focusRequester(focus), label = { Text(stringResource(R.string.title)) }, trailingIcon = { Press(Icons.Default.Mic, R.string.voice_note) { voice = true } })
+        OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth().focusRequester(focus), label = { Text(stringResource(R.string.title)) })
         LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
         OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.text)) }, minLines = 2, maxLines = 8)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

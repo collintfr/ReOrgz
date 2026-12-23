@@ -2,6 +2,8 @@ package com.collintfr.reorgz.data
 
 import com.collintfr.orgzly.Document
 import com.collintfr.orgzly.Merger
+import com.collintfr.reorgz.core.EntryRef
+import com.collintfr.reorgz.core.Fresh
 import com.collintfr.reorgz.core.Notebook
 import com.collintfr.reorgz.core.SyncPlan
 import kotlinx.coroutines.Dispatchers
@@ -41,11 +43,16 @@ class Notes(private val folder: () -> Folder?) {
     val missing = MutableStateFlow(false)
     /** Fires after the user or Thoughty changes a note, but not after a sync. */
     val edits: SharedFlow<Unit> get() = edited
+    private val marked = MutableStateFlow(emptySet<EntryRef>())
+    /** Notes that Thoughty, sync or another app added or changed, until the user opens them. */
+    val fresh: StateFlow<Set<EntryRef>> get() = marked
     /** Goes up with each change that you can undo. 0 means there is nothing to undo. */
     val undoCount: StateFlow<Int> get() = canUndoState
 
     /** Reads and writes files while no other part of the app can. */
     inner class Access(val folder: Folder) {
+        /** True if the user makes this change, so it needs no mark. */
+        internal var isOwn = false
         internal val changes = LinkedHashMap<String, Edit>()
         val notebooks: List<Notebook> get() = known.values.map { it.notebook }.sortedBy { it.name.lowercase() }
 
@@ -106,9 +113,21 @@ class Notes(private val folder: () -> Folder?) {
             missing.value = !isOpen
             if (!isOpen) return@withLock null
             val access = Access(root)
-            try { access.block() } finally { publish(access) }
+            mark(state.value, access.notebooks)
+            val before = access.notebooks
+            try { access.block() } finally { if (!access.isOwn) mark(before, access.notebooks); publish(access) }
         }
     }
+
+    private fun mark(old: List<Notebook>, now: List<Notebook>) {
+        if (!loaded.value) return
+        val byName = old.associateBy { it.name }
+        val new = now.filter { !it.isArchive }.flatMap { n -> byName[n.name]?.takeIf { it !== n }?.let { Fresh.between(it, n) }.orEmpty() }
+        if (new.isNotEmpty()) marked.value += new
+    }
+
+    /** Takes the mark off one note, or off all of them. */
+    fun seen(ref: EntryRef? = null) { marked.value = if (ref == null) emptySet() else marked.value - ref }
 
     private fun publish(access: Access) {
         val now = access.notebooks
@@ -124,9 +143,10 @@ class Notes(private val folder: () -> Folder?) {
     suspend fun charset(name: String): Charset? = access { charset(name) }
 
     /** Makes a change that the user can undo. [change] gives the new document for each notebook. */
-    suspend fun edit(change: (List<Notebook>) -> Map<String, Document?>): Boolean = step { change(notebooks).forEach { (name, doc) -> if (doc == null) delete(name) else write(name, doc.text) } }
+    suspend fun edit(mark: Boolean = false, change: (List<Notebook>) -> Map<String, Document?>): Boolean = step(mark) { change(notebooks).forEach { (name, doc) -> if (doc == null) delete(name) else write(name, doc.text) } }
 
-    private suspend fun step(change: Access.() -> Unit): Boolean = access {
+    private suspend fun step(mark: Boolean = false, change: Access.() -> Unit): Boolean = access {
+        isOwn = !mark
         change()
         if (changes.isEmpty()) return@access false
         undoSteps.addLast(changes.toMap())
@@ -145,6 +165,7 @@ class Notes(private val folder: () -> Folder?) {
     /** Takes back the last change, and keeps any newer change from another app. */
     suspend fun undo() {
         access {
+            isOwn = true
             val step = undoSteps.removeLastOrNull() ?: return@access
             step.forEach { (name, edit) ->
                 val (before, after, charset) = edit

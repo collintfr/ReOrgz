@@ -9,6 +9,7 @@ import android.os.UserManager
 import androidx.core.net.toUri
 import androidx.work.Configuration
 import com.collintfr.reorgz.agent.Answer
+import com.collintfr.reorgz.agent.ChatFiles
 import com.collintfr.reorgz.agent.ModelClient
 import com.collintfr.reorgz.agent.ModelProblem
 import com.collintfr.reorgz.agent.ThoughtyRunner
@@ -16,6 +17,7 @@ import com.collintfr.reorgz.alarm.AlarmEngine
 import com.collintfr.reorgz.alarm.Notifications
 import com.collintfr.reorgz.core.Trigger
 import com.collintfr.reorgz.core.thoughty.Chat
+import com.collintfr.reorgz.core.thoughty.Setup
 import com.collintfr.reorgz.data.AppSettings
 import com.collintfr.reorgz.data.Box
 import com.collintfr.reorgz.data.Folder
@@ -121,6 +123,7 @@ class Graph(private val app: ReOrgzApp, box: Box) {
     val updater = Updater(http, Store(File(app.filesDir, "update.json"), UpdateData.serializer(), UpdateData()), File(app.cacheDir, "update.apk"), app.packageManager.getPackageInfo(app.packageName, 0).versionName.orEmpty())
     val client = ModelClient(http)
     val thoughty = ThoughtyRunner(
+        ChatFiles(File(app.filesDir, "chats")), { Setup(alarms.flow.value.codes.map { it.name }, alarms.flow.value.items.map { it.name }, settings.value.reminders) },
         Store(File(app.filesDir, "chat.json"), Chat.serializer(), Chat()), notes, client, scope, { settings.value.thoughty }, { secrets[Secrets.MODEL] },
         { LocalDateTime.now() }, { timers.remind(it) }, ::explain,
     )
@@ -187,6 +190,7 @@ class Graph(private val app: ReOrgzApp, box: Box) {
         }
         settings.update { it.copy(folder = address) }
         notes.reload()
+        notes.seen()
     }
 
     /** Notices when Syncthing or another app changes a file. */

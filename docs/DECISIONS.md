@@ -8,6 +8,9 @@ They approved 1 to 39, some with changes, and then approved
 [51 to 55](#releases-and-updates) cover releases and updates, and they approved those too.
 They later approved [56](#56-a-merge-doesnt-repeat-checks), which makes releases faster.
 
+**58 to 69 are new and wait for a review.** They're under
+[Changes after your first days with the app](#changes-after-your-first-days-with-the-app).
+
 ## The ones that affect you most
 
 ### 1. Every note change by Thoughty needs a card
@@ -37,7 +40,7 @@ They later approved [56](#56-a-merge-doesnt-repeat-checks), which makes releases
 - **Why:** You lose nothing if the model fails.
 - **Other option:** Saving only what Thoughty suggests.
 - **To change it later:** Easy
-- **Status:** Approved for now. You want to try the inbox first.
+- **Status:** Replaced by decision 58
 
 ### 5. Only a note's own `:alarm:` tag rings
 
@@ -469,3 +472,101 @@ You asked for releases through semantic-release and for update checks in the app
 - **Other option:** Running everything before each release. That would catch an alarm fault before you get it.
 - **To change it later:** Easy
 - **Status:** Approved
+
+## Changes after your first days with the app
+
+### 58. Your spoken words go to Thoughty only
+
+- **Choice:** The widget's voice button opens a new chat with the keyboard ready, and you use your phone's voice typing. ReOrgz makes no copy in the inbox. The menu of each message you sent has "Save to inbox". If you add your own speech service, the chat also shows a microphone button. Without a model, the voice button opens a normal new note.
+- **Why:** You asked for this. It replaces decision 4.
+- **Other option:** Keeping a copy in the inbox each time.
+- **To change it later:** Easy
+- **Status:** To review
+
+### 59. Some colors never follow your phone
+
+- **Choice:** To do and late are red, other open states are blue, and done is green. Thoughty is violet, or teal if your phone is violet. New and changed notes are yellow. Your phone's colors stay on everything else. The teal on light screens is a bit darker than in the picture you approved, because the first one was hard to read on gray.
+- **Why:** You asked for colors that stand out and keep their meaning. This adds to decision 13.
+- **Other option:** All colors from the phone.
+- **To change it later:** Easy
+- **Status:** To review
+
+### 60. A task under "Coming up" also shows on its own day
+
+- **Choice:** The top group lists it with the days left. If its day is within the days your agenda shows, it's there too. Tasks that repeat every week or more often stay out of the group.
+- **Why:** Each later day stays complete, and daily tasks don't fill the top.
+- **Other option:** Showing it only at the top.
+- **To change it later:** Easy
+- **Status:** To review
+
+### 61. A late task that repeats stays under "Repeating"
+
+- **Choice:** Only one-time tasks go into the red "Late" section. A late repeating task says how late it is in red words.
+- **Why:** One missed daily task would otherwise fill that section each morning.
+- **Other option:** Every late task in the red section.
+- **To change it later:** Easy
+- **Status:** To review
+
+### 62. Approving a card keeps your own changes
+
+- **Choice:** If a note changed after Thoughty made its card, ReOrgz joins both changes. The card expires only if both changed the same part. A card that deletes a note expires after any change to it.
+- **Why:** Cards often failed because one word was different.
+- **Other option:** Expiring after any change.
+- **To change it later:** Easy
+- **Status:** To review
+
+### 63. Your next message cancels open cards and questions
+
+- **Choice:** Each one becomes a line that says "Canceled", and Thoughty learns about it. A regular review doesn't cancel anything.
+- **Why:** You asked for this. A question counts too, because your message is usually the answer.
+- **Other option:** Leaving questions open.
+- **To change it later:** Easy
+- **Status:** To review
+
+### 64. Chats stay on the phone until you delete them
+
+- **Choice:** There's no limit on how many. They don't sync, and backups leave them out. A card in an old chat waits until you open that chat again.
+- **Why:** Chats can hold private notes.
+- **Other option:** Deleting chats after some time, or saving them as org files.
+- **To change it later:** Easy
+- **Status:** To review
+
+### 65. "Reject" sends no reason unless you ask for it
+
+- **Choice:** The button closes the card at once. "Reject and say why" is in the card's menu, and Thoughty then answers your reason.
+- **Why:** Two buttons keep the card simple.
+- **Other option:** Asking for a reason each time.
+- **To change it later:** Easy
+- **Status:** To review
+
+### 66. Thoughty can't drop an alarm by accident
+
+- **Choice:** Thoughty sets reminders in fields of their own. If it changes a note's other tags, tags such as `:alarm:` stay. A wrong sound, code or item name comes back to it with the names that work.
+- **Why:** Models often send a new list of tags and forget the old ones.
+- **Other option:** Letting the new tags replace everything.
+- **To change it later:** Easy
+- **Status:** To review
+
+### 67. A notebook's color and icon go into its org file
+
+- **Choice:** ReOrgz adds two lines, `#+REORGZ_COLOR` and `#+REORGZ_ICON`. Emacs ignores them.
+- **Why:** Your other devices then show the same look.
+- **Other option:** Saving them only on the phone.
+- **To change it later:** Easy
+- **Status:** To review
+
+### 68. What counts as new or changed
+
+- **Choice:** A note gets the yellow mark when Thoughty, sync or another app adds or changes it. The mark goes away when you open the note or when Android closes the app. A notebook that is new gets no marks.
+- **Why:** Your own changes need no mark, and a new notebook would light up completely.
+- **Other option:** Keeping marks until you open each note.
+- **To change it later:** Easy
+- **Status:** To review
+
+### 69. While you drag in the calendar, the month covers the list
+
+- **Choice:** Hold a task and the month appears on top. A shorter move than about 7 millimeters changes nothing.
+- **Why:** The day you want may be far up the page. A small shake must not change a date.
+- **Other option:** Dragging only while the month is on the screen.
+- **To change it later:** Easy
+- **Status:** To review

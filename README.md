@@ -16,7 +16,7 @@ that Emacs and other apps can open. Orgzly Revived is its main inspiration.
 - **Widgets:** agenda, calendar and quick note.
 - **Thoughty:** an agent that uses the model you choose, online or at home. It suggests
   changes, and you approve each one.
-- **Voice notes:** speak, and Thoughty suggests notes.
+- **Voice notes:** speak with your phone's voice typing, and Thoughty suggests notes.
 
 ReOrgz needs Android 12 or later.
 

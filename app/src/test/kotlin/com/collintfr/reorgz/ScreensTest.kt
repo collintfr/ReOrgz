@@ -13,6 +13,8 @@ import org.junit.Test
 class ScreensTest : Scenario() {
     private val home get() = """
         |#+TITLE: Home
+        |#+REORGZ_COLOR: blue
+        |#+REORGZ_ICON: home
         |* Bills
         |** TODO [#A] Pay rent :money:alarm:
         |DEADLINE: ${stamp(today.minusDays(2), " 09:00 ++1m")}
@@ -27,11 +29,17 @@ class ScreensTest : Scenario() {
         |* Garden
         |** TODO Water the plants :outside:
         |SCHEDULED: ${stamp(today, " ++3d")}
+        |** TODO Pay the water bill
+        |DEADLINE: ${stamp(today.minusDays(2))}
+        |The number is on the last letter.
+        |** TODO Prune the roses
+        |SCHEDULED: ${stamp(today)}
+        |Cut above a bud. Take off anything dead first, then shape the plant.
         |** DONE Order seeds
         |CLOSED: [${today.minusDays(1)} Tue 10:00]
         |** Ideas for spring
         |""".trimMargin()
-    private val work get() = "* TODO Call Sam about the plan :call:\nSCHEDULED: ${stamp(today, " 14:00-14:30")}\n* TODO Send the report\nDEADLINE: ${stamp(today.plusDays(1), " 17:00")}\n* Team lunch\n${stamp(today.plusDays(2), " 12:30")}\n"
+    private val work get() = "#+REORGZ_COLOR: orange\n#+REORGZ_ICON: work\n#+TODO: TODO WAITING | DONE\n* WAITING Ask for the new badge\nSCHEDULED: ${stamp(today)}\n* TODO Call Sam about the plan :call:\nSCHEDULED: ${stamp(today, " 14:00-14:30")}\n* TODO Send the report\nDEADLINE: ${stamp(today.plusDays(1), " 17:00")}\n* Team lunch\n${stamp(today.plusDays(2), " 12:30")}\n"
 
     private fun tour(theme: ThemeMode, name: String) {
         graph.settings.update { it.copy(theme = theme, searches = listOf(SavedSearch("Errands", "t.errand"))) }
@@ -46,6 +54,15 @@ class ScreensTest : Scenario() {
             screen.runOnIdle { ui.root(place) }
             screen.waitForIdle()
             picture("$name-$id")
+            if (id == "agenda") {
+                // Each group shows its tasks, and the passport shows only under "Coming up".
+                listOf("Coming up", "Late", "No time", "With a time", "Repeating").forEach { scrollTo(it); see(it) }
+                scrollTo("Coming up")
+                tapIcon("Hide this group")
+                until("The group didn't close") { !sees("Renew passport") }
+                tapIcon("Show this group")
+                see("Renew passport")
+            }
         }
     }
 

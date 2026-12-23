@@ -2,6 +2,8 @@ package com.collintfr.reorgz
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Rect
+import android.view.accessibility.AccessibilityWindowInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
@@ -76,6 +78,25 @@ class PhoneTest {
         graph.settings.update { it.copy(thoughty = it.thoughty.copy(url = "http://10.0.2.2:8099/v1", model = "home-model_iq2")) }
         runBlocking { graph.thoughty.send(ChatEvent.Said("Which notebooks do I have?")) }
         until("Thoughty didn't answer: ${graph.thoughty.state.value}", 20) { graph.thoughty.state.value.messages.lastOrNull()?.text == "You have one notebook." }
+        theTextBoxSitsOnTheKeyboard()
+    }
+
+    /** The fast tests have no real keyboard, so only a phone can show a gap above it. */
+    private fun theTextBoxSitsOnTheKeyboard() {
+        phone.executeShellCommand("settings put secure show_ime_with_hard_keyboard 1")
+        context.startActivity(Intent(context, MainActivity::class.java).putExtra(MainActivity.SCREEN, MainActivity.THOUGHTY).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        tap("Ask Thoughty")
+        val keyboard = Rect()
+        until("The keyboard didn't open", 20) {
+            InstrumentationRegistry.getInstrumentation().uiAutomation.windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }?.getBoundsInScreen(keyboard)
+            keyboard.height() > 200
+        }
+        Thread.sleep(1500)
+        val button = phone.findObject(By.desc("Send")).visibleBounds
+        val gap = (keyboard.top - button.bottom) / context.resources.displayMetrics.density
+        assertTrue(gap > -2 && gap < 40, "The keyboard starts at ${keyboard.top}, but the button ends at ${button.bottom}. The gap is $gap dp.")
+        assertTrue(!phone.hasObject(By.text("Notebooks")), "The bar still shows while you type")
+        phone.pressBack()
     }
 
     /** Installs the app over itself. Android then stops this test, so scripts/phone_test.sh checks the result. */
