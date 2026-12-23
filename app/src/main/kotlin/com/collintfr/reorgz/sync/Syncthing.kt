@@ -46,18 +46,17 @@ class Syncthing(
     }
 
     suspend fun mergeConflictFiles() {
-        val root = folder()?.takeIf { it.isDirectory } ?: throw SyncFailure(Failure.SETUP, "The notebooks folder is missing.")
-        val names = root.walkTopDown().onEnter { it == root || !it.name.startsWith(".") }.filter { it.isFile }
-            .map { it.relativeTo(root).invariantSeparatorsPath }.filter { n -> SyncPlan.conflictOf(n)?.let(Notes::isOurs) == true }.sorted().toList()
+        val names = notes.access { folder.list() }?.map { it.name }?.filter { n -> SyncPlan.conflictOf(n)?.let(Notes::isOurs) == true }?.sorted()
+            ?: throw SyncFailure(Failure.SETUP, "ReOrgz can't open your notebooks folder.")
         for (name in names) notes.access {
             val notebook = SyncPlan.conflictOf(name)!!
-            val theirs = Notes.decode(file(name).readBytes()).first
+            val theirs = Notes.decode(folder.read(name)).first
             val mine = text(notebook)
             // With no shared older version, a merge adds what is missing and asks about the rest.
             val merged = if (mine == null) theirs else merging.merge(service, name, notebook, null, mine, theirs)
             if (merged != null) {
                 write(notebook, merged)
-                file(name).delete()
+                folder.delete(name)
                 data.update { it.copy(settled = it.settled - name) }
             }
         }
@@ -67,7 +66,7 @@ class Syncthing(
 
     fun status(rescan: Boolean): SyncthingStatus {
         val folders = get("rest/config/folders") as? JsonArray ?: throw SyncFailure(Failure.SERVER, "Syncthing sent an unexpected answer.")
-        val path = folder()?.canonicalFile ?: throw SyncFailure(Failure.SETUP, "The notebooks folder is missing.")
+        val path = folder()?.canonicalFile ?: throw SyncFailure(Failure.SETUP, "Syncthing can't use this notebooks folder. Choose one in your phone's storage.")
         val match = folders.map { it.jsonObject }.firstOrNull { f ->
             val shared = f["path"].string()?.let { File(it.replaceFirst(Regex("^~"), System.getProperty("user.home").orEmpty())).canonicalFile }
             shared != null && (path == shared || path.startsWith(shared))

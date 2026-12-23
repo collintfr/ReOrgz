@@ -21,6 +21,8 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import com.collintfr.reorgz.data.AppSettings
 import com.collintfr.reorgz.data.Box
+import com.collintfr.reorgz.data.PlainFolder
+import androidx.core.net.toUri
 import com.collintfr.reorgz.ui.ReOrgz
 import com.collintfr.reorgz.ui.Ui
 import com.collintfr.reorgz.ui.rememberUi
@@ -34,7 +36,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowEnvironment
 import java.io.File
 import java.time.LocalDate
 import java.time.format.TextStyle
@@ -55,7 +56,6 @@ abstract class Scenario {
 
     @Before
     fun prepare() {
-        ShadowEnvironment.addExternalDir("storage")
         graph.settings.update { AppSettings(folder = temp.root.path, ready = true, phoneColors = false) }
     }
 
@@ -101,7 +101,7 @@ abstract class Scenario {
         /** Runs before the app starts, because the app opens its secrets at once. */
         @BeforeClass @JvmStatic
         fun useSimpleBox() {
-            ReOrgzApp.canUseFiles = { true }
+            ReOrgzApp.openFolder = { _, address -> address.ifEmpty { null }?.let { PlainFolder(File(it.toUri().path ?: it)) } }
             ReOrgzApp.box = object : Box {
                 override fun lock(data: ByteArray) = data
                 override fun unlock(data: ByteArray) = data

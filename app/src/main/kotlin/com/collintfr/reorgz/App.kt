@@ -5,9 +5,8 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
-import android.os.Environment
-import android.os.FileObserver
 import android.os.UserManager
+import androidx.core.net.toUri
 import androidx.work.Configuration
 import com.collintfr.reorgz.agent.Answer
 import com.collintfr.reorgz.agent.ModelClient
@@ -19,7 +18,9 @@ import com.collintfr.reorgz.core.Trigger
 import com.collintfr.reorgz.core.thoughty.Chat
 import com.collintfr.reorgz.data.AppSettings
 import com.collintfr.reorgz.data.Box
+import com.collintfr.reorgz.data.Folder
 import com.collintfr.reorgz.data.NoteActions
+import com.collintfr.reorgz.data.PickedFolder
 import com.collintfr.reorgz.data.Notes
 import com.collintfr.reorgz.data.PhoneBox
 import com.collintfr.reorgz.data.Secrets
@@ -76,7 +77,10 @@ class ReOrgzApp : Application(), Configuration.Provider {
     companion object {
         /** Tests replace this, because they have no secure hardware. */
         var box: Box = PhoneBox()
-        var canUseFiles: () -> Boolean = { Environment.isExternalStorageManager() }
+        /** Opens a picked folder. Tests use a plain one. Returns null if the user must pick a folder. */
+        var openFolder: (Context, String) -> Folder? = { context, address ->
+            if (address.startsWith("content://")) PickedFolder(context, address.toUri(), File(context.filesDir, "saving")) else null
+        }
     }
 }
 
@@ -86,8 +90,13 @@ class Graph(private val app: ReOrgzApp, box: Box) {
     val alarms get() = app.alarms
     val settings = Store(File(app.filesDir, "settings.json"), AppSettings.serializer(), AppSettings())
     val secrets = Secrets(File(app.filesDir, "secrets.json"), box)
-    /** Without access, the folder looks empty. Sync must not take that as deleted notebooks. */
-    val folder: File? get() = settings.value.folder.takeIf { it.isNotEmpty() && ReOrgzApp.canUseFiles() }?.let(::File)
+    private var opened: Pair<String, Folder?> = "" to null
+    val folder: Folder?
+        @Synchronized get() {
+            val address = settings.value.folder
+            if (opened.first != address) opened = address to ReOrgzApp.openFolder(app, address)
+            return opened.second
+        }
     val notes = Notes { folder }
     val actions = NoteActions(notes, settings) { LocalDateTime.now() }
 
@@ -95,10 +104,10 @@ class Graph(private val app: ReOrgzApp, box: Box) {
     val syncData = Store(File(app.filesDir, "sync.json"), SyncData.serializer(), SyncData())
     val merging = Merging(syncData, File(app.filesDir, "bases"))
     val webDav = WebDav(http, { settings.value.webDav }, { secrets[Secrets.WEBDAV] }, notes, syncData, merging)
-    val syncthing = Syncthing(http, { settings.value.syncthing }, { secrets[Secrets.SYNCTHING] }, { folder }, notes, syncData, merging)
+    val syncthing = Syncthing(http, { settings.value.syncthing }, { secrets[Secrets.SYNCTHING] }, { folder?.path }, notes, syncData, merging)
     val git = Git(
-        { settings.value.git }, { secrets[Secrets.GIT_TOKEN] }, { secrets[Secrets.GIT_KEY] }, { folder }, File(app.filesDir, "git"), File(app.filesDir, "home"),
-        notes, merging,
+        { settings.value.git }, { secrets[Secrets.GIT_TOKEN] }, { secrets[Secrets.GIT_KEY] }, File(app.filesDir, "git"), File(app.filesDir, "home"),
+        notes, syncData, merging,
     ) { host, print -> settings.update { it.copy(git = it.git.copy(knownHosts = it.git.knownHosts + (host to print))) } }
     // Syncthing's conflict files merge first, so the other services send the merged text.
     val syncer = Syncer(
@@ -113,7 +122,7 @@ class Graph(private val app: ReOrgzApp, box: Box) {
     )
     val timers = Timers(app, this)
     private val diskChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-    private var observers = emptyList<FileObserver>()
+    private var watching: AutoCloseable? = null
 
     fun isOnline(): Boolean {
         val manager = app.getSystemService(ConnectivityManager::class.java)
@@ -140,7 +149,7 @@ class Graph(private val app: ReOrgzApp, box: Box) {
                 if (notes.loaded.value) alarms.plan(books, reminders)
             }
         }
-        scope.launch { notes.notebooks.drop(1).debounce(500).collect { Widgets.update(app); watch() } }
+        scope.launch { notes.notebooks.drop(1).debounce(500).collect { Widgets.update(app) } }
         scope.launch { settings.flow.map { it.copy(recentTags = emptyList()) }.distinctUntilChanged().drop(1).debounce(500).collect { Widgets.update(app); timers.arm() } }
         scope.launch { notes.edits.collect { SyncWorker.afterEdit(app) } }
         scope.launch {
@@ -161,17 +170,23 @@ class Graph(private val app: ReOrgzApp, box: Box) {
     /** Marks tasks done that the user finished on the alarm screen. */
     suspend fun applyFinished() = alarms.takeFinished().forEach { actions.finish(it.ref, it.at) }
 
+    /** Uses a new folder. Sync starts fresh, so that a different folder never looks like deleted notebooks. */
+    suspend fun useFolder(address: String) = syncer.pause {
+        val before = folder?.path?.path ?: settings.value.folder
+        val after = ReOrgzApp.openFolder(app, address)?.path?.path ?: address
+        if (before != after) {
+            git.forget()
+            merging.clearBases()
+            syncData.update { SyncData() }
+        }
+        settings.update { it.copy(folder = address) }
+        notes.reload()
+    }
+
     /** Notices when Syncthing or another app changes a file. */
     @Synchronized
     private fun watch() {
-        observers.forEach { it.stopWatching() }
-        val root = folder?.takeIf { it.isDirectory } ?: return
-        val folders = root.walkTopDown().onEnter { it == root || !it.name.startsWith(".") }.filter { it.isDirectory }.take(200)
-        val mask = FileObserver.CLOSE_WRITE or FileObserver.MOVED_TO or FileObserver.MOVED_FROM or FileObserver.DELETE or FileObserver.CREATE
-        observers = folders.map { dir ->
-            object : FileObserver(dir, mask) {
-                override fun onEvent(event: Int, path: String?) { if (path?.startsWith(".") != true) diskChanges.tryEmit(Unit) }
-            }.also { it.startWatching() }
-        }.toList()
+        watching?.close()
+        watching = folder?.watch { diskChanges.tryEmit(Unit) }
     }
 }

@@ -40,9 +40,12 @@ data class SyncData(
     val settled: Map<String, String> = emptyMap(),
     /** A sync wanted to delete many files and waits for the user. */
     val deletesWaiting: Int = 0,
+    val deletesFrom: Service? = null,
     val deletesAllowed: Boolean = false,
     val syncthing: SyncthingStatus? = null,
-)
+) {
+    fun deletesDone(by: Service) = if (deletesFrom == null || deletesFrom == by) copy(deletesWaiting = 0, deletesFrom = null) else this
+}
 
 @Serializable
 data class SyncthingStatus(val state: String, val percent: Int, val devices: Int, val folderFound: Boolean)
@@ -97,6 +100,9 @@ class Syncer(
     val running: StateFlow<Service?> get() = active
     val anyOn: Boolean get() = services.any { it.isOn }
 
+    /** Runs [block] while no sync runs. */
+    suspend fun <T> pause(block: suspend () -> T): T = lock.withLock { block() }
+
     suspend fun run(trigger: Trigger, only: Service? = null) = lock.withLock {
         for (s in services) {
             if (!s.isOn || only != null && s.service != only) continue
@@ -117,6 +123,8 @@ class Syncer(
             val next = health.after(outcome, clock(), random())
             data.update { it.copy(health = it.health + (s.service to next)) }
             onNotice(s.service, next.notice(clock()), next.detail)
+            // The user's approval counts once, for the service that asked.
+            if (data.value.deletesWaiting == 0) data.update { it.copy(deletesAllowed = false) }
         }
         onNextTry(services.filter { it.isOn }.mapNotNull { data.value.health[it.service] }.filter { it.failures > 0 && it.lastFailure != Failure.SIGN_IN && it.lastFailure != Failure.SETUP }.minOfOrNull { it.nextTry })
     }

@@ -40,7 +40,7 @@ class ThoughtyRunner(
     suspend fun send(event: ChatEvent) = lock.withLock {
         if (event == ChatEvent.Stop || event == ChatEvent.Clear) { request?.cancel(); partial.value = "" }
         val effects = mutableListOf<ChatEffect>()
-        if (event is ChatEvent.Approve) {
+        if (event is ChatEvent.Approve || event is ChatEvent.ApproveMany) {
             // Check and write in one step, so the entry can't change in between.
             val before = chat.value
             val saved = notes.edit { books ->

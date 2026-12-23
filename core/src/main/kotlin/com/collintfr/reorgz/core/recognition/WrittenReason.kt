@@ -10,8 +10,8 @@ import java.util.Locale
  * are counted correctly. Checks that only make sense for English are applied to English only.
  */
 object WrittenReason {
-    const val MIN_WORDS = 200
-    const val MAX_WORDS = 250
+    /** A reason may be this many words longer than the minimum. */
+    const val EXTRA_WORDS = 50
 
     const val MIN_UNIQUE_WORD_RATIO = 0.40
     const val MAX_SINGLE_WORD_SHARE = 0.07
@@ -41,15 +41,15 @@ object WrittenReason {
     fun countWords(text: String, locale: Locale): Int =
         words(text, locale).size
 
-    fun validate(text: String, locale: Locale): Result {
+    fun validate(text: String, locale: Locale, minWords: Int): Result {
         val words = words(text, locale)
         val count = words.size
         val issues = mutableListOf<Issue>()
 
-        if (count < MIN_WORDS) issues += Issue.TooShort(count)
-        if (count > MAX_WORDS) issues += Issue.TooLong(count)
+        if (count < minWords) issues += Issue.TooShort(count)
+        if (count > minWords + EXTRA_WORDS) issues += Issue.TooLong(count)
         // Quality checks need a meaningful sample; until then only the length is reported.
-        if (count < MIN_WORDS / 2) return Result(count, issues)
+        if (count < minWords / 2) return Result(count, issues)
 
         val isEnglish = locale.language == Locale.ENGLISH.language
 

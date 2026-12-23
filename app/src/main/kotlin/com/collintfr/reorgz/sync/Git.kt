@@ -5,6 +5,7 @@ import com.collintfr.reorgz.data.GitSettings
 import com.collintfr.reorgz.data.Notes
 import com.collintfr.reorgz.data.Store
 import com.collintfr.reorgz.data.writeSafely
+import com.collintfr.reorgz.core.SyncPlan
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.apache.sshd.common.util.OsUtils
@@ -49,15 +50,22 @@ import java.util.Base64
 
 data class Version(val id: String, val time: Long, val author: String, val message: String)
 
-/** Syncs the notebooks folder with a Git repository. The repository data stays in the app's own storage. */
+/**
+ * Syncs the notebooks folder with a Git repository. Git can't use a picked folder directly, so it
+ * works on a copy in the app's own storage. Each change goes to the notebooks folder first. If the
+ * app stops halfway, the next sync finds the same change on both sides.
+ */
 class Git(
     private val settings: () -> GitSettings, private val token: () -> String, private val sshKey: () -> String,
-    private val folder: () -> File?, private val gitDir: File, private val home: File,
-    private val notes: Notes, private val merging: Merging, private val trustHost: (String, String) -> Unit,
+    private val gitDir: File, private val home: File,
+    private val notes: Notes, private val data: Store<SyncData>, private val merging: Merging, private val trustHost: (String, String) -> Unit,
 ) : SyncService {
     override val service = Service.GIT
     override val isOn get() = settings().on
     override val needsNetwork get() = !settings().url.startsWith("/")
+
+    /** Git's own copy of the notebooks folder. */
+    private val tree = File(gitDir.parentFile, gitDir.name + "-files")
 
     init { prepare(home) }
 
@@ -68,7 +76,7 @@ class Git(
             val git = JGit(repo)
             repeat(4) {
                 fetch(git, s)
-                val waiting = notes.access { commitAll(git, s); join(git, s) } ?: throw SyncFailure(Failure.SETUP, "The notebooks folder is missing.")
+                val waiting = notes.access { copyIn(); commitAll(git, s); join(git, s) } ?: throw SyncFailure(Failure.SETUP, "ReOrgz can't open your notebooks folder.")
                 if (!waiting) return@withContext
                 if (push(git, s)) return@withContext
             }
@@ -77,9 +85,8 @@ class Git(
     }
 
     private fun open(): Repository {
-        val tree = folder() ?: throw SyncFailure(Failure.SETUP, "The notebooks folder is missing.")
         val s = settings()
-        // JGit adds a .git file to the folder unless the new repository is bare.
+        // JGit adds a .git file to the copy unless the new repository is bare.
         if (!File(gitDir, "HEAD").exists()) FileRepositoryBuilder().setGitDir(gitDir).setBare().setFS(FS.DETECTED).build().use { it.create(true) }
         val repo = FileRepositoryBuilder().setGitDir(gitDir).setWorkTree(tree).setFS(FS.DETECTED).build()
         repo.config.apply {
@@ -102,7 +109,32 @@ class Git(
             if (repo.exactRef("refs/heads/${s.branch}") == null) repo.updateRef("refs/heads/${s.branch}").apply { setNewObjectId(start) }.update()
             repo.updateRef(Constants.HEAD).link("refs/heads/${s.branch}")
         }
+        // Fill a new copy from the last commit, so that hidden files don't look deleted.
+        if (!tree.exists()) {
+            tree.mkdirs()
+            if (repo.resolve(Constants.HEAD) != null) JGit(repo).reset().setMode(ResetCommand.ResetType.HARD).call()
+        }
         return repo
+    }
+
+    /** Brings changes from the notebooks folder into Git's copy. Hidden files exist only in the copy. */
+    private fun Notes.Access.copyIn() {
+        val there = folder.list()?.filter { isShared(it.name) } ?: throw SyncFailure(Failure.SETUP, "ReOrgz can't open your notebooks folder.")
+        val here = tree.walkTopDown().filter { it.isFile }.map { it.relativeTo(tree).invariantSeparatorsPath }.filter(::isShared).toList()
+        val gone = here - there.map { it.name }.toSet()
+        if (gone.size >= 3 && gone.size * 2 >= here.size && !data.value.deletesAllowed) {
+            data.update { it.copy(deletesWaiting = gone.size, deletesFrom = service) }
+            throw SyncFailure(Failure.SETUP, "Sync would delete ${gone.size} files. Open Sync to check this.")
+        }
+        data.update { it.deletesDone(service) }
+        gone.forEach { File(tree, it).delete() }
+        for (item in there) {
+            val copy = File(tree, item.name)
+            if (copy.lastModified() == item.modified && copy.length() == item.length) continue
+            val bytes = folder.read(item.name)
+            if (!copy.isFile || !copy.readBytes().contentEquals(bytes)) copy.writeSafely(bytes)
+            copy.setLastModified(item.modified)
+        }
     }
 
     private fun fetch(git: JGit, s: GitSettings) = guard { git.fetch().setRemote("origin").setRemoveDeletedRefs(true).signIn(s).call() }
@@ -129,9 +161,9 @@ class Git(
         val ours = repo.resolve(Constants.HEAD)
         if (theirs == null) return ours != null
         if (ours == null) {
+            copyOut(repo, null, theirs)
             repo.updateRef("refs/heads/${s.branch}").apply { setNewObjectId(theirs) }.update()
             git.reset().setMode(ResetCommand.ResetType.HARD).call()
-            notesChanged(repo, null, theirs)
             return false
         }
         if (ours == theirs) return false
@@ -140,8 +172,8 @@ class Git(
             val b = walk.parseCommit(theirs)
             if (walk.isMergedInto(b, a)) return true
             if (walk.isMergedInto(a, b)) {
+                copyOut(repo, a, b)
                 git.reset().setMode(ResetCommand.ResetType.HARD).setRef(theirs.name).call()
-                notesChanged(repo, a, b)
                 return false
             }
             walk.reset()
@@ -152,14 +184,18 @@ class Git(
         }
     }
 
-    /** Git already wrote these files, so read them again. */
-    private fun Notes.Access.notesChanged(repo: Repository, from: RevCommit?, to: ObjectId) {
-        RevWalk(repo).use { walk ->
-            changedPaths(repo, from, walk.parseCommit(to)).filter { Notes.isOurs(it) }.forEach { name ->
-                val file = file(name)
-                if (file.exists()) write(name, Notes.decode(file.readBytes()).first) else delete(name)
-            }
+    /** Saves the server's files in the notebooks folder. */
+    private fun Notes.Access.copyOut(repo: Repository, from: RevCommit?, to: ObjectId) = RevWalk(repo).use { walk ->
+        val commit = walk.parseCommit(to)
+        changedPaths(repo, from, commit).filter(::isShared).forEach { name ->
+            put(name, TreeWalk.forPath(repo, name, commit.tree)?.use { repo.open(it.getObjectId(0)).bytes })
         }
+    }
+
+    private fun Notes.Access.put(name: String, bytes: ByteArray?) = when {
+        bytes != null -> writeBytes(name, bytes)
+        Notes.isOurs(name) -> delete(name)
+        else -> folder.delete(name)
     }
 
     private fun changedPaths(repo: Repository, from: RevCommit?, to: RevCommit): List<String> = TreeWalk(repo).use { walk ->
@@ -199,10 +235,10 @@ class Git(
         }
         if (waiting) return false
         writes.forEach { (name, bytes) ->
-            if (name.split('/').any { it == ".." || it == ".git" }) return@forEach
-            if (Notes.isOurs(name)) { if (bytes == null) delete(name) else write(name, Notes.decode(bytes).first) }
-            else if (bytes == null) file(name).delete() else file(name).writeSafely(bytes)
+            if (isShared(name)) put(name, bytes)
+            else if (name.split('/').none { it == ".." || it == ".git" }) { if (bytes == null) File(tree, name).delete() else File(tree, name).writeSafely(bytes) }
         }
+        copyIn()
         git.add().addFilepattern(".").call()
         git.add().addFilepattern(".").setUpdate(true).call()
         repo.writeMergeHeads(listOf(theirs))
@@ -282,9 +318,12 @@ class Git(
     }
 
     /** Starts over with a new address. Notebooks stay as they are. */
-    fun forget() { gitDir.deleteRecursively() }
+    fun forget() { gitDir.deleteRecursively(); tree.deleteRecursively() }
 
     companion object {
+        /** Files that belong in the notebooks folder. */
+        private fun isShared(name: String) = name.split('/').none { it.startsWith(".") || it.startsWith("~syncthing~") } && SyncPlan.conflictOf(name) == null
+
         private var ready = false
 
         /** JGit and its SSH library expect a desktop computer, so tell them where they are. */

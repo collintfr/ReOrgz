@@ -112,6 +112,8 @@ private fun NotebookRow(n: Notebook, hasArchive: Boolean) {
     val ui = LocalUi.current
     var menu by remember { mutableStateOf(false) }
     var ask by remember { mutableStateOf("") }
+    var old by remember { mutableStateOf(false) }
+    LaunchedEffect(menu) { if (menu) old = ui.graph.notes.charset(n.name).let { it != null && it != Charsets.UTF_8 } }
     when (ask) {
         "rename" -> AskText(R.string.rename_notebook, R.string.name, n.name.substringAfterLast('/').removeSuffix(".org"), R.string.rename, { ask = "" }) { name -> ui.run { if (ui.graph.actions.renameNotebook(n.name, name) == null) ui.say(R.string.name_taken) } }
         "delete" -> Ask(stringResource(R.string.delete_notebook_title), stringResource(R.string.delete_notebook_text, n.name), R.string.delete, { ask = "" }) { ui.run { ui.graph.actions.deleteNotebook(n.name); ui.sayWithUndo(R.string.deleted) } }
@@ -129,6 +131,7 @@ private fun NotebookRow(n: Notebook, hasArchive: Boolean) {
                 DropdownMenuItem({ Text(stringResource(R.string.edit_org_text)) }, pick { ui.go(Place.Editor(n.name)) })
                 if (hasArchive) DropdownMenuItem({ Text(stringResource(R.string.open_archive)) }, pick { ui.go(Place.Outline(n.name + Notebook.ARCHIVE_ENDING)) })
                 if (ui.graph.settings.value.git.on) DropdownMenuItem({ Text(stringResource(R.string.history)) }, pick { ui.go(Place.History(n.name)) })
+                if (old) DropdownMenuItem({ Text(stringResource(R.string.convert_utf8)) }, pick { ui.go(Place.Encoding(n.name)) })
                 DropdownMenuItem({ Text(stringResource(R.string.rename)) }, pick { ask = "rename" })
                 DropdownMenuItem({ Text(stringResource(R.string.delete)) }, pick { ask = "delete" })
             }
@@ -164,7 +167,7 @@ fun OutlineScreen(name: String, capture: (Capture) -> Unit) {
         val shown = remember(doc, closed) { buildList { var i = 0; while (i < doc.entries.size) { add(i); i = if (refs[i].handle in closed) doc.subtree(i).last + 1 else i + 1 } } }
         LazyColumn(Modifier.fillMaxSize().padding(space)) {
             val intro = doc.preamble.lines().filter { !it.startsWith("#") && it.isNotBlank() }.joinToString("\n")
-            if (intro.isNotEmpty()) item { Text(rich(intro), Modifier.padding(16.dp)) }
+            if (intro.isNotEmpty()) item { Text(rich(intro, name), Modifier.padding(16.dp)) }
             if (doc.entries.isEmpty()) item { Text(stringResource(R.string.empty_notebook), Modifier.padding(16.dp)) }
             items(shown.size, { refs[shown[it]].handle }) { row ->
                 val i = shown[row]
@@ -200,9 +203,10 @@ fun stateName(state: String): String = when (state) { "TODO" -> stringResource(R
 
 private val MARKS = Regex("""\[\[([^]]+)](?:\[([^]]+)])?]|(https?://[^\s>\])]+)|(?<![\w*])\*(\S(?:[^*\n]*\S)?)\*(?!\w)|(?<![\w/:])/(\S(?:[^/\n]*\S)?)/(?!\w)|(?<![\w=])=(\S(?:[^=\n]*\S)?)=(?!\w)|(?<![\w~])~(\S(?:[^~\n]*\S)?)~(?!\w)|(?<![\w+])\+(\S(?:[^+\n]*\S)?)\+(?!\w)""")
 
-/** Shows org's bold, italic, code, strike and links. */
+/** Shows org's bold, italic, code, strike and links. Links open if [from] names the notebook. */
 @Composable
-fun rich(text: String): AnnotatedString {
+fun rich(text: String, from: String? = null): AnnotatedString {
+    val ui = if (from == null) null else LocalUi.current
     val link = SpanStyle(MaterialTheme.colorScheme.primary, textDecoration = TextDecoration.Underline)
     return buildAnnotatedString {
         var at = 0
@@ -210,7 +214,7 @@ fun rich(text: String): AnnotatedString {
             append(text, at, m.range.first)
             val g = m.groupValues
             when {
-                g[1].isNotEmpty() -> if (g[1].startsWith("http") || g[1].startsWith("mailto:")) withLink(LinkAnnotation.Url(g[1])) { withStyle(link) { append(g[2].ifEmpty { g[1] }) } } else withStyle(SpanStyle(link.color)) { append(g[2].ifEmpty { g[1] }) }
+                g[1].isNotEmpty() -> if (ui != null && from != null) withLink(LinkAnnotation.Clickable(g[1]) { ui.open(g[1], from) }) { withStyle(link) { append(g[2].ifEmpty { g[1] }) } } else withStyle(SpanStyle(link.color)) { append(g[2].ifEmpty { g[1] }) }
                 g[3].isNotEmpty() -> withLink(LinkAnnotation.Url(g[3])) { withStyle(link) { append(g[3]) } }
                 g[4].isNotEmpty() -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(g[4]) }
                 g[5].isNotEmpty() -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(g[5]) }
@@ -226,15 +230,15 @@ fun rich(text: String): AnnotatedString {
 private val BOX = Regex("""^(\s*)([-+]|\d+[.)])\s+\[([ Xx-])]\s?(.*)$""")
 
 @Composable
-private fun Body(entry: Entry, onToggle: (Int) -> Unit) = Column {
+private fun Body(entry: Entry, from: String, onToggle: (Int) -> Unit) = Column {
     entry.body.splitLines().map { it.trimEnd('\n', '\r') }.dropLastWhile { it.isBlank() }.forEachIndexed { i, line ->
         val box = BOX.find(line)
-        if (box == null) Text(rich(line), style = if (line.trimStart().startsWith("|") || line.trimStart().startsWith("#+")) MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace) else MaterialTheme.typography.bodyLarge)
+        if (box == null) Text(rich(line, from), style = if (line.trimStart().startsWith("|") || line.trimStart().startsWith("#+")) MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace) else MaterialTheme.typography.bodyLarge)
         else {
             val on = box.groupValues[3] in listOf("X", "x")
             Row(Modifier.fillMaxWidth().clickable { onToggle(i) }.padding(start = (box.groupValues[1].length * 6).dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(if (on) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank, stringResource(if (on) R.string.mark_open else R.string.mark_done), Modifier.size(22.dp), MaterialTheme.colorScheme.primary)
-                Text(rich(box.groupValues[4]), Modifier.padding(start = 8.dp), textDecoration = if (on) TextDecoration.LineThrough else null)
+                Text(rich(box.groupValues[4], from), Modifier.padding(start = 8.dp), textDecoration = if (on) TextDecoration.LineThrough else null)
             }
         }
     }
@@ -283,7 +287,7 @@ fun NoteScreen(start: EntryRef) {
                 Button({ editing = false; ui.run { follow(ui.graph.actions.change(ref) { old -> old.withHeadline(title = title.trim()).let { if (text == e.text) it else it.withText(text) } }) } }, enabled = title.isNotBlank()) { Text(stringResource(R.string.save_note)) }
                 TextButton({ editing = false }) { Text(stringResource(R.string.cancel)) }
             }
-        } else Text(rich(e.title), Modifier.fillMaxWidth().clickable { editing = true }.padding(vertical = 8.dp), style = MaterialTheme.typography.headlineSmall)
+        } else Text(rich(e.title, ref.notebook), Modifier.fillMaxWidth().clickable { editing = true }.padding(vertical = 8.dp), style = MaterialTheme.typography.headlineSmall)
 
         States(e) { s -> ui.run { ui.graph.actions.setState(ref, s)?.let { next -> follow(next); val after = ui.graph.notes.notebooks.value.find(next)?.entry; if (s != null && e.keywords.isDone(s) && after?.isDone == false) (after.deadline ?: after.scheduled)?.let { ui.sayWithUndo(R.string.done_next_date, shortDay(it.date)) } } } }
         FlowRow(Modifier.padding(vertical = 4.dp), Arrangement.spacedBy(8.dp)) {
@@ -305,7 +309,7 @@ fun NoteScreen(start: EntryRef) {
         if (!editing) {
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
             if (e.text.isEmpty()) TextButton({ editing = true }) { Text(stringResource(R.string.add_text)) }
-            else Body(e) { line -> ui.run { ui.graph.actions.change(ref) { it.toggleCheckbox(line) } } }
+            else Body(e, ref.notebook) { line -> ui.run { ui.graph.actions.change(ref) { it.toggleCheckbox(line) } } }
         }
         val children = found.notebook.doc.childrenOf(found.index)
         if (children.isNotEmpty()) {

@@ -57,6 +57,17 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.collintfr.orgzly.Diff
 import com.collintfr.orgzly.Document
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withStyle
+import com.collintfr.reorgz.core.thoughty.Preview
+import com.collintfr.reorgz.core.thoughty.Values
 import com.collintfr.orgzly.Entry
 import com.collintfr.orgzly.Side
 import com.collintfr.orgzly.Timestamp
@@ -86,7 +97,7 @@ fun ThoughtyScreen(voice: () -> Unit) {
     fun send(event: ChatEvent) = ui.run {
         val before = ui.graph.notes.undoCount.value
         ui.graph.thoughty.send(event)
-        if (event is ChatEvent.Approve && ui.graph.notes.undoCount.value > before) ui.sayWithUndo(R.string.note_saved)
+        if (event is ChatEvent.ApproveMany && ui.graph.notes.undoCount.value > before) ui.sayWithUndo(R.string.changes_saved)
     }
     val messages = chat.messages.filter { !it.hidden && it.role != Role.TOOL && (it.text.isNotBlank() || it.calls.isNotEmpty()) }
     val answered = chat.cards.filter { it.status != CardStatus.OPEN }
@@ -110,13 +121,10 @@ fun ThoughtyScreen(voice: () -> Unit) {
                     listOf(R.string.try_plan, R.string.try_late, R.string.try_tidy).forEach { t -> val ask = stringResource(t); AssistChip({ send(ChatEvent.Said(ask)) }, { Text(ask) }) }
                 }
                 items(messages.size) { i -> Bubble(messages[i], answered) }
-                if (chat.openCards.count { it.change != null } > 1) item {
-                    Row2 {
-                        Text(pluralStringResource(R.plurals.suggestions, chat.openCards.size, chat.openCards.size), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                        TextButton({ ui.run { chat.openCards.filter { it.change != null }.forEach { ui.graph.thoughty.send(ChatEvent.Approve(it.id)) } } }) { Text(stringResource(R.string.approve_all)) }
-                    }
-                }
-                items(chat.openCards.size, { "card${chat.openCards[it].id}" }) { i -> val card = chat.openCards[i]; if (card.question != null) QuestionCard(card) { send(ChatEvent.Answer(card.id, it)) } else ChangeCard(card, ::send) }
+                val batches = chat.openCards.filter { it.change != null }.groupBy { it.request }.toList()
+                items(batches.size, { "batch${batches[it].first}" }) { i -> BatchCard(batches[i].second, ::send) }
+                val questions = chat.openCards.filter { it.question != null }
+                items(questions.size, { "card${questions[it].id}" }) { i -> QuestionCard(questions[i]) { send(ChatEvent.Answer(questions[i].id, it)) } }
                 if (typing.isNotBlank()) item { Text(typing.trim()) }
                 if (chat.phase == Phase.THINKING) item { LinearProgressIndicator(Modifier.fillMaxWidth()); Hint(R.string.thinking) }
                 if (chat.phase == Phase.FAILED) item {
@@ -162,33 +170,116 @@ private fun QuestionCard(card: Card, onAnswer: (String) -> Unit) = OutlinedCard(
     }
 }
 
-/** Shows exactly what a change does to the org text. Nothing changes until the user approves it. */
+/** Every suggestion from one request. Nothing changes until the user approves it. */
 @Composable
-private fun ChangeCard(card: Card, send: (ChatEvent) -> Unit) {
-    val change = card.change!!
-    var edit by rememberSaveable(card.id) { mutableStateOf<String?>(null) }
+private fun BatchCard(cards: List<Card>, send: (ChatEvent) -> Unit) {
+    var off by rememberSaveable { mutableStateOf(emptyList<Int>()) }
+    val edits = remember { mutableStateMapOf<Int, String>() }
+    val on = cards.filter { it.id !in off }
+    val one = cards.size == 1
+    OutlinedCard(Modifier.fillMaxWidth(), colors = CardDefaults.outlinedCardColors(MaterialTheme.colorScheme.surfaceContainerLow)) {
+        Column(Modifier.padding(14.dp), Arrangement.spacedBy(10.dp)) {
+            if (!one) {
+                Text(pluralStringResource(R.plurals.suggestions, cards.size, cards.size), style = MaterialTheme.typography.titleMedium)
+                Hint(R.string.untick_hint)
+            }
+            cards.forEach { c ->
+                if (!one) HorizontalDivider()
+                ChangePart(c, if (one) null else c.id in on.map { it.id }, { v -> off = if (v) off - c.id else off + c.id }, edits[c.id], { v -> if (v == null) edits.remove(c.id) else edits[c.id] = v }, { why -> send(ChatEvent.Reject(c.id, why)) })
+            }
+            val valid = on.all { c -> edits[c.id]?.let { t -> Document.parse(t).let { it.entries.size == 1 && it.preamble.isBlank() } } != false }
+            if (!valid) Text(stringResource(R.string.edit_not_a_note), color = MaterialTheme.colorScheme.error)
+            Button({ send(ChatEvent.ApproveMany(on.associate { it.id to edits[it.id] }, off.filter { id -> cards.any { it.id == id } })) }, Modifier.fillMaxWidth(), enabled = valid) {
+                Text(if (one) stringResource(R.string.approve) else if (on.isEmpty()) stringResource(R.string.reject_all) else pluralStringResource(R.plurals.approve_changes, on.size, on.size))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChangePart(card: Card, ticked: Boolean?, onTick: (Boolean) -> Unit, edit: String?, onEdit: (String?) -> Unit, onReject: (String) -> Unit) {
+    val original = card.change!!
+    val change = if (edit == null) original else original.copy(after = edit)
+    var showOrg by rememberSaveable(card.id) { mutableStateOf(false) }
+    var editing by rememberSaveable(card.id) { mutableStateOf(false) }
     var rejecting by rememberSaveable(card.id) { mutableStateOf(false) }
     var reason by rememberSaveable(card.id) { mutableStateOf("") }
-    OutlinedCard(Modifier.fillMaxWidth(), colors = CardDefaults.outlinedCardColors(MaterialTheme.colorScheme.surfaceContainerLow)) {
-        Column(Modifier.padding(14.dp), Arrangement.spacedBy(8.dp)) {
+    val canEdit = change.kind == ChangeKind.CREATE || change.kind == ChangeKind.UPDATE
+    Row(Modifier.fillMaxWidth()) {
+        if (ticked != null) {
+            val name = titleOf(change)
+            Checkbox(ticked, onTick, Modifier.semantics { contentDescription = name })
+        }
+        Column(Modifier.weight(1f).padding(top = if (ticked == null) 0.dp else 12.dp), Arrangement.spacedBy(6.dp)) {
             val kind = stringResource(when (change.kind) { ChangeKind.CREATE -> R.string.change_create; ChangeKind.UPDATE -> R.string.change_update; ChangeKind.MOVE -> R.string.change_move; ChangeKind.ARCHIVE -> R.string.change_archive; ChangeKind.DELETE -> R.string.change_delete })
             Text(kind, color = if (change.kind == ChangeKind.DELETE) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
-            Text(titleOf(change), style = MaterialTheme.typography.titleMedium)
-            Hint((listOf(change.notebook.removeSuffix(".org")) + (change.parent?.path.orEmpty()).map { plain(it) }).joinToString(" › "))
-            if (edit != null) OutlinedTextField(edit!!, { edit = it }, Modifier.fillMaxWidth(), textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace), label = { Text(stringResource(R.string.org_text)) })
-            else if (change.kind == ChangeKind.CREATE || change.kind == ChangeKind.UPDATE) DiffView(change.before, change.after)
-            else if (Document.parse(change.before).entries.size > 1) Hint(pluralStringResource(R.plurals.with_inside, Document.parse(change.before).entries.size - 1, Document.parse(change.before).entries.size - 1))
+            fun place(notebook: String, path: List<String>) = (listOf(notebook.removeSuffix(".org")) + path.map { plain(it) }).joinToString(" › ")
+            val from = change.target?.let { place(it.notebook, it.path.dropLast(1)) }
+            val to = place(change.notebook, change.parent?.path.orEmpty())
+            Hint(if (change.kind == ChangeKind.MOVE && from != null) stringResource(R.string.from_to, from, to) else if (change.kind == ChangeKind.CREATE) to else from ?: to)
+            val preview = remember(change) { Preview.of(change) }
+            if (editing) Field(R.string.org_text, change.after, lines = 4, mono = true) { onEdit(it) }
+            else if (preview != null) PreviewNote(preview)
+            if (showOrg && !editing) DiffView(change.before, if (canEdit) change.after else change.before)
+            if (preview != null && preview.inside > 0) Hint(pluralStringResource(R.plurals.with_inside, preview.inside, preview.inside))
             if (rejecting) {
                 OutlinedTextField(reason, { reason = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.reject_reason)) })
-                Row2 { Button({ send(ChatEvent.Reject(card.id, reason)) }) { Text(stringResource(R.string.reject)) }; TextButton({ rejecting = false }) { Text(stringResource(R.string.cancel)) } }
-            } else Row2 {
-                val valid = edit == null || Document.parse(edit!!).let { it.entries.size == 1 && it.preamble.isBlank() }
-                Button({ send(ChatEvent.Approve(card.id, edit)) }, enabled = valid) { Text(stringResource(R.string.approve)) }
-                if (change.kind == ChangeKind.CREATE || change.kind == ChangeKind.UPDATE) TextButton({ edit = if (edit == null) change.after else null }) { Text(stringResource(if (edit == null) R.string.edit else R.string.undo_edit)) }
+                Row2 { Button({ onReject(reason) }) { Text(stringResource(R.string.reject)) }; TextButton({ rejecting = false }) { Text(stringResource(R.string.cancel)) } }
+            } else FlowRow {
+                if (canEdit) TextButton({ editing = !editing }) { Text(stringResource(if (editing) R.string.show_note else R.string.edit)) }
+                if (edit != null && edit != original.after) TextButton({ onEdit(null); editing = false }) { Text(stringResource(R.string.undo_edit)) }
+                if (!editing) TextButton({ showOrg = !showOrg }) { Text(stringResource(if (showOrg) R.string.hide_org else R.string.show_org)) }
                 TextButton({ rejecting = true }) { Text(stringResource(R.string.reject)) }
             }
         }
     }
+}
+
+/** The note as it looks in the app. Old values are crossed out, and new ones have a color. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PreviewNote(p: Preview) {
+    val colors = MaterialTheme.colorScheme
+    val gone = SpanStyle(colors.error, textDecoration = TextDecoration.LineThrough)
+    val new = SpanStyle(colors.onPrimaryContainer, background = colors.primaryContainer)
+    fun marked(v: Values<String>) = buildAnnotatedString {
+        if (!v.changed) append(v.new) else {
+            if (v.old.isNotEmpty()) { withStyle(gone) { append(v.old) }; append("  ") }
+            if (v.new.isNotEmpty()) withStyle(new) { append(v.new) }
+        }
+    }
+    val note = stringResource(R.string.plain_note)
+    @Composable fun state(s: String?) = if (s == null) note else stateName(s)
+    @Composable fun stamp(s: Timestamp?): String = s?.let { t ->
+        listOfNotNull(shortDay(t.date), t.time?.let { com.collintfr.reorgz.alarm.Notifications.clock(t.date.atTime(it)) }, t.repeater?.let { repeatText(it).lowercase() }).joinToString(", ")
+    }.orEmpty()
+    @Composable fun line(label: Int, v: Values<String>) { if (v.old.isNotEmpty() || v.new.isNotEmpty()) Text(buildAnnotatedString { append(stringResource(label) + ": "); append(marked(v)) }, style = MaterialTheme.typography.bodyMedium) }
+
+    Text(marked(Values(plain(p.title.old), plain(p.title.new))), style = MaterialTheme.typography.titleMedium)
+    line(R.string.state, Values(state(p.state.old), state(p.state.new)))
+    line(R.string.start_date, Values(stamp(p.start.old), stamp(p.start.new)))
+    line(R.string.due_date, Values(stamp(p.due.old), stamp(p.due.new)))
+    line(R.string.repeats_to, Values(p.lastDate.old?.let { shortDay(it) }.orEmpty(), p.lastDate.new?.let { shortDay(it) }.orEmpty()))
+    line(R.string.priority, Values(p.priority.old?.toString().orEmpty(), p.priority.new?.toString().orEmpty()))
+    if (p.tags.isNotEmpty()) Text(buildAnnotatedString {
+        append(stringResource(R.string.tags) + ": ")
+        p.tags.forEachIndexed { i, (t, side) -> if (i > 0) append("  "); when (side) { Side.SAME -> append(t); Side.REMOVED -> withStyle(gone) { append(t) }; Side.ADDED -> withStyle(new) { append(t) } } }
+    }, style = MaterialTheme.typography.bodyMedium)
+    p.properties.filter { it.second.changed }.forEach { (name, v) -> Text(buildAnnotatedString { append("$name: "); append(marked(Values(v.old.orEmpty(), v.new.orEmpty()))) }, style = MaterialTheme.typography.bodySmall) }
+    // In a long note, show only the lines near a change.
+    val near = p.text.indices.filter { i -> p.text.size <= 12 || !p.changesText && i < 6 || (i - 1..i + 1).any { p.text.getOrNull(it)?.side.let { s -> s != null && s != Side.SAME } } }
+    var last = -1
+    Column { near.forEach { i ->
+        if (i > last + 1) Hint("…")
+        last = i
+        val l = p.text[i]
+        val t = l.text.trimEnd('\n', '\r')
+        when (l.side) {
+            Side.SAME -> Text(rich(t), style = MaterialTheme.typography.bodyMedium)
+            Side.REMOVED -> Text(rich(t), color = colors.error, textDecoration = TextDecoration.LineThrough, style = MaterialTheme.typography.bodyMedium)
+            Side.ADDED -> Text(rich(t), Modifier.background(colors.primaryContainer), colors.onPrimaryContainer, style = MaterialTheme.typography.bodyMedium)
+        }
+    }; if (last in 0 until p.text.lastIndex) Hint("…") }
 }
 
 @Composable

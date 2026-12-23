@@ -1,6 +1,8 @@
 package com.collintfr.reorgz.ui
 
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
 import android.os.Build
 import android.util.Log
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -58,6 +60,9 @@ import androidx.compose.ui.unit.dp
 import com.collintfr.reorgz.Graph
 import com.collintfr.reorgz.R
 import com.collintfr.reorgz.core.EntryRef
+import com.collintfr.reorgz.core.LinkTarget
+import com.collintfr.reorgz.core.Links
+import androidx.core.net.toUri
 import com.collintfr.reorgz.data.AppSettings
 import com.collintfr.reorgz.data.ThemeMode
 import kotlinx.coroutines.CoroutineScope
@@ -89,12 +94,14 @@ sealed interface Place {
     data object ThoughtySetup : Place
     data object StopWays : Place
     data class Learn(val code: Boolean) : Place
-    data class PickFolder(val first: Boolean = false) : Place
+    data object PickFolder : Place
+    data object Setup : Place
+    data class Encoding(val notebook: String) : Place
 }
 
 /** What every screen can reach: the app's parts, the way between screens, and short messages. */
 class Ui(val graph: Graph, val context: Context, val scope: CoroutineScope) {
-    val places = mutableStateListOf<Place>(Place.Agenda)
+    val places = mutableStateListOf(if (graph.settings.value.ready && graph.folder != null) Place.Agenda else Place.Setup)
     val snack = SnackbarHostState()
     val here: Place get() = places.last()
 
@@ -106,6 +113,19 @@ class Ui(val graph: Graph, val context: Context, val scope: CoroutineScope) {
     fun run(block: suspend () -> Unit) {
         scope.launch { withContext(NonCancellable) { try { block() } catch (e: IOException) { Log.w("ReOrgz", e); say(R.string.file_problem) } } }
     }
+    /** Opens an org link from the notebook [from]. */
+    fun open(link: String, from: String) {
+        when (val t = Links.resolve(link, from, graph.notes.notebooks.value)) {
+            is LinkTarget.Note -> go(Place.Note(t.ref))
+            is LinkTarget.Book -> go(Place.Outline(t.name))
+            is LinkTarget.Web -> view(Intent(Intent.ACTION_VIEW, t.address.toUri()))
+            is LinkTarget.File -> graph.folder?.share(t.name)?.let { view(Intent(Intent.ACTION_VIEW).setDataAndType(it, context.contentResolver.getType(it)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) } ?: say(R.string.link_gone)
+            null -> say(R.string.link_gone)
+        }
+    }
+
+    private fun view(intent: Intent) = try { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: ActivityNotFoundException) { say(R.string.link_no_app) }
+
     fun text(id: Int, vararg values: Any): String = context.getString(id, *values)
     fun say(id: Int, vararg values: Any) { scope.launch { snack.showSnackbar(text(id, *values)) } }
 

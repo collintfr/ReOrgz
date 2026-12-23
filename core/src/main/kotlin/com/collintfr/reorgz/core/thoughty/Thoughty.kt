@@ -1,5 +1,6 @@
 package com.collintfr.reorgz.core.thoughty
 
+import com.collintfr.orgzly.Document
 import com.collintfr.reorgz.core.Moment
 import com.collintfr.reorgz.core.Notebook
 import kotlinx.serialization.Serializable
@@ -14,6 +15,8 @@ data class ThoughtySettings(
     val quietFromHour: Int = 22, val quietToHour: Int = 8, val remindersPerDay: Int = 5,
     /** Days between reviews. 0 turns reviews off. */
     val reviewEveryDays: Int = 0, val reviewHour: Int = 18,
+    /** How many times the model may look things up for one request, and how much of the chat it gets. */
+    val maxSteps: Int = 16, val maxCharacters: Int = 60_000,
     val voiceUrl: String = "", val voiceModel: String = "whisper-1",
 ) {
     companion object {
@@ -35,6 +38,8 @@ enum class CardStatus { OPEN, APPROVED, REJECTED, EXPIRED }
 data class Card(
     val id: Int, val callId: String, val change: Change? = null, val question: String? = null, val choices: List<String> = emptyList(),
     val status: CardStatus = CardStatus.OPEN, val answer: String = "", val created: Moment,
+    /** Suggestions from one request share a number, so the user can approve them together. */
+    val request: Int = 0,
 )
 
 enum class Phase { READY, THINKING, FAILED }
@@ -46,7 +51,7 @@ data class SentReminder(val text: String, val at: Moment)
 data class Chat(
     val messages: List<Message> = emptyList(), val cards: List<Card> = emptyList(), val phase: Phase = Phase.READY,
     val error: String = "", val steps: Int = 0, val nextId: Int = 1, val nativeTools: Boolean = true,
-    val reminders: List<SentReminder> = emptyList(),
+    val reminders: List<SentReminder> = emptyList(), val request: Int = 0,
 ) {
     val openCards: List<Card> get() = cards.filter { it.status == CardStatus.OPEN }
 }
@@ -60,6 +65,8 @@ sealed interface ChatEvent {
     data object NoToolSupport : ChatEvent
     /** The user approves. [edited] replaces the suggested org text. */
     data class Approve(val card: Int, val edited: String? = null) : ChatEvent
+    /** Approves several suggestions in one step. [approve] maps each one to its edited text, if any. */
+    data class ApproveMany(val approve: Map<Int, String?>, val reject: List<Int> = emptyList()) : ChatEvent
     data class Reject(val card: Int, val reason: String = "") : ChatEvent
     data class Answer(val card: Int, val text: String) : ChatEvent
     data object Stop : ChatEvent
@@ -69,7 +76,7 @@ sealed interface ChatEvent {
 
 sealed interface ChatEffect {
     data class CallModel(val system: String, val messages: List<Message>, val nativeTools: Boolean) : ChatEffect
-    /** The only effect that writes notes. It comes only from [ChatEvent.Approve]. */
+    /** The only effect that writes notes. It comes only after the user approves. */
     data class Write(val applied: Applied.Done) : ChatEffect
     data class Remind(val reminder: SentReminder) : ChatEffect
 }
@@ -79,21 +86,18 @@ sealed interface ChatEffect {
  * the app must do. Reading is free. Every change to notes becomes a card that you approve.
  */
 object Thoughty {
-    const val MAX_STEPS = 16
-    private const val KEEP_CHARACTERS = 60_000
-
     fun step(
         chat: Chat, event: ChatEvent, notebooks: List<Notebook>, settings: ThoughtySettings, now: LocalDateTime,
     ): Pair<Chat, List<ChatEffect>> {
         val visible = visible(notebooks, settings)
         fun ask(c: Chat): Pair<Chat, List<ChatEffect>> = c.copy(phase = Phase.THINKING, error = "") to
-            listOf(ChatEffect.CallModel(system(settings, visible, now), trim(c.messages), c.nativeTools))
+            listOf(ChatEffect.CallModel(system(settings, visible, now), trim(c.messages, settings.maxCharacters), c.nativeTools))
 
         return when (event) {
             is ChatEvent.Said -> {
                 if (event.text.isBlank() || chat.phase == Phase.THINKING) return chat to emptyList()
                 val note = if (event.note.isBlank()) emptyList() else listOf(Message(Role.USER, event.note, hidden = true))
-                ask(chat.copy(messages = chat.messages + note + Message(Role.USER, event.text.trim()), steps = 0))
+                ask(chat.copy(messages = chat.messages + note + Message(Role.USER, event.text.trim()), steps = 0, request = chat.request + 1))
             }
             is ChatEvent.Replied -> replied(chat, event.reply, visible, settings, now, ::ask)
             is ChatEvent.Failed ->
@@ -114,6 +118,18 @@ object Thoughty {
                     Applied.NotAnEntry -> chat to emptyList()
                 }
             }
+            is ChatEvent.ApproveMany -> {
+                var next = chat
+                val documents = LinkedHashMap<String, Document>()
+                for ((id, edited) in event.approve) {
+                    val books = notebooks.map { n -> documents[n.name]?.let { Notebook(n.name, it) } ?: n } + documents.filterKeys { d -> notebooks.none { it.name == d } }.map { Notebook(it.key, it.value) }
+                    val (after, effects) = step(next, ChatEvent.Approve(id, edited), books, settings, now)
+                    next = after
+                    effects.filterIsInstance<ChatEffect.Write>().forEach { documents.putAll(it.applied.documents) }
+                }
+                for (id in event.reject) next = step(next, ChatEvent.Reject(id), notebooks, settings, now).first
+                next to if (documents.isEmpty()) emptyList() else listOf(ChatEffect.Write(Applied.Done(documents)))
+            }
             is ChatEvent.Reject -> {
                 val card = chat.openCards.firstOrNull { it.id == event.card } ?: return chat to emptyList()
                 val why = event.reason.trim()
@@ -129,7 +145,7 @@ object Thoughty {
             }
             ChatEvent.Stop -> chat.copy(phase = Phase.READY) to emptyList()
             ChatEvent.Retry -> if (chat.phase == Phase.FAILED && chat.messages.isNotEmpty()) ask(chat) else chat to emptyList()
-            ChatEvent.Clear -> Chat(cards = chat.openCards, nextId = chat.nextId, nativeTools = chat.nativeTools, reminders = chat.reminders) to emptyList()
+            ChatEvent.Clear -> Chat(cards = chat.openCards, nextId = chat.nextId, nativeTools = chat.nativeTools, reminders = chat.reminders, request = chat.request) to emptyList()
         }
     }
 
@@ -160,7 +176,7 @@ object Thoughty {
                 is ToolResult.Propose -> {
                     val same = c.openCards.firstOrNull { it.change == result.change }
                     if (same != null) "This is already suggestion ${same.id}." else {
-                        c = c.copy(cards = c.cards + Card(c.nextId, call.id, result.change, created = now), nextId = c.nextId + 1)
+                        c = c.copy(cards = c.cards + Card(c.nextId, call.id, result.change, created = now, request = c.request), nextId = c.nextId + 1)
                         "Suggestion ${c.nextId - 1} is on the user's screen. The notes don't change until the user approves it. Carry on with any other suggestions."
                     }
                 }
@@ -181,7 +197,7 @@ object Thoughty {
             c = c.copy(messages = c.messages + Message(Role.TOOL, answer, callId = call.id))
         }
         if (reply.calls.isEmpty()) return c.copy(phase = Phase.READY) to effects
-        if (c.steps + 1 >= MAX_STEPS) return c.copy(phase = Phase.READY) to effects
+        if (c.steps + 1 >= settings.maxSteps) return c.copy(phase = Phase.READY) to effects
         val (next, more) = ask(c.copy(steps = c.steps + 1))
         return next to effects + more
     }
@@ -242,12 +258,12 @@ object Thoughty {
     }
 
     /** Drops the oldest messages. Never splits a tool call from its result. */
-    private fun trim(messages: List<Message>): List<Message> {
+    private fun trim(messages: List<Message>, keep: Int): List<Message> {
         var size = 0
         var start = messages.size
         while (start > 0) {
             size += messages[start - 1].let { m -> m.text.length + m.calls.sumOf { it.arguments.length } }
-            if (size > KEEP_CHARACTERS && start < messages.size) break
+            if (size > keep && start < messages.size) break
             start--
         }
         while (start < messages.size && start > 0 && messages[start].role != Role.USER) start++

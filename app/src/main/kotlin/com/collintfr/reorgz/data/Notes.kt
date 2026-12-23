@@ -12,7 +12,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.io.File
+import android.util.Log
+import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.Charset
@@ -21,26 +22,31 @@ import java.nio.charset.Charset
  * The notebooks folder. The org files are the real data, and this class keeps a parsed copy in
  * memory. Every write first checks the disk, so changes from other apps are never lost.
  */
-class Notes(private val folder: () -> File?) {
+class Notes(private val folder: () -> Folder?) {
     private data class Known(val modified: Long, val length: Long, val charset: Charset, val notebook: Notebook)
 
     private val lock = Mutex()
     private val known = HashMap<String, Known>()
     private val state = MutableStateFlow<List<Notebook>>(emptyList())
     private val edited = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
-    private val undoSteps = ArrayDeque<Map<String, Pair<String?, String?>>>()
+    /** What one step changed in a notebook. The encoding brings back every byte of an old file. */
+    internal data class Edit(val before: String?, val after: String?, val charset: Charset?)
+
+    private val undoSteps = ArrayDeque<Map<String, Edit>>()
     private val canUndoState = MutableStateFlow(0)
 
     val notebooks: StateFlow<List<Notebook>> get() = state
     val loaded = MutableStateFlow(false)
+    /** True if the folder can't be opened. The app then keeps showing the last notes it read. */
+    val missing = MutableStateFlow(false)
     /** Fires after the user or Thoughty changes a note, but not after a sync. */
     val edits: SharedFlow<Unit> get() = edited
     /** Goes up with each change that you can undo. 0 means there is nothing to undo. */
     val undoCount: StateFlow<Int> get() = canUndoState
 
     /** Reads and writes files while no other part of the app can. */
-    inner class Access(private val root: File) {
-        internal val changes = LinkedHashMap<String, Pair<String?, String?>>()
+    inner class Access(val folder: Folder) {
+        internal val changes = LinkedHashMap<String, Edit>()
         val notebooks: List<Notebook> get() = known.values.map { it.notebook }.sortedBy { it.name.lowercase() }
 
         fun text(name: String): String? = known[name]?.notebook?.doc?.text
@@ -49,29 +55,56 @@ class Notes(private val folder: () -> File?) {
             require(safe(name)) { "Bad notebook name" }
             val before = text(name)
             if (before == text) return
-            val file = File(root, name)
-            val charset = known[name]?.charset?.takeIf { it.newEncoder().canEncode(text) } ?: Charsets.UTF_8
-            file.writeSafely(text.toByteArray(charset))
-            known[name] = Known(file.lastModified(), file.length(), charset, Notebook(name, Document.parse(text)))
-            changes[name] = (changes[name]?.first ?: before) to text
+            val old = charset(name)
+            save(name, text, old?.takeIf { it.newEncoder().canEncode(text) } ?: Charsets.UTF_8)
+            changed(name, before, text, old)
+        }
+
+        /** Saves a file from another place, byte for byte. */
+        fun writeBytes(name: String, bytes: ByteArray) {
+            val item = folder.write(name, bytes)
+            if (isOurs(name)) decode(bytes).let { (text, charset) -> known[name] = Known(item.modified, item.length, charset, Notebook(name, Document.parse(text))) }
+        }
+
+        fun charset(name: String): Charset? = known[name]?.charset
+
+        /** Reads the file with another encoding and saves it as UTF-8. */
+        fun convert(name: String, from: Charset) {
+            val text = String(folder.read(name), from)
+            val before = text(name)
+            val old = charset(name)
+            save(name, text, Charsets.UTF_8)
+            changed(name, before, text, old)
+        }
+
+        private fun changed(name: String, before: String?, after: String?, charset: Charset?) {
+            val first = changes[name]
+            changes[name] = if (first == null) Edit(before, after, charset) else first.copy(after = after)
+        }
+
+        internal fun save(name: String, text: String, charset: Charset) {
+            val item = folder.write(name, text.toByteArray(charset))
+            known[name] = Known(item.modified, item.length, charset, Notebook(name, Document.parse(text)))
         }
 
         fun delete(name: String) {
             val before = text(name) ?: return
-            File(root, name).delete()
+            val old = charset(name)
+            folder.delete(name)
             known.remove(name)
-            changes[name] = (changes[name]?.first ?: before) to null
+            changed(name, before, null, old)
         }
-
-        /** Other files in the folder, such as Syncthing's conflict files. */
-        fun file(name: String): File = File(root, name)
     }
 
     /** Runs [block] on fresh files. Returns null if there is no folder yet. */
     suspend fun <T> access(block: suspend Access.() -> T): T? = withContext(Dispatchers.IO) {
         lock.withLock {
-            val root = folder()?.takeIf { it.isDirectory } ?: return@withLock null
-            refresh(root)
+            val root = folder()
+            val files = root?.list()
+            // If one file can't be read, stop. A missing notebook would look deleted to sync.
+            val isOpen = files != null && try { refresh(root, files); true } catch (e: IOException) { Log.w("ReOrgz", "Can't read a notebook", e); false }
+            missing.value = !isOpen
+            if (!isOpen) return@withLock null
             val access = Access(root)
             try { access.block() } finally { publish(access) }
         }
@@ -83,9 +116,18 @@ class Notes(private val folder: () -> File?) {
         loaded.value = true
     }
 
+    /** Saves a notebook as UTF-8. The user can undo it. */
+    suspend fun convert(name: String, from: Charset) = step { convert(name, from) }
+
+    /** The file as it would look with another encoding. */
+    suspend fun preview(name: String, from: Charset): String? = access { runCatching { String(folder.read(name), from) }.getOrNull() }
+    suspend fun charset(name: String): Charset? = access { charset(name) }
+
     /** Makes a change that the user can undo. [change] gives the new document for each notebook. */
-    suspend fun edit(change: (List<Notebook>) -> Map<String, Document?>): Boolean = access {
-        change(notebooks).forEach { (name, doc) -> if (doc == null) delete(name) else write(name, doc.text) }
+    suspend fun edit(change: (List<Notebook>) -> Map<String, Document?>): Boolean = step { change(notebooks).forEach { (name, doc) -> if (doc == null) delete(name) else write(name, doc.text) } }
+
+    private suspend fun step(change: Access.() -> Unit): Boolean = access {
+        change()
         if (changes.isEmpty()) return@access false
         undoSteps.addLast(changes.toMap())
         if (undoSteps.size > 50) undoSteps.removeFirst()
@@ -104,12 +146,12 @@ class Notes(private val folder: () -> File?) {
     suspend fun undo() {
         access {
             val step = undoSteps.removeLastOrNull() ?: return@access
-            step.forEach { (name, texts) ->
-                val (before, after) = texts
+            step.forEach { (name, edit) ->
+                val (before, after, charset) = edit
                 val current = text(name)
                 when {
                     before == null -> if (current == after) delete(name)
-                    current == after || current == null || after == null -> write(name, before)
+                    current == after || current == null || after == null -> save(name, before, charset ?: Charsets.UTF_8)
                     else -> Merger.merge(after, before, current).let { if (it.conflicts.isEmpty()) write(name, it.text) }
                 }
             }
@@ -120,19 +162,16 @@ class Notes(private val folder: () -> File?) {
 
     suspend fun reload() { access { } }
 
-    private fun refresh(root: File) {
+    private fun refresh(root: Folder, files: List<Folder.Item>) {
         val seen = HashSet<String>()
-        root.walkTopDown().onEnter { it == root || !it.name.startsWith(".") }.filter { it.isFile }.forEach { file ->
-            val name = file.relativeTo(root).invariantSeparatorsPath
-            if (!isOurs(name)) return@forEach
-            seen += name
-            val old = known[name]
-            if (old != null && old.modified == file.lastModified() && old.length == file.length()) return@forEach
-            val modified = file.lastModified()
-            val bytes = runCatching { file.readBytes() }.getOrNull() ?: return@forEach
+        for (file in files) {
+            if (!isOurs(file.name)) continue
+            seen += file.name
+            val old = known[file.name]
+            if (old != null && old.modified == file.modified && old.length == file.length) continue
+            val bytes = root.read(file.name)
             val (text, charset) = decode(bytes)
-            if (old?.notebook?.doc?.text == text) known[name] = old.copy(modified = modified, length = bytes.size.toLong())
-            else known[name] = Known(modified, bytes.size.toLong(), charset, Notebook(name, Document.parse(text)))
+            known[file.name] = Known(file.modified, bytes.size.toLong(), charset, old?.notebook?.takeIf { it.doc.text == text } ?: Notebook(file.name, Document.parse(text)))
         }
         known.keys.retainAll(seen)
     }

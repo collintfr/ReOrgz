@@ -39,7 +39,7 @@ typealias Moment = @Serializable(MomentSerializer::class) LocalDateTime
 
 enum class NotifyStyle { SILENT, STANDARD, PERSISTENT, NAG, ALARM }
 
-/** How you stop an alarm. In org text: "none", "code:Kitchen", "object:toothbrush", "item:Pills, Vitamins". */
+/** How you stop an alarm. In org text: "none", "code:Kitchen", "object:toothbrush", "item:Pills, Vitamins", "slider", "numbers", "reason". */
 @Serializable
 sealed interface StopMethod {
     @Serializable data object Button : StopMethod
@@ -47,7 +47,9 @@ sealed interface StopMethod {
     @Serializable data class Thing(val category: String) : StopMethod
     @Serializable data class Items(val names: List<String>) : StopMethod
 
-    /** The way out when this phone doesn't have the code or item. */
+    /** These three need no camera, so they are also the ways out when you can't scan. */
+    @Serializable data object Slider : StopMethod
+    @Serializable data object Numbers : StopMethod
     @Serializable data object WrittenReason : StopMethod
 
     val text: String
@@ -56,6 +58,8 @@ sealed interface StopMethod {
             is Code -> "code:$name"
             is Thing -> "object:$category"
             is Items -> "item:" + names.joinToString(", ")
+            Slider -> "slider"
+            Numbers -> "numbers"
             WrittenReason -> "reason"
         }
 
@@ -66,6 +70,8 @@ sealed interface StopMethod {
             val value = text.substringAfter(':', "").trim()
             return when {
                 kind.isEmpty() || kind == "none" -> Button
+                kind == "slider" -> Slider
+                kind == "numbers" -> Numbers
                 kind == "reason" -> WrittenReason
                 kind == "code" && value.isNotEmpty() -> Code(value)
                 kind == "object" -> ObjectCategories.ids.firstOrNull { it.equals(value, true) }?.let(::Thing)
@@ -82,22 +88,57 @@ sealed interface Proof {
     data class Scanned(val codeName: String) : Proof
     data class Seen(val category: String) : Proof
     data class SeenItems(val names: Set<String>) : Proof
+    data object SliderMatched : Proof
+    data object NumbersTapped : Proof
     data object ReasonWritten : Proof
 }
 
-fun StopMethod.accepts(proof: Proof): Boolean = proof == Proof.ReasonWritten || when (this) {
+/** The ways to stop an alarm if you can't scan. */
+@Serializable
+data class WaysOut(
+    val slider: Boolean = true, val sliderMatches: Int = 10,
+    val numbers: Boolean = true,
+    val reason: Boolean = true, val reasonWords: Int = 150,
+) {
+    /** The ways to offer. An alarm always has a way out, so turning all of them off counts as all on. */
+    val offered: List<StopMethod>
+        get() = listOfNotNull(StopMethod.Slider.takeIf { slider }, StopMethod.Numbers.takeIf { numbers }, StopMethod.WrittenReason.takeIf { reason })
+            .ifEmpty { listOf(StopMethod.Slider, StopMethod.Numbers, StopMethod.WrittenReason) }
+}
+
+val StopMethod.usesCamera: Boolean get() = this is StopMethod.Code || this is StopMethod.Thing || this is StopMethod.Items
+
+fun StopMethod.accepts(proof: Proof, ways: WaysOut = WaysOut()): Boolean = when (this) {
     StopMethod.Button -> proof == Proof.Pressed
     is StopMethod.Code -> proof is Proof.Scanned && proof.codeName.equals(name, true)
     is StopMethod.Thing -> proof is Proof.Seen && proof.category == category
     is StopMethod.Items -> proof is Proof.SeenItems && proof.names.map { it.lowercase() }.containsAll(names.map { it.lowercase() })
-    StopMethod.WrittenReason -> false
+    StopMethod.Slider -> proof == Proof.SliderMatched
+    StopMethod.Numbers -> proof == Proof.NumbersTapped
+    StopMethod.WrittenReason -> proof == Proof.ReasonWritten
+} || usesCamera && ways.offered.any { it.accepts(proof) }
+
+/** False if this phone doesn't have the code or item. Then only the ways out stop the alarm. */
+fun StopMethod.isOnPhone(codes: Collection<String>, items: Collection<String>): Boolean = when (this) {
+    is StopMethod.Code -> codes.any { it.equals(name, true) }
+    is StopMethod.Items -> names.all { n -> items.any { it.equals(n, true) } }
+    else -> true
 }
 
-/** Falls back to a written reason if this phone doesn't have the code or item. */
-fun StopMethod.onThisPhone(codes: Collection<String>, items: Collection<String>): StopMethod = when (this) {
-    is StopMethod.Code -> if (codes.any { it.equals(name, true) }) this else StopMethod.WrittenReason
-    is StopMethod.Items -> if (names.all { n -> items.any { it.equals(n, true) } }) this else StopMethod.WrittenReason
-    else -> this
+/** Move a slider to a target, again and again. [left] is how many matches are still to come. */
+data class SliderTask(val target: Int, val left: Int) {
+    val isDone: Boolean get() = left <= 0
+    fun release(value: Int, nextTarget: Int): SliderTask = if (value != target || isDone) this else SliderTask(nextTarget, left - 1)
+
+    companion object { val RANGE = 1..100 }
+}
+
+/** Tap the numbers 1 to 25 in order. [order] is where each number is on the grid. */
+data class NumbersTask(val order: List<Int>, val next: Int = 1) {
+    val isDone: Boolean get() = next > order.size
+    fun tap(number: Int): NumbersTask = if (number == next) copy(next = next + 1) else this
+
+    companion object { const val SIDE = 5; val NUMBERS = 1..SIDE * SIDE }
 }
 
 @Serializable
@@ -110,7 +151,7 @@ data class ReminderSettings(
     val style: NotifyStyle = NotifyStyle.STANDARD, val leadMinutes: List<Int> = listOf(0),
     val rules: List<NotifyRule> = emptyList(),
     val nagMinutes: Int = 10, val snoozeMinutes: Int = 10, val sound: String = "gentle_guitar",
-    val summaryHour: Int? = null, val summaryMinute: Int = 0,
+    val summaryHour: Int? = null, val summaryMinute: Int = 0, val waysOut: WaysOut = WaysOut(),
 ) {
     val allDayTime: LocalTime get() = LocalTime.of(allDayHour, allDayMinute)
 }
@@ -263,9 +304,9 @@ sealed interface AlarmEffect {
 object Alarms {
     /** An alarm that comes later than this is a missed alarm, not one to ring. */
     const val LATEST_RING_MINUTES = 60L
-    const val QUIET_SECONDS = 20
+    const val QUIET_SECONDS = 30
 
-    fun step(state: AlarmState, event: AlarmEvent, now: LocalDateTime, nagMinutes: Int = 10): Pair<AlarmState, List<AlarmEffect>> =
+    fun step(state: AlarmState, event: AlarmEvent, now: LocalDateTime, nagMinutes: Int = 10, ways: WaysOut = WaysOut()): Pair<AlarmState, List<AlarmEffect>> =
         when (event) {
             is AlarmEvent.Changed -> {
                 val plan = event.build(state.handled)
@@ -283,7 +324,7 @@ object Alarms {
             }
             is AlarmEvent.Stop -> {
                 val ring = state.ringing
-                if (ring == null || !ring.stop.accepts(event.proof)) state to emptyList() else next(state)
+                if (ring == null || !ring.stop.accepts(event.proof, ways)) state to emptyList() else next(state)
             }
             AlarmEvent.AskQuiet ->
                 if (state.ringing == null || state.quietUsed) state to emptyList()

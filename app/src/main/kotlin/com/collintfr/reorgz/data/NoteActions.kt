@@ -46,6 +46,9 @@ class NoteActions(private val notes: Notes, private val settings: Store<AppSetti
         f.with(f.notebook.doc.changeState(f.index, if (f.entry.isDone) k.todo.first() else k.done.first(), clock()))
     }
 
+    /** Reads a notebook with another encoding and saves it as UTF-8. */
+    suspend fun convert(name: String, from: java.nio.charset.Charset) = notes.convert(name, from)
+
     suspend fun setTags(ref: EntryRef, tags: List<String>): EntryRef? {
         var added = emptyList<String>()
         val result = change(ref) { e -> added = tags - e.tags.toSet(); e.withHeadline(tags = tags) }

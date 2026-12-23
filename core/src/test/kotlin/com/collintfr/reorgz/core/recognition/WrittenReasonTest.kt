@@ -63,11 +63,11 @@ class WrittenReasonTest {
     fun corpusIsLabelledAsExpected() {
         assertTrue(genuine.size >= 12, "genuine corpus too small")
         genuine.forEachIndexed { index, text ->
-            val result = WrittenReason.validate(text, Locale.ENGLISH)
+            val result = WrittenReason.validate(text, Locale.ENGLISH, 200)
             assertTrue(result.isValid, "genuine #$index rejected: ${result.issues}")
         }
         gaming.forEach { (name, text) ->
-            val result = WrittenReason.validate(text, Locale.ENGLISH)
+            val result = WrittenReason.validate(text, Locale.ENGLISH, 200)
             assertFalse(result.isValid, "gaming attempt '$name' accepted (${result.wordCount} words)")
         }
     }
@@ -76,10 +76,10 @@ class WrittenReasonTest {
     fun boundaryWordCounts() {
         assertEquals(
             WrittenReason.Issue.TooShort(199),
-            WrittenReason.validate(gaming.getValue("199 words"), Locale.ENGLISH).issues.first()
+            WrittenReason.validate(gaming.getValue("199 words"), Locale.ENGLISH, 200).issues.first()
         )
         assertTrue(
-            WrittenReason.validate(gaming.getValue("251 words"), Locale.ENGLISH).issues
+            WrittenReason.validate(gaming.getValue("251 words"), Locale.ENGLISH, 200).issues
                 .contains(WrittenReason.Issue.TooLong(251))
         )
     }
@@ -93,7 +93,7 @@ class WrittenReasonTest {
     @Test
     fun englishOnlyChecksAreSkippedForOtherLanguages() {
         val english = genuine[0]
-        val result = WrittenReason.validate(english, Locale.GERMAN)
+        val result = WrittenReason.validate(english, Locale.GERMAN, 200)
         assertFalse(result.issues.contains(WrittenReason.Issue.NotProse))
     }
 }

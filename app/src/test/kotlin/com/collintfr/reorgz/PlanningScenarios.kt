@@ -15,6 +15,19 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performTouchInput
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performFirstLinkClick
+import androidx.core.app.ActivityOptionsCompat
+import androidx.core.net.toUri
+import com.collintfr.reorgz.core.EntryRef
+import com.collintfr.reorgz.core.WaysOut
+import com.collintfr.reorgz.data.AppSettings
 import org.junit.Test
 import java.io.File
 import java.time.LocalDateTime
@@ -165,5 +178,62 @@ class PlanningScenarios : Scenario() {
         graph.alarms.finishLater(ring.ref)
         kotlinx.coroutines.runBlocking { graph.applyFinished() }
         until("The task isn't done") { "* DONE Wake up" in file() }
+    }
+
+    @Test
+    fun `you can stop a camera alarm by tapping numbers, but only one that this phone allows`() {
+        val at = LocalDateTime.now().minusMinutes(1)
+        val book = Notebook("home.org", Document.parse("* TODO Wake up :alarm:\nDEADLINE: ${stamp(at.toLocalDate(), " %02d:%02d".format(at.hour, at.minute))}\n:PROPERTIES:\n:ALARM_DISMISS: code:Kitchen\n:END:\n"))
+        val ring = AlarmPlan.build(listOf(book), at.minusMinutes(5), graph.settings.value.reminders).first()
+        var proof: Proof? = null
+        val data = graph.alarms.data.copy(codes = emptyList(), waysOut = WaysOut(reason = false))
+        screen.setContent { ReOrgzTheme(graph.settings.value) { RingScreen(ring, data, { p, _ -> proof = p }) { } } }
+        see("Choose another way to stop it")
+        assertFalse(sees("Write a reason"))
+        tap("Match a slider")
+        see("10 more matches")
+        picture("alarm-slider")
+        tap("Back")
+        tap("Tap numbers in order")
+        tap("5")
+        see("Next: 1")
+        (1..12).forEach { tap("$it") }
+        picture("alarm-numbers")
+        (13..25).forEach { assertFalse(sees("Stop and mark done")); tap("$it") }
+        tap("Stop and mark done")
+        assertEquals(Proof.NumbersTapped, proof)
+    }
+
+    @Test
+    fun `you set up ReOrgz for the first time`() {
+        graph.settings.update { AppSettings(phoneColors = false) }
+        File(temp.root, "home.org").writeText("* TODO Buy milk\nSCHEDULED: ${stamp(today)}\n")
+        val picker = object : ActivityResultRegistryOwner {
+            override val activityResultRegistry = object : ActivityResultRegistry() {
+                override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) {
+                    if (contract is ActivityResultContracts.OpenDocumentTree) dispatchResult(requestCode, "content://test${temp.root.path}".toUri())
+                }
+            }
+        }
+        open { content -> CompositionLocalProvider(LocalActivityResultRegistryOwner provides picker, content = content) }
+        see("Step 1 of 4")
+        tap("Next")
+        see("Step 1 of 4")
+        tap("Choose a folder")
+        see("This folder has 1 org file.")
+        picture("setup-1")
+        (2..4).forEach { tap("Next"); see("Step $it of 4"); picture("setup-$it") }
+        tap("Start using ReOrgz")
+        see("Buy milk")
+        assertTrue(graph.settings.value.ready)
+    }
+
+    @Test
+    fun `a link opens the note it names`() {
+        open("home.org" to "* Plan\n[[*Pay rent][the bill]]\n* Pay rent\nAsk about the *deposit*.\n")
+        screen.runOnIdle { ui.go(Place.Note(EntryRef("home.org", listOf("Plan")))) }
+        see("the bill")
+        screen.onNode(hasText("the bill", substring = true)).performFirstLinkClick()
+        see("Ask about the")
     }
 }

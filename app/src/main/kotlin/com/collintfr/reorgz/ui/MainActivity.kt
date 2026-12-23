@@ -100,6 +100,7 @@ fun ReOrgz(graph: Graph, incoming: MutableStateFlow<Intent?> = MutableStateFlow(
     LaunchedEffect(intent) {
         val i = intent ?: return@LaunchedEffect
         incoming.update { null }
+        if (!settings.ready) return@LaunchedEffect
         i.getStringExtra(MainActivity.OPEN)?.let { handle ->
             graph.notes.loaded.first { it }
             graph.notes.notebooks.value.find(handle)?.let { ui.root(Place.Agenda); ui.go(Place.Note(it.notebook.ref(it.index))) } ?: ui.say(R.string.note_gone)
@@ -118,18 +119,16 @@ fun ReOrgz(graph: Graph, incoming: MutableStateFlow<Intent?> = MutableStateFlow(
     ReOrgzTheme(settings) {
         CompositionLocalProvider(LocalUi provides ui) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                if (!settings.ready) Welcome() else {
-                    BackHandler(ui.places.size > 1) { ui.back() }
-                    Column(Modifier.fillMaxSize()) {
-                        val place = ui.here
-                        val isMain = place is Place.Agenda || place is Place.Calendar || place is Place.Notebooks || place is Place.Thoughty
-                        Box(Modifier.weight(1f).then(if (isMain) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier)) {
-                            keep.SaveableStateProvider(place.toString()) { Show(place) { capture = it } }
-                        }
-                        if (isMain) Bar(place)
+                BackHandler(ui.places.size > 1) { ui.back() }
+                Column(Modifier.fillMaxSize()) {
+                    val place = ui.here
+                    val isMain = place is Place.Agenda || place is Place.Calendar || place is Place.Notebooks || place is Place.Thoughty
+                    Box(Modifier.weight(1f).then(if (isMain) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier)) {
+                        keep.SaveableStateProvider(place.toString()) { Show(place) { capture = it } }
                     }
-                    capture?.let { c -> if (c.voice) VoiceSheet({ capture = null }) else CaptureSheet(c) { capture = null } }
+                    if (isMain) Bar(place)
                 }
+                capture?.let { c -> if (c.voice) VoiceSheet({ capture = null }) else CaptureSheet(c) { capture = null } }
             }
         }
     }
@@ -182,18 +181,8 @@ private fun Show(place: Place, capture: (Capture) -> Unit) {
         Place.ThoughtySetup -> ThoughtySetupScreen()
         Place.StopWays -> StopWaysScreen()
         is Place.Learn -> LearnScreen(place.code)
-        is Place.PickFolder -> FolderScreen()
+        Place.PickFolder -> FolderScreen()
+        Place.Setup -> SetupScreen()
+        is Place.Encoding -> EncodingScreen(place.notebook)
     }
-}
-
-/** The first steps: access to files, a folder, and notifications. */
-@Composable
-private fun Welcome() {
-    val ui = LocalUi.current
-    var allowed by remember { mutableStateOf(Environment.isExternalStorageManager()) }
-    val files = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { allowed = Environment.isExternalStorageManager() }
-    val notices = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
-    if (!allowed) return WelcomePage { files.launch(allFilesIntent(ui.context)) }
-    LaunchedEffect(Unit) { if (Build.VERSION.SDK_INT >= 33) notices.launch(Manifest.permission.POST_NOTIFICATIONS) }
-    FolderScreen(first = true)
 }

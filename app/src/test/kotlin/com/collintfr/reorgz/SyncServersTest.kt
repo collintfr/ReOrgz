@@ -6,6 +6,7 @@ import com.collintfr.reorgz.core.Notice
 import com.collintfr.reorgz.core.Trigger
 import com.collintfr.reorgz.data.GitSettings
 import com.collintfr.reorgz.data.Notes
+import com.collintfr.reorgz.data.PlainFolder
 import com.collintfr.reorgz.data.Store
 import com.collintfr.reorgz.data.SyncthingSettings
 import com.collintfr.reorgz.data.WebDavSettings
@@ -62,7 +63,7 @@ class SyncServersTest {
     private inner class Phone(name: String, make: Phone.() -> SyncService) {
         val app: File = temp.newFolder("$name-app")
         val folder: File = temp.newFolder("$name-notes")
-        val notes = Notes { folder }
+        val notes = Notes { PlainFolder(folder) }
         val data = Store(File(app, "sync.json"), SyncData.serializer(), SyncData())
         val merging = Merging(data, File(app, "bases"))
         var time = 0L
@@ -81,7 +82,7 @@ class SyncServersTest {
     }
 
     private fun git(name: String, url: String, key: String = "") = Phone(name) {
-        Git({ GitSettings(true, url) }, { "" }, { key }, { folder }, File(app, "git"), temp.root.resolve("home"), notes, merging) { _, _ -> }
+        Git({ GitSettings(true, url) }, { "" }, { key }, File(app, "git"), temp.root.resolve("home"), notes, data, merging) { _, _ -> }
     }
 
     /** The same story for every service: edits on two phones meet, merge, conflict and settle. */
@@ -191,6 +192,26 @@ class SyncServersTest {
         b.ok(); a.ok()
         assertEquals("* Server\n", b.text("server.org"))
         assertTrue("Extra" in a.text()!! && "Phone" in a.text()!!)
+    }
+
+    @Test
+    fun `git - an emptied folder or repository waits before it deletes notes`() {
+        val repo = temp.newFolder("repo.git")
+        run(repo, "git", "init", "-q", "--bare", "-b", "main")
+        val a = git("a", repo.path)
+        repeat(4) { a.put("* N$it\n", "n$it.org") }
+        File(a.folder, ".gitignore").writeText("*.tmp\n")
+        a.ok()
+        fun there() = run(repo, "git", "ls-tree", "-r", "--name-only", "main").lines().filter { it.endsWith(".org") }
+        a.folder.listFiles()!!.filter { it.name.endsWith(".org") }.forEach { it.delete() }
+        a.sync()
+        assertEquals(4, there().size)
+        assertEquals(4, a.data.value.deletesWaiting)
+        a.data.update { it.copy(deletesAllowed = true) }
+        a.ok()
+        assertEquals(emptyList(), there())
+        assertEquals(false, a.data.value.deletesAllowed)
+        assertEquals("*.tmp\n", File(a.folder, ".gitignore").readText())
     }
 
     @Test

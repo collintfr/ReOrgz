@@ -54,18 +54,36 @@ class AlarmsTest {
 
     @Test
     fun `stop methods read back as written and accept only their own proof`() {
-        val all = listOf(StopMethod.Button, StopMethod.Code("Kitchen"), StopMethod.Thing("toothbrush"), StopMethod.Items(listOf("Pills", "Tea")), StopMethod.WrittenReason)
+        val all = listOf(StopMethod.Button, StopMethod.Code("Kitchen"), StopMethod.Thing("toothbrush"), StopMethod.Items(listOf("Pills", "Tea")), StopMethod.Slider, StopMethod.Numbers, StopMethod.WrittenReason)
         all.forEach { assertEquals(it, StopMethod.parse(it.text)) }
         listOf("code:", "object:spaceship", "item: ,", "magic").forEach { assertNull(StopMethod.parse(it)) }
-        val proofs = listOf(Proof.Pressed, Proof.Scanned("kitchen"), Proof.Seen("toothbrush"), Proof.SeenItems(setOf("pills", "TEA", "x")))
+        val proofs = listOf(Proof.Pressed, Proof.Scanned("kitchen"), Proof.Seen("toothbrush"), Proof.SeenItems(setOf("pills", "TEA", "x")), Proof.SliderMatched, Proof.NumbersTapped, Proof.ReasonWritten)
         all.forEachIndexed { i, method ->
-            assertTrue(method.accepts(Proof.ReasonWritten))
-            assertEquals(List(4) { it == i }, proofs.map { method.accepts(it) })
+            // Only an alarm that needs the camera has another way out, and only one that the user allows.
+            assertEquals(List(7) { it == i || method.usesCamera && it == 5 }, proofs.map { method.accepts(it, WaysOut(slider = false, reason = false)) })
+            assertEquals(List(7) { it == i || method.usesCamera && it >= 4 }, proofs.map { method.accepts(it, WaysOut(slider = false, numbers = false, reason = false)) })
         }
         assertEquals(false, all[3].accepts(Proof.SeenItems(setOf("Pills"))))
-        assertEquals(StopMethod.WrittenReason, all[1].onThisPhone(emptyList(), emptyList()))
-        assertEquals(all[1], all[1].onThisPhone(listOf("kitchen"), emptyList()))
-        assertEquals(StopMethod.WrittenReason, all[3].onThisPhone(emptyList(), listOf("tea")))
+        assertEquals(listOf(false, true, false), listOf(all[1].isOnPhone(emptyList(), emptyList()), all[1].isOnPhone(listOf("kitchen"), emptyList()), all[3].isOnPhone(emptyList(), listOf("tea"))))
+    }
+
+    @Test
+    fun `the slider and numbers end only after every correct step`() = forAll(make = { Random(nextInt()) }) { random ->
+        var slider = SliderTask(random.nextInt(1, 101), random.nextInt(1, 12))
+        var numbers = NumbersTask(NumbersTask.NUMBERS.shuffled(random))
+        val matches = slider.left
+        var good = 0
+        var right = 0
+        repeat(120) {
+            val value = if (random.chance(50)) slider.target else random.nextInt(1, 101)
+            if (value == slider.target && !slider.isDone) good++
+            slider = slider.release(value, random.nextInt(1, 101))
+            assertEquals(good >= matches, slider.isDone)
+            val number = if (random.chance(50)) numbers.next else random.nextInt(1, 26)
+            if (number == right + 1 && right < 25) right++
+            numbers = numbers.tap(number)
+            assertEquals(right == 25, numbers.isDone)
+        }
     }
 
     @Test
@@ -91,7 +109,7 @@ class AlarmsTest {
             now = minOf(listOfNotNull(alarmAt, noteAt).minOrNull() ?: NOW.plusDays(20), NOW.plusDays(20))
             if (random.chance(10)) now = now.plusMinutes(random.nextLong(200))
             val event = if (random.chance(60)) AlarmEvent.Changed(::rebuild) else AlarmEvent.Tick
-            for (e in listOf(event, AlarmEvent.Changed(::rebuild)) + List(8) { AlarmEvent.Stop(Proof.ReasonWritten) }) {
+            for (e in listOf(event, AlarmEvent.Changed(::rebuild)) + List(8) { listOf(AlarmEvent.Stop(Proof.ReasonWritten), AlarmEvent.Stop(Proof.Pressed)) }.flatten()) {
                 val (next, effects) = Alarms.step(state, e, now)
                 state = Json.decodeFromString(Json.encodeToString(AlarmState.serializer(), next))
                 rang += effects.filterIsInstance<AlarmEffect.StartRinging>().map { it.ring }
@@ -134,7 +152,7 @@ class AlarmsTest {
         val (state, effects) = Alarms.step(AlarmState(NOW, two), AlarmEvent.Tick, NOW.plusHours(1))
         assertEquals(1, effects.size)
         assertEquals(1, state.waiting.size)
-        val (next, more) = Alarms.step(state, AlarmEvent.Stop(Proof.ReasonWritten), NOW.plusHours(1))
+        val (next, more) = Alarms.step(state, AlarmEvent.Stop(if (state.ringing!!.stop == StopMethod.Button) Proof.Pressed else Proof.ReasonWritten), NOW.plusHours(1))
         assertEquals(state.waiting.first(), next.ringing)
         assertEquals(2, more.size)
     }

@@ -1,6 +1,7 @@
 package com.collintfr.reorgz
 
 import com.collintfr.reorgz.data.Notes
+import com.collintfr.reorgz.data.PlainFolder
 import com.collintfr.reorgz.data.Store
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.builtins.serializer
@@ -14,7 +15,7 @@ import kotlin.test.assertTrue
 
 class NotesTest {
     @get:Rule val temp = TemporaryFolder()
-    private val notes by lazy { Notes { temp.root } }
+    private val notes by lazy { Notes { PlainFolder(temp.root) } }
     private fun file(name: String) = File(temp.root, name)
 
     @Test
@@ -49,8 +50,22 @@ class NotesTest {
     }
 
     @Test
+    fun `converts an old notebook to UTF-8, and undo brings back every byte`() = runBlocking {
+        val old = "* \u041f\u043b\u0430\u043d\r\n".toByteArray(charset("windows-1251"))
+        file("a.org").writeBytes(old)
+        notes.reload()
+        assertTrue(notes.charset("a.org") != Charsets.UTF_8)
+        assertEquals("* \u041f\u043b\u0430\u043d\r\n", notes.preview("a.org", charset("windows-1251")))
+        assertTrue(notes.convert("a.org", charset("windows-1251")))
+        assertEquals("* \u041f\u043b\u0430\u043d\r\n", file("a.org").readText())
+        assertEquals(Charsets.UTF_8, notes.charset("a.org"))
+        notes.undo()
+        assertContentEquals(old, file("a.org").readBytes())
+    }
+
+    @Test
     fun `losing file access doesn't look like deleted notebooks`() = runBlocking {
-        var root: File? = temp.root
+        var root: PlainFolder? = PlainFolder(temp.root)
         val books = Notes { root }
         file("a.org").writeText("* One\n")
         books.reload()

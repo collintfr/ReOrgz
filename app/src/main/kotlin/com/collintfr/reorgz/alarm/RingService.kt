@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
-import android.media.AudioManager
 import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
@@ -19,16 +18,12 @@ import android.os.VibrationEffect
 import android.os.VibratorManager
 import com.collintfr.reorgz.R
 import com.collintfr.reorgz.app
-import kotlin.math.roundToInt
 
-/** Plays the alarm sound and shows the alarm screen until the alarm stops. */
+/** Plays the alarm sound at the phone's alarm volume, and shows the alarm screen until the alarm stops. */
 class RingService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private var player: MediaPlayer? = null
-    private var volume = 0.1f
-    private var oldLevel: Int? = null
     private var playing: String? = null
-    private val audio by lazy { getSystemService(AudioManager::class.java) }
     private val vibrator by lazy { getSystemService(VibratorManager::class.java).defaultVibrator }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -40,11 +35,13 @@ class RingService : Service() {
         isRunning = true
         val quiet = intent?.getIntExtra(QUIET, 0) ?: 0
         if (quiet > 0) {
-            silence()
-            handler.postDelayed({ play(ring.sound) }, quiet * 1000L)
+            // The user holds the phone to scan something, so play softly and don't shake it.
+            handler.removeCallbacksAndMessages(null)
+            player?.setVolume(SOFT, SOFT)
+            vibrator.cancel()
+            handler.postDelayed({ player?.setVolume(1f, 1f); vibrate() }, quiet * 1000L)
         } else if (playing != ring.key || player == null) {
             silence()
-            volume = 0.1f
             play(ring.sound)
             playing = ring.key
         }
@@ -52,14 +49,12 @@ class RingService : Service() {
     }
 
     private fun play(sound: String) {
-        handler.removeCallbacksAndMessages(null)
-        val top = audio.getStreamMaxVolume(AudioManager.STREAM_ALARM)
-        val level = audio.getStreamVolume(AudioManager.STREAM_ALARM)
-        // An alarm that you can't hear is no use, so raise a very low volume.
-        if (level < top * 0.5f) { oldLevel = oldLevel ?: level; audio.setStreamVolume(AudioManager.STREAM_ALARM, (top * 0.5f).roundToInt(), 0) }
         player = open(sound) ?: open(DEFAULT_SOUND)
         player?.start()
-        grow()
+        vibrate()
+    }
+
+    private fun vibrate() {
         val pattern = VibrationEffect.createWaveform(longArrayOf(0, 600, 900), 0)
         if (Build.VERSION.SDK_INT >= 33) vibrator.vibrate(pattern, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_ALARM))
         else @Suppress("DEPRECATION") vibrator.vibrate(pattern, AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build())
@@ -73,18 +68,9 @@ class RingService : Service() {
             if (id != null) resources.openRawResourceFd(id).use { setDataSource(it.fileDescriptor, it.startOffset, it.length) }
             else setDataSource(this@RingService, Uri.parse(sound))
             isLooping = true
-            setVolume(volume, volume)
             prepare()
         }
     }.getOrNull()
-
-    /** Starts soft and gets louder for 20 seconds. */
-    private fun grow() {
-        if (volume >= 1f) return
-        volume = (volume + 0.045f).coerceAtMost(1f)
-        player?.setVolume(volume, volume)
-        handler.postDelayed(::grow, 1000)
-    }
 
     private fun silence() {
         handler.removeCallbacksAndMessages(null)
@@ -95,13 +81,13 @@ class RingService : Service() {
 
     override fun onDestroy() {
         silence()
-        oldLevel?.let { audio.setStreamVolume(AudioManager.STREAM_ALARM, it, 0) }
         isRunning = false
         super.onDestroy()
     }
 
     companion object {
         private const val QUIET = "quiet"
+        private const val SOFT = 0.1f
         const val DEFAULT_SOUND = "gentle_guitar"
         val SOUNDS = linkedMapOf(
             "gentle_guitar" to R.raw.gentle_guitar, "kalimba" to R.raw.kalimba, "classic_alarm" to R.raw.classic_alarm,

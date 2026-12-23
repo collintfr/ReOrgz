@@ -1,6 +1,7 @@
 package com.collintfr.reorgz.core
 
 import com.collintfr.orgzly.Document
+import com.collintfr.orgzly.Side
 import com.collintfr.reorgz.core.thoughty.CardStatus
 import com.collintfr.reorgz.core.thoughty.Change
 import com.collintfr.reorgz.core.thoughty.ChangeKind
@@ -8,6 +9,7 @@ import com.collintfr.reorgz.core.thoughty.Chat
 import com.collintfr.reorgz.core.thoughty.ChatEffect
 import com.collintfr.reorgz.core.thoughty.ChatEvent
 import com.collintfr.reorgz.core.thoughty.Phase
+import com.collintfr.reorgz.core.thoughty.Preview
 import com.collintfr.reorgz.core.thoughty.Reply
 import com.collintfr.reorgz.core.thoughty.Role
 import com.collintfr.reorgz.core.thoughty.SentReminder
@@ -78,7 +80,7 @@ class ThoughtyTest {
             val event = when (random.nextInt(9)) {
                 0, 1 -> ChatEvent.Said("Hi")
                 2, 3, 4 -> ChatEvent.Replied(Reply(random.of("", "ok"), List(random.nextInt(4)) { random.anyCall(app) }))
-                5 -> ChatEvent.Approve(random.nextInt(1, 8))
+                5 -> random.of(ChatEvent.Approve(random.nextInt(1, 8)), ChatEvent.ApproveMany(List(3) { random.nextInt(1, 8) }.associateWith { null }, List(2) { random.nextInt(1, 8) }))
                 6 -> ChatEvent.Reject(random.nextInt(1, 8), random.of("", "No"))
                 7 -> random.of(ChatEvent.Stop, ChatEvent.Retry, ChatEvent.Failed("x"), ChatEvent.NoToolSupport, ChatEvent.Clear)
                 else -> ChatEvent.Answer(random.nextInt(1, 8), "Because")
@@ -86,14 +88,44 @@ class ThoughtyTest {
             val before = app.chat
             val effects = app.send(event)
             effects.filterIsInstance<ChatEffect.Write>().forEach {
-                assertTrue(event is ChatEvent.Approve && before.openCards.any { c -> c.id == event.card && c.change != null })
+                val approved = when (event) { is ChatEvent.Approve -> setOf(event.card); is ChatEvent.ApproveMany -> event.approve.keys; else -> emptySet() }
+                assertTrue(before.openCards.any { c -> c.id in approved && c.change != null })
                 assertTrue(it.applied.documents.keys.none { name -> name.startsWith("secret") })
             }
             assertTrue(app.reminders.size <= settings.remindersPerDay)
-            assertTrue(app.chat.steps < Thoughty.MAX_STEPS)
+            assertTrue(app.chat.steps < settings.maxSteps)
         }
         // The hidden notebook never reaches the model.
         assertTrue(app.calls.none { "secret" in it.system || it.messages.any { m -> "secret" in m.text } })
+    }
+
+    @Test
+    fun `approving a batch does the same as approving each change alone`() = forAll(make = { Random(nextInt()) }) { random ->
+        val app = App(listOf(random.notebook(), random.notebook("work.org")))
+        app.say("Hi")
+        app.model(*Array(5) { random.anyCall(app) })
+        val start = app.chat to app.books
+        val cards = app.chat.openCards.filter { it.change != null }.map { it.id }
+        val (yes, no) = cards.shuffled(random).partition { random.chance(70) }
+        val effects = app.send(ChatEvent.ApproveMany(yes.associateWith { null }, no))
+        assertTrue(effects.size <= 1)
+        val together = app.books.associate { it.name to it.doc.text } to app.chat.cards
+        app.chat = start.first; app.books = start.second
+        yes.forEach { app.send(ChatEvent.Approve(it)) }
+        no.forEach { app.send(ChatEvent.Reject(it)) }
+        assertEquals(app.books.associate { it.name to it.doc.text } to app.chat.cards, together)
+        assertTrue(app.chat.cards.filter { it.id in no }.all { it.status == CardStatus.REJECTED })
+    }
+
+    @Test
+    fun `a preview shows every part of a change`() = forAll(make = { notebook().doc.entries[0] to notebook().doc.entries[0] }) { (a, b) ->
+        val p = Preview.of(Change(ChangeKind.UPDATE, "home.org", before = a.raw, after = b.raw))!!
+        assertTrue(Preview.of(a, a).isEmpty)
+        assertEquals(listOf(a.title, a.state, a.scheduled, a.deadline), listOf(p.title.old, p.state.old, p.start.old, p.due.old))
+        assertEquals(listOf(b.title, b.state, b.scheduled, b.deadline), listOf(p.title.new, p.state.new, p.start.new, p.due.new))
+        assertEquals(a.tags to b.tags.toSet(), p.tags.filter { it.second != Side.ADDED }.map { it.first } to p.tags.filter { it.second != Side.REMOVED }.map { it.first }.toSet())
+        assertEquals(b.text.trim(), p.text.filter { it.side != Side.REMOVED }.joinToString("\n") { it.text.trimEnd('\n') }.trim())
+        for (x in listOf("ALARM_LEAD", "ALARM_DAYS")) assertEquals(a.property(x) != b.property(x), p.properties.any { it.first == x && it.second.changed })
     }
 
     @Test
@@ -176,11 +208,11 @@ class ThoughtyTest {
 
     @Test
     fun `the model stops after too many steps, and you can always speak again`() {
-        val app = App(listOf(book(home)))
+        val app = App(listOf(book(home)), settings.copy(maxSteps = 7))
         app.say("Loop")
         repeat(40) { app.model(call("agenda")) }
         assertEquals(Phase.READY, app.chat.phase)
-        assertEquals(Thoughty.MAX_STEPS, app.calls.size)
+        assertEquals(7, app.calls.size)
         app.say("Again")
         assertEquals(Phase.THINKING, app.chat.phase)
     }
@@ -284,10 +316,10 @@ class ThoughtyTest {
 
     @Test
     fun `long chats drop old messages but keep tool calls with their results`() {
-        val app = App(listOf(book(home)))
+        val app = App(listOf(book(home)), settings.copy(maxCharacters = 30_000))
         repeat(12) { app.say("x".repeat(9000)); app.model(call("agenda")); app.model(text = "ok") }
         val sent = app.calls.last().messages
-        assertTrue(sent.sumOf { it.text.length } < 80_000)
+        assertTrue(sent.sumOf { it.text.length } in 18_000..32_000)
         assertEquals(Role.USER, sent.first().role)
         val made = sent.flatMap { m -> m.calls.map { it.id } }
         assertEquals(made, sent.mapNotNull { it.callId })

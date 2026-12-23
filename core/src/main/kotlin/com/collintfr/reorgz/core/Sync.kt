@@ -40,8 +40,11 @@ data class Health(
                 (full * (0.5 + jitter.coerceIn(0.0, 1.0) / 2)).toLong()
             }
             val asked = (outcome.retryAfterSeconds ?: 0).coerceIn(0, LONGEST_WAIT / 1000) * 1000
+            val since = failingSince ?: now
+            // Try once more after an hour, so that the notice comes on time and only if sync still fails.
+            val check = (since + NOTICE_AFTER).takeIf { it > now && wait < LONGEST_WAIT } ?: Long.MAX_VALUE
             copy(
-                failures = count, failingSince = failingSince ?: now, nextTry = now + maxOf(wait, asked),
+                failures = count, failingSince = since, nextTry = maxOf(minOf(now + wait, check), now + asked),
                 lastFailure = outcome.kind, detail = outcome.detail,
             )
         }
@@ -64,7 +67,7 @@ data class Health(
     companion object {
         const val FIRST_WAIT = 30_000L
         const val LONGEST_WAIT = 6 * 3_600_000L
-        const val NOTICE_AFTER = 12 * 3_600_000L
+        const val NOTICE_AFTER = 3_600_000L
     }
 }
 

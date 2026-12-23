@@ -55,16 +55,16 @@ class WebDav(
     private suspend fun pass(server: Server): Boolean {
         val there = server.list()
         val here = notes.access { notebooks.associate { it.name to it.doc.text } }
-            ?: throw SyncFailure(Failure.SETUP, "The notebooks folder is missing.")
+            ?: throw SyncFailure(Failure.SETUP, "ReOrgz can't open your notebooks folder.")
         val plan = (here.keys + there.keys + data.value.shared.keys).sorted().associateWith { name ->
             SyncPlan.decide(data.value.shared[name], here[name]?.let(::hash), there[name]?.revision)
         }
         val deletes = plan.values.count { it == FileAction.DELETE_HERE || it == FileAction.DELETE_THERE }
         if (SyncPlan.looksLikeMistake(plan.values) && !data.value.deletesAllowed) {
-            data.update { it.copy(deletesWaiting = deletes) }
+            data.update { it.copy(deletesWaiting = deletes, deletesFrom = service) }
             throw SyncFailure(Failure.SETUP, "Sync would delete $deletes notebooks. Open Sync to check this.")
         }
-        data.update { it.copy(deletesWaiting = 0, deletesAllowed = false) }
+        data.update { it.deletesDone(service) }
         var again = false
         for ((name, action) in plan) {
             val mine = here[name]

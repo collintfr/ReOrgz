@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Rings an alarm on an Android emulator, restarts it, and checks that the next alarm rings.
+# Picks a folder on an Android emulator, rings an alarm, restarts, and checks that the next alarm rings.
 set -euo pipefail
 app=com.collintfr.reorgz
 run() {
@@ -10,7 +10,13 @@ run() {
 }
 adb install -r -g app/build/outputs/apk/debug/app-debug.apk
 adb install -r -g app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-adb shell appops set $app MANAGE_EXTERNAL_STORAGE allow
+folder=/sdcard/Documents/org-test
+adb shell mkdir -p $folder
+adb shell "printf '* TODO Buy milk\nSCHEDULED: <%s>\n' \$(date +%F) > $folder/home.org"
+mkdir -p build/phone
+run youPickAFolder || { adb exec-out screencap -p > build/phone/pick-a-folder.png; exit 1; }
+adb shell cat $folder/home.org | grep "DONE Buy milk"
+adb shell "cat '$folder/sub/made here.org'" | grep "From the app"
 run anAlarmRingsAndStops
 run setAnAlarmForAfterTheRestart
 adb reboot

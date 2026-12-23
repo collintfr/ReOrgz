@@ -16,7 +16,8 @@ class SyncTest {
             health = health.after(Outcome.Failed(Failure.SERVER, retryAfterSeconds = asked), now, jitter)
             val wait = health.nextTry - now
             val full = minOf(Health.LONGEST_WAIT, Health.FIRST_WAIT shl minOf(i, 20))
-            assertTrue(wait in maxOf(full / 2, 0)..Health.LONGEST_WAIT)
+            // One try comes early, to check before the notice.
+            assertTrue(wait in full / 2..Health.LONGEST_WAIT || health.nextTry == health.failingSince!! + Health.NOTICE_AFTER)
             assertTrue(wait >= minOf(asked * 1000, Health.LONGEST_WAIT))
             assertEquals(false, health.mayRun(Trigger.TIMER, health.nextTry - 1))
             assertEquals(false, health.mayRun(Trigger.EDIT, health.nextTry - 1))
@@ -27,16 +28,19 @@ class SyncTest {
     }
 
     @Test
-    fun `a day offline gives one kind of notice, and only after 12 hours`() {
+    fun `a day offline gives one kind of notice, exactly one hour in`() {
         var health = Health()
         var now = 0L
         var tries = 0
+        var first: Long? = null
         while (now < 24 * hour) {
             health = health.after(Outcome.Failed(Failure.UNREACHABLE), now, 1.0)
             tries++
-            assertEquals(if (now >= 12 * hour) Notice.LONG_FAILURE else Notice.NONE, health.notice(now))
+            assertEquals(if (now >= hour) Notice.LONG_FAILURE else Notice.NONE, health.notice(now))
+            if (first == null && health.notice(now) != Notice.NONE) first = now
             now = health.nextTry
         }
+        assertEquals(hour, first)
         assertTrue(tries < 15, "$tries tries")
     }
 

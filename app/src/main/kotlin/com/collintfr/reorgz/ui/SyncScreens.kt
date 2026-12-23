@@ -86,18 +86,7 @@ fun SyncScreen() {
             data.conflicts.forEach { c -> OutlinedCard({ ui.go(Place.Conflict(c.key)) }, Modifier.fillMaxWidth().padding(vertical = 4.dp)) { Text(stringResource(R.string.conflict_in, c.notebook, Notifications.serviceName(ui.context, c.service)), Modifier.padding(14.dp)) } }
         }
         Heading(R.string.sync_ways)
-        listOf(Triple(Service.SYNCTHING, settings.syncthing.on, Place.SyncthingSetup), Triple(Service.WEBDAV, settings.webDav.on, Place.WebDavSetup), Triple(Service.GIT, settings.git.on, Place.GitSetup)).forEach { (s, on, place) ->
-            ListItem(
-                { Text(Notifications.serviceName(ui.context, s)) }, Modifier.clickable { ui.go(place) },
-                supportingContent = {
-                    Column {
-                        Text(if (on) healthText(data.health[s]) else stringResource(R.string.off))
-                        val st = data.syncthing
-                        if (s == Service.SYNCTHING && on && st != null) Text(if (!st.folderFound) stringResource(R.string.syncthing_no_folder) else stringResource(R.string.syncthing_status, st.percent, pluralStringResource(R.plurals.devices, st.devices, st.devices)))
-                    }
-                },
-            )
-        }
+        SyncWays()
         Heading(R.string.sync_often)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(0, 15, 30, 60, 240).forEach { m ->
@@ -105,6 +94,26 @@ fun SyncScreen() {
             }
         }
         Hint(R.string.sync_wait_hint)
+    }
+}
+
+/** The ways to sync, and how each one is doing. */
+@Composable
+fun SyncWays() {
+    val ui = LocalUi.current
+    val settings by ui.graph.settings.flow.collectAsState()
+    val data by ui.graph.syncData.flow.collectAsState()
+    listOf(Triple(Service.SYNCTHING, settings.syncthing.on, Place.SyncthingSetup), Triple(Service.WEBDAV, settings.webDav.on, Place.WebDavSetup), Triple(Service.GIT, settings.git.on, Place.GitSetup)).forEach { (s, on, place) ->
+        ListItem(
+            { Text(Notifications.serviceName(ui.context, s)) }, Modifier.clickable { ui.go(place) },
+            supportingContent = {
+                Column {
+                    Text(if (on) healthText(data.health[s]) else stringResource(R.string.off))
+                    val st = data.syncthing
+                    if (s == Service.SYNCTHING && on && st != null) Text(if (!st.folderFound) stringResource(R.string.syncthing_no_folder) else stringResource(R.string.syncthing_status, st.percent, pluralStringResource(R.plurals.devices, st.devices, st.devices)))
+                }
+            },
+        )
     }
 }
 

@@ -60,6 +60,7 @@ import com.collintfr.orgzly.withRepeatUntil
 import com.collintfr.reorgz.R
 import com.collintfr.reorgz.alarm.Notifications
 import com.collintfr.reorgz.alarm.RingService
+import com.collintfr.reorgz.alarm.wayName
 import com.collintfr.reorgz.core.Agenda
 import com.collintfr.reorgz.core.AlarmPlan
 import com.collintfr.reorgz.core.AppTags
@@ -101,10 +102,10 @@ fun repeatText(r: Repeater): String = if (r.value == 1) stringResource(
 ) else stringResource(R.string.every_n, unitName(r.unit, r.value))
 
 @Composable
-fun Stepper(value: Int, range: IntRange, label: String, onChange: (Int) -> Unit) = Row(verticalAlignment = Alignment.CenterVertically) {
-    Press(Icons.Default.Remove, R.string.less, enabled = value > range.first) { onChange(value - 1) }
+fun Stepper(value: Int, range: IntRange, label: String, step: Int = 1, onChange: (Int) -> Unit) = Row(verticalAlignment = Alignment.CenterVertically) {
+    Press(Icons.Default.Remove, R.string.less, enabled = value > range.first) { onChange((value - step).coerceAtLeast(range.first)) }
     Text(label)
-    Press(Icons.Default.Add, R.string.more, enabled = value < range.last) { onChange(value + 1) }
+    Press(Icons.Default.Add, R.string.more, enabled = value < range.last) { onChange((value + step).coerceAtMost(range.last)) }
 }
 
 /** Sets the start and due dates, and says in words what each choice does. */
@@ -199,11 +200,15 @@ private fun RepeatPart(stamp: Timestamp, until: LocalDate?, today: LocalDate, on
     // Show real dates: the user finishes this one three days after the next one was due.
     val finish = stamp.shift().date.plusDays(3)
     Hint(stringResource(R.string.late_example, shortDay(stamp.date), shortDay(finish)))
-    listOf(RepeatKind.NEXT_FUTURE to R.string.late_next, RepeatKind.FROM_DATE to R.string.late_every, RepeatKind.FROM_DONE to R.string.late_from_done).forEach { (kind, label) ->
-        Row(Modifier.fillMaxWidth().clickable { onChange(stamp.copy(repeater = r.copy(kind = kind))) }, verticalAlignment = Alignment.CenterVertically) {
+    listOf(
+        Triple(RepeatKind.NEXT_FUTURE, R.string.late_next, R.string.late_next_about), Triple(RepeatKind.FROM_DATE, R.string.late_every, R.string.late_every_about),
+        Triple(RepeatKind.FROM_DONE, R.string.late_from_done, R.string.late_from_done_about),
+    ).forEach { (kind, label, about) ->
+        Row(Modifier.fillMaxWidth().clickable { onChange(stamp.copy(repeater = r.copy(kind = kind))) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             RadioButton(r.kind == kind, { onChange(stamp.copy(repeater = r.copy(kind = kind))) })
             Column {
-                Text(stringResource(label))
+                Text(stringResource(label), style = MaterialTheme.typography.titleSmall)
+                Text(stringResource(about), style = MaterialTheme.typography.bodyMedium)
                 Hint(stringResource(R.string.next_one, shortDay(stamp.copy(repeater = r.copy(kind = kind)).afterDone(finish.atTime(12, 0)).date)))
             }
         }
@@ -343,6 +348,7 @@ fun AlarmSheet(entry: Entry, onClose: () -> Unit, onSave: ((Entry) -> Entry) -> 
                 FilterChip(stop is StopMethod.Code, { stop = StopMethod.Code(phone.codes.firstOrNull()?.name ?: "") }, { Text(stringResource(R.string.stop_code)) })
                 FilterChip(stop is StopMethod.Thing, { stop = StopMethod.Thing("toothbrush") }, { Text(stringResource(R.string.stop_object)) })
                 FilterChip(stop is StopMethod.Items, { stop = StopMethod.Items(listOfNotNull(phone.items.firstOrNull()?.name)) }, { Text(stringResource(R.string.stop_items)) })
+                listOf(StopMethod.Slider, StopMethod.Numbers, StopMethod.WrittenReason).forEach { w -> FilterChip(stop == w, { stop = w }, { Text(wayName(w)) }) }
             }
             when (val s = stop) {
                 is StopMethod.Code -> FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

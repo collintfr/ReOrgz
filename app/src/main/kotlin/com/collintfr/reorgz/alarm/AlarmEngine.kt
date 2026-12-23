@@ -13,8 +13,7 @@ import com.collintfr.reorgz.core.EntryRef
 import com.collintfr.reorgz.core.Moment
 import com.collintfr.reorgz.core.Notebook
 import com.collintfr.reorgz.core.ReminderSettings
-import com.collintfr.reorgz.core.StopMethod
-import com.collintfr.reorgz.core.onThisPhone
+import com.collintfr.reorgz.core.WaysOut
 import com.collintfr.reorgz.data.Store
 import com.collintfr.reorgz.ui.MainActivity
 import kotlinx.serialization.Serializable
@@ -37,7 +36,7 @@ data class Finish(val ref: EntryRef, val at: Moment)
 @Serializable
 data class AlarmData(
     val state: AlarmState, val codes: List<SavedCode> = emptyList(), val items: List<SavedItem> = emptyList(),
-    val nagMinutes: Int = 10, val finish: List<Finish> = emptyList(),
+    val nagMinutes: Int = 10, val waysOut: WaysOut = WaysOut(), val finish: List<Finish> = emptyList(),
 )
 
 /** Carries out what [Alarms] decides, and asks Android to wake the app at the right time. */
@@ -49,7 +48,7 @@ class AlarmEngine(private val context: Context, private val clock: () -> LocalDa
 
     @Synchronized
     fun send(event: AlarmEvent) {
-        val (next, effects) = Alarms.step(data.state, event, clock(), data.nagMinutes)
+        val (next, effects) = Alarms.step(data.state, event, clock(), data.nagMinutes, data.waysOut)
         store.update { it.copy(state = next) }
         effects.forEach { effect ->
             when (effect) {
@@ -66,7 +65,7 @@ class AlarmEngine(private val context: Context, private val clock: () -> LocalDa
 
     /** Makes a new plan after notes or settings change. */
     fun plan(notebooks: List<Notebook>, settings: ReminderSettings) {
-        store.update { it.copy(nagMinutes = settings.nagMinutes) }
+        store.update { it.copy(nagMinutes = settings.nagMinutes, waysOut = settings.waysOut) }
         send(AlarmEvent.Changed { after -> AlarmPlan.build(notebooks, after, settings) })
     }
 
@@ -107,9 +106,6 @@ class AlarmEngine(private val context: Context, private val clock: () -> LocalDa
     )
 
     private fun LocalDateTime.millis() = atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-
-    /** How to stop the current alarm on this phone. */
-    fun stopMethod(): StopMethod = data.state.ringing?.stop?.onThisPhone(data.codes.map { it.name }, data.items.map { it.name }) ?: StopMethod.Button
 
     fun saveCode(code: SavedCode) { store.update { d -> d.copy(codes = d.codes.filter { !it.name.equals(code.name, true) } + code) } }
     fun saveItem(item: SavedItem) { store.update { d -> d.copy(items = d.items.filter { !it.name.equals(item.name, true) } + item) } }

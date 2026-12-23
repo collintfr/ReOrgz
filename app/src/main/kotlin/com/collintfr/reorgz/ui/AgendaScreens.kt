@@ -101,6 +101,7 @@ fun AgendaScreen(capture: (Capture) -> Unit) {
     val ui = LocalUi.current
     val books by ui.graph.notes.notebooks.collectAsState()
     val settings by ui.graph.settings.flow.collectAsState()
+    val missing by ui.graph.notes.missing.collectAsState()
     var search by rememberSaveable { mutableStateOf("") }
     val today = LocalDate.now()
     val days = remember(books, search, today, settings.agendaDays) { Agenda.build(books, today, settings.agendaDays, today, search.takeIf { it.isNotEmpty() }?.let { Query.parse(it) }) }
@@ -109,6 +110,7 @@ fun AgendaScreen(capture: (Capture) -> Unit) {
         actions = { SyncButton(); Press(Icons.Default.Search, R.string.search) { ui.go(Place.Search()) }; Press(Icons.Default.Settings, R.string.settings) { ui.go(Place.Settings) } },
     ) { space ->
         LazyColumn(Modifier.fillMaxSize().padding(space)) {
+            if (missing) item { TextButton({ ui.go(Place.PickFolder) }) { Text(stringResource(R.string.check_files), color = MaterialTheme.colorScheme.error) } }
             if (settings.searches.isNotEmpty()) item {
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
                     FilterChip(search.isEmpty(), { search = "" }, { Text(stringResource(R.string.all)) })

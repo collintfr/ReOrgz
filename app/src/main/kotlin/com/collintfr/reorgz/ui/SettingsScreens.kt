@@ -6,7 +6,13 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
-import android.os.Environment
+import android.media.AudioManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.ui.res.pluralStringResource
+import com.collintfr.reorgz.core.WaysOut
+import com.collintfr.reorgz.data.PickedFolder
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.compose.foundation.clickable
@@ -59,43 +65,31 @@ import java.io.File
 import java.time.LocalDate
 import java.time.LocalTime
 
-fun allFilesIntent(context: Context) = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${context.packageName}"))
-
+/** Lets the user pick the one folder that ReOrgz can use. */
 @Composable
-fun WelcomePage(onAllow: () -> Unit) = Column(Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp), Arrangement.spacedBy(16.dp, androidx.compose.ui.Alignment.CenterVertically)) {
-    Text(stringResource(R.string.welcome), style = MaterialTheme.typography.headlineMedium)
-    Text(stringResource(R.string.welcome_text))
-    Text(stringResource(R.string.files_text))
-    Button(onAllow, Modifier.fillMaxWidth()) { Text(stringResource(R.string.allow_files)) }
-}
-
-/** Chooses the notebooks folder. */
-@Composable
-fun FolderScreen(first: Boolean = false) {
+fun FolderChoice() {
     val ui = LocalUi.current
-    val top = remember { Environment.getExternalStorageDirectory() }
-    var here by remember { mutableStateOf(ui.graph.folder?.takeIf { it.isDirectory } ?: top) }
-    var version by remember { mutableStateOf(0) }
-    var naming by remember { mutableStateOf(false) }
-    val folders = remember(here, version) { here.listFiles { f -> f.isDirectory && !f.name.startsWith(".") }.orEmpty().sortedBy { it.name.lowercase() } }
-    val count = remember(here, version) { here.listFiles { f -> f.name.endsWith(".org") }.orEmpty().size }
-    if (naming) AskText(R.string.new_folder, R.string.name, "org", R.string.create_folder, { naming = false }) { name -> File(here, name.replace('/', '-')).let { it.mkdirs(); if (it.isDirectory) here = it }; version++ }
-    Page(stringResource(R.string.choose_folder), back = !first) { space ->
-        Column(Modifier.fillMaxSize().padding(space).systemBarsPadding().padding(horizontal = 16.dp)) {
-            Hint(R.string.choose_folder_hint)
-            Text(here.path, Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.titleSmall)
-            Row2 {
-                Button({ ui.graph.settings.update { it.copy(folder = here.path, ready = true) }; if (!first) ui.back() }, enabled = here != top) { Text(stringResource(R.string.use_folder)) }
-                OutlinedButton({ naming = true }) { Text(stringResource(R.string.new_folder)) }
-            }
-            Hint(androidx.compose.ui.res.pluralStringResource(R.plurals.org_files_here, count, count))
-            LazyColumn {
-                if (here != top) item { ListItem({ Text(stringResource(R.string.folder_up)) }, Modifier.clickable { here = here.parentFile ?: top }, leadingContent = { Icon(Icons.Default.ArrowUpward, null) }) }
-                items(folders.size) { i -> ListItem({ Text(folders[i].name) }, Modifier.clickable { here = folders[i] }, leadingContent = { Icon(Icons.Default.Folder, null) }) }
-            }
-        }
+    val settings by ui.graph.settings.flow.collectAsState()
+    val books by ui.graph.notes.notebooks.collectAsState()
+    val missing by ui.graph.notes.missing.collectAsState()
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+        if (tree != null) ui.run { PickedFolder.keepAccess(ui.context, tree); ui.graph.useFolder(tree.toString()) }
     }
+    Hint(R.string.choose_folder_hint)
+    val folder = remember(settings.folder) { ui.graph.folder }
+    if (folder != null) {
+        Text(folder.path?.path ?: Uri.decode(settings.folder.substringAfterLast('/')), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall)
+        if (missing) Text(stringResource(R.string.check_files), color = MaterialTheme.colorScheme.error)
+        else Hint(pluralStringResource(R.plurals.org_files_here, books.size, books.size))
+    }
+    val label = stringResource(if (folder == null) R.string.choose_folder else R.string.change_folder)
+    if (folder == null || missing) Button({ pick.launch(null) }, Modifier.fillMaxWidth().padding(vertical = 8.dp)) { Text(label) }
+    else OutlinedButton({ pick.launch(null) }, Modifier.fillMaxWidth().padding(vertical = 8.dp)) { Text(label) }
+    Hint(R.string.folder_limits)
 }
+
+@Composable
+fun FolderScreen() = ColumnPage(stringResource(R.string.notebooks_folder)) { FolderChoice() }
 
 @Composable
 private fun Link(title: Int, about: String, onClick: () -> Unit) = ListItem({ Text(stringResource(title)) }, Modifier.clickable(onClick = onClick), supportingContent = { Text(about) })
@@ -112,7 +106,8 @@ fun SettingsScreen() {
         Link(R.string.reminders_and_alarms, stringResource(R.string.reminders_about)) { ui.go(Place.ReminderSetup) }
         Link(R.string.stop_ways, stringResource(R.string.stop_ways_about)) { ui.go(Place.StopWays) }
         Link(R.string.thoughty, stringResource(R.string.thoughty_about)) { ui.go(Place.ThoughtySetup) }
-        Link(R.string.notebooks_folder, s.folder) { ui.go(Place.PickFolder()) }
+        Link(R.string.notebooks_folder, ui.graph.folder?.path?.path ?: stringResource(R.string.folder_about)) { ui.go(Place.PickFolder) }
+        Link(R.string.setup_again, stringResource(R.string.setup_about)) { ui.go(Place.Setup) }
 
         Heading(R.string.look)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -122,7 +117,7 @@ fun SettingsScreen() {
         Toggle(R.string.pure_black, s.pureBlack, R.string.pure_black_hint) { v -> change { it.copy(pureBlack = v) } }
 
         Heading(R.string.agenda)
-        Stepper(s.agendaDays, 1..60, androidx.compose.ui.res.pluralStringResource(R.plurals.days, s.agendaDays, s.agendaDays)) { v -> change { it.copy(agendaDays = v) } }
+        Stepper(s.agendaDays, 1..60, pluralStringResource(R.plurals.days, s.agendaDays, s.agendaDays)) { v -> change { it.copy(agendaDays = v) } }
         Toggle(R.string.week_monday, s.weekStartsMonday) { v -> change { it.copy(weekStartsMonday = v) } }
 
         Heading(R.string.new_notes)
@@ -134,7 +129,7 @@ fun SettingsScreen() {
 
 /** Phone settings that can stop alarms. */
 @Composable
-private fun PhoneChecks() {
+fun PhoneChecks(always: Boolean = false) {
     val ui = LocalUi.current
     val c = ui.context
     var version by remember { mutableStateOf(0) }
@@ -142,10 +137,10 @@ private fun PhoneChecks() {
     val app = Uri.parse("package:${c.packageName}")
     val checks = remember(version) {
         buildList {
-            if (!Environment.isExternalStorageManager()) add(R.string.check_files to allFilesIntent(c))
             if (!c.getSystemService(NotificationManager::class.java).areNotificationsEnabled()) add(R.string.check_notices to Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, c.packageName))
             if (!c.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()) add(R.string.check_exact to Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, app))
             if (Build.VERSION.SDK_INT >= 34 && !c.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()) add(R.string.check_full to Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, app))
+            c.getSystemService(AudioManager::class.java).let { if (it.getStreamVolume(AudioManager.STREAM_ALARM) * 4 < it.getStreamMaxVolume(AudioManager.STREAM_ALARM)) add(R.string.check_volume to Intent(Settings.ACTION_SOUND_SETTINGS)) }
             @android.annotation.SuppressLint("BatteryLife")
             if (!c.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(c.packageName)) add(R.string.check_battery to Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, app))
         }
@@ -155,7 +150,7 @@ private fun PhoneChecks() {
             Text(stringResource(R.string.checks_title), style = MaterialTheme.typography.titleMedium)
             checks.forEach { (text, intent) -> Text(stringResource(text), Modifier.padding(top = 8.dp)); TextButton({ runCatching { c.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }) { Text(stringResource(R.string.open_phone_setting)) } }
         }
-    }
+    } else if (always) Hint(R.string.checks_good)
 }
 
 @Composable
@@ -163,7 +158,7 @@ fun styleName(s: NotifyStyle): String = stringResource(when (s) { NotifyStyle.SI
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun StylePicker(value: NotifyStyle, onChange: (NotifyStyle) -> Unit) = FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { NotifyStyle.entries.forEach { s -> FilterChip(value == s, { onChange(s) }, { Text(styleName(s)) }) } }
+fun StylePicker(value: NotifyStyle, onChange: (NotifyStyle) -> Unit) = FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { NotifyStyle.entries.forEach { s -> FilterChip(value == s, { onChange(s) }, { Text(styleName(s)) }) } }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -239,7 +234,12 @@ private fun RuleSheet(onClose: () -> Unit, onSave: (NotifyRule) -> Unit) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ThoughtySetupScreen() {
+fun ThoughtySetupScreen() = ColumnPage(stringResource(R.string.thoughty_settings)) { ThoughtyParts(all = true) }
+
+/** Thoughty's settings. The first setup shows only the main ones. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ColumnScope.ThoughtyParts(all: Boolean) {
     val ui = LocalUi.current
     val books by ui.graph.notes.notebooks.collectAsState()
     var s by remember { mutableStateOf(ui.graph.settings.value.thoughty) }
@@ -250,47 +250,54 @@ fun ThoughtySetupScreen() {
     var problem by remember { mutableStateOf(false) }
     val hasKey = remember { ui.graph.secrets.has(Secrets.MODEL) }
     fun change(next: ThoughtySettings) { s = next; ui.graph.settings.update { it.copy(thoughty = next) } }
-    ColumnPage(stringResource(R.string.thoughty_settings)) {
-        Hint(R.string.thoughty_setup_about)
-        Heading(R.string.connection)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("OpenRouter" to "https://openrouter.ai/api/v1", "OpenAI" to "https://api.openai.com/v1", "Ollama" to "http://192.168.1.2:11434/v1", "LM Studio" to "http://192.168.1.2:1234/v1").forEach { (n, u) -> FilterChip(s.url == u, { change(s.copy(url = u)); models = emptyList() }, { Text(n) }) }
-        }
-        Field(R.string.address, s.url, R.string.model_address_hint) { change(s.copy(url = it.trim())) }
-        Field(R.string.api_key, key, if (hasKey) R.string.keep_secret else R.string.key_optional, secret = true) { key = it }
-        if (key.isNotEmpty()) OutlinedButton({ ui.graph.secrets[Secrets.MODEL] = key.trim(); key = ""; ui.say(R.string.key_saved) }) { Text(stringResource(R.string.save_key)) }
-        Field(R.string.model, s.model, R.string.model_hint) { change(s.copy(model = it.trim())) }
-        OutlinedButton({ ui.run { runCatching { ui.graph.client.models(s.url, ui.graph.secrets[Secrets.MODEL]) }.onSuccess { models = it; problem = it.isEmpty() }.onFailure { problem = true } } }) { Text(stringResource(R.string.show_models)) }
-        if (problem) Text(stringResource(R.string.models_problem), color = MaterialTheme.colorScheme.error)
-        if (models.isNotEmpty()) {
-            OutlinedTextField(find, { find = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.find_model)) }, singleLine = true)
-            models.filter { it.contains(find, true) }.take(12).forEach { m -> TextButton({ change(s.copy(model = m)); models = emptyList() }) { Text(m) } }
-        }
-        Hint(R.string.privacy_hint)
+    Hint(R.string.thoughty_setup_about)
+    Heading(R.string.connection)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("OpenRouter" to "https://openrouter.ai/api/v1", "OpenAI" to "https://api.openai.com/v1", "Ollama" to "http://192.168.1.2:11434/v1", "LM Studio" to "http://192.168.1.2:1234/v1").forEach { (n, u) -> FilterChip(s.url == u, { change(s.copy(url = u)); models = emptyList() }, { Text(n) }) }
+    }
+    Field(R.string.address, s.url, R.string.model_address_hint) { change(s.copy(url = it.trim())) }
+    Field(R.string.api_key, key, if (hasKey) R.string.keep_secret else R.string.key_optional, secret = true) { key = it }
+    if (key.isNotEmpty()) OutlinedButton({ ui.graph.secrets[Secrets.MODEL] = key.trim(); key = ""; ui.say(R.string.key_saved) }) { Text(stringResource(R.string.save_key)) }
+    Field(R.string.model, s.model, R.string.model_hint) { change(s.copy(model = it.trim())) }
+    OutlinedButton({ ui.run { runCatching { ui.graph.client.models(s.url, ui.graph.secrets[Secrets.MODEL]) }.onSuccess { models = it; problem = it.isEmpty() }.onFailure { problem = true } } }) { Text(stringResource(R.string.show_models)) }
+    if (problem) Text(stringResource(R.string.models_problem), color = MaterialTheme.colorScheme.error)
+    if (models.isNotEmpty()) {
+        OutlinedTextField(find, { find = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.find_model)) }, singleLine = true)
+        models.filter { it.contains(find, true) }.take(12).forEach { m -> TextButton({ change(s.copy(model = m)); models = emptyList() }) { Text(m) } }
+    }
+    Hint(R.string.privacy_hint)
 
+    if (all) {
         Heading(R.string.behavior)
         Field(R.string.instructions, s.instructions, R.string.instructions_hint, lines = 4) { change(s.copy(instructions = it)) }
         if (s.instructions != ThoughtySettings.DEFAULT_INSTRUCTIONS) TextButton({ change(s.copy(instructions = ThoughtySettings.DEFAULT_INSTRUCTIONS)) }) { Text(stringResource(R.string.use_default_text)) }
         Text(stringResource(R.string.hidden_notebooks), style = MaterialTheme.typography.titleSmall)
         Hint(R.string.hidden_hint)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { books.filterNot { it.isArchive }.forEach { n -> FilterChip(n.name in s.hiddenNotebooks, { change(s.copy(hiddenNotebooks = if (n.name in s.hiddenNotebooks) s.hiddenNotebooks - n.name else s.hiddenNotebooks + n.name)) }, { Text(n.label) }) } }
+    }
 
-        Heading(R.string.reviews)
-        Hint(R.string.reviews_hint)
-        Stepper(s.reviewEveryDays, 0..30, if (s.reviewEveryDays == 0) stringResource(R.string.reviews_off) else stringResource(R.string.every_n, unitName(TimeUnit.DAY, s.reviewEveryDays))) { change(s.copy(reviewEveryDays = it)) }
-        if (s.reviewEveryDays > 0) {
-            Stepper(s.reviewHour, 0..23, stringResource(R.string.at_time, Notifications.clock(LocalDate.now().atTime(s.reviewHour, 0)))) { change(s.copy(reviewHour = it)) }
-            Field(R.string.review_text, s.reviewPrompt, lines = 4) { change(s.copy(reviewPrompt = it)) }
-            if (s.reviewPrompt != ThoughtySettings.DEFAULT_REVIEW) TextButton({ change(s.copy(reviewPrompt = ThoughtySettings.DEFAULT_REVIEW)) }) { Text(stringResource(R.string.use_default_text)) }
-        }
+    Heading(R.string.reviews)
+    Hint(R.string.reviews_hint)
+    Stepper(s.reviewEveryDays, 0..30, if (s.reviewEveryDays == 0) stringResource(R.string.reviews_off) else stringResource(R.string.every_n, unitName(TimeUnit.DAY, s.reviewEveryDays))) { change(s.copy(reviewEveryDays = it)) }
+    if (s.reviewEveryDays > 0) {
+        Stepper(s.reviewHour, 0..23, stringResource(R.string.at_time, Notifications.clock(LocalDate.now().atTime(s.reviewHour, 0)))) { change(s.copy(reviewHour = it)) }
+        Field(R.string.review_text, s.reviewPrompt, lines = 4) { change(s.copy(reviewPrompt = it)) }
+        if (s.reviewPrompt != ThoughtySettings.DEFAULT_REVIEW) TextButton({ change(s.copy(reviewPrompt = ThoughtySettings.DEFAULT_REVIEW)) }) { Text(stringResource(R.string.use_default_text)) }
+    }
 
-        Heading(R.string.thoughty_reminders)
-        Hint(R.string.thoughty_reminders_hint)
-        Stepper(s.remindersPerDay, 0..20, stringResource(R.string.per_day, s.remindersPerDay)) { change(s.copy(remindersPerDay = it)) }
-        Text(stringResource(R.string.quiet_hours), style = MaterialTheme.typography.titleSmall)
-        Stepper(s.quietFromHour, 0..23, stringResource(R.string.from_time, Notifications.clock(LocalDate.now().atTime(s.quietFromHour, 0)))) { change(s.copy(quietFromHour = it)) }
-        Stepper(s.quietToHour, 0..23, stringResource(R.string.to_time, Notifications.clock(LocalDate.now().atTime(s.quietToHour, 0)))) { change(s.copy(quietToHour = it)) }
+    Heading(R.string.thoughty_reminders)
+    Hint(R.string.thoughty_reminders_hint)
+    Stepper(s.remindersPerDay, 0..20, stringResource(R.string.per_day, s.remindersPerDay)) { change(s.copy(remindersPerDay = it)) }
+    Text(stringResource(R.string.quiet_hours), style = MaterialTheme.typography.titleSmall)
+    Stepper(s.quietFromHour, 0..23, stringResource(R.string.from_time, Notifications.clock(LocalDate.now().atTime(s.quietFromHour, 0)))) { change(s.copy(quietFromHour = it)) }
+    Stepper(s.quietToHour, 0..23, stringResource(R.string.to_time, Notifications.clock(LocalDate.now().atTime(s.quietToHour, 0)))) { change(s.copy(quietToHour = it)) }
 
+    Heading(R.string.limits)
+    Hint(R.string.limits_hint)
+    Stepper(s.maxSteps, 4..50, pluralStringResource(R.plurals.steps, s.maxSteps, s.maxSteps), 2) { change(s.copy(maxSteps = it)) }
+    Stepper(s.maxCharacters, 10_000..500_000, pluralStringResource(R.plurals.characters, s.maxCharacters, s.maxCharacters), 10_000) { change(s.copy(maxCharacters = it)) }
+
+    if (all) {
         Heading(R.string.voice_notes)
         Hint(R.string.voice_hint)
         Field(R.string.voice_address, s.voiceUrl) { change(s.copy(voiceUrl = it.trim())) }
@@ -308,6 +315,16 @@ fun StopWaysScreen() {
     val data by ui.graph.alarms.flow.collectAsState()
     ColumnPage(stringResource(R.string.stop_ways)) {
         Hint(R.string.stop_ways_hint)
+        val settings by ui.graph.settings.flow.collectAsState()
+        val ways = settings.reminders.waysOut
+        fun change(next: WaysOut) { ui.graph.settings.update { it.copy(reminders = it.reminders.copy(waysOut = next)) } }
+        Heading(R.string.ways_out)
+        Hint(R.string.ways_out_hint)
+        Toggle(R.string.stop_slider, ways.slider) { change(ways.copy(slider = it)) }
+        if (ways.slider) Stepper(ways.sliderMatches, 1..100, pluralStringResource(R.plurals.matches, ways.sliderMatches, ways.sliderMatches)) { change(ways.copy(sliderMatches = it)) }
+        Toggle(R.string.stop_numbers, ways.numbers) { change(ways.copy(numbers = it)) }
+        Toggle(R.string.stop_reason, ways.reason) { change(ways.copy(reason = it)) }
+        if (ways.reason) Stepper(ways.reasonWords, 30..500, pluralStringResource(R.plurals.words, ways.reasonWords, ways.reasonWords), 10) { change(ways.copy(reasonWords = it)) }
         Heading(R.string.codes)
         data.codes.forEach { c -> ListItem({ Text(c.name) }, supportingContent = { Text(c.value, maxLines = 1) }, trailingContent = { Press(Icons.Default.Delete, R.string.delete) { ui.graph.alarms.deleteCode(c.name) } }) }
         OutlinedButton({ ui.go(Place.Learn(code = true)) }) { Text(stringResource(R.string.add_code)) }

@@ -41,7 +41,7 @@ class ActionReceiver : BroadcastReceiver() {
         val key = intent.getStringExtra(KEY).orEmpty()
         val ref = intent.getStringExtra(REF)?.let { Store.json.decodeFromString(EntryRef.serializer(), it) }
         when (intent.action) {
-            STOP -> if (app.alarms.stopMethod() == StopMethod.Button) app.alarms.send(AlarmEvent.Stop(Proof.Pressed))
+            STOP -> if (app.alarms.data.state.ringing?.stop == StopMethod.Button) app.alarms.send(AlarmEvent.Stop(Proof.Pressed))
             SNOOZE_RING -> app.alarms.send(AlarmEvent.Snooze)
             SEEN -> app.alarms.send(AlarmEvent.Seen(key))
             SNOOZE -> app.alarms.send(AlarmEvent.SnoozeNotification(key, 60))

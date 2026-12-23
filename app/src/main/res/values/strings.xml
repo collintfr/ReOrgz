@@ -71,7 +71,7 @@
     <string name="save_note">Save note</string>
     <string name="note_saved">Note saved</string>
     <string name="not_saved">ReOrgz couldn\'t save the note. Check that it can use your notebooks folder.</string>
-    <string name="file_problem">ReOrgz couldn\'t use a file. Check your free space and the file access in your phone\'s settings.</string>
+    <string name="file_problem">ReOrgz couldn\'t use a file. Check your free space and your notebooks folder.</string>
     <string name="plain_note">Note</string>
     <string name="state_todo">To do</string>
     <string name="state_done">Done</string>
@@ -133,9 +133,12 @@
     <string name="every_n">Every %1$s</string>
     <string name="late_question">If you finish late, when is the next one?</string>
     <string name="late_example">For example, it is planned for %1$s and you finish on %2$s.</string>
-    <string name="late_next">The next date in the pattern that is still ahead</string>
-    <string name="late_every">One step after the old date, even if that date has passed</string>
-    <string name="late_from_done">Counted from the day you finish</string>
+    <string name="late_next">Keep to the pattern</string>
+    <string name="late_every">Catch up on every date</string>
+    <string name="late_from_done">Count from the day you finish</string>
+    <string name="late_next_about">You skip the dates you missed. Good for bills and weekly tasks.</string>
+    <string name="late_every_about">You get each date, even if it has passed. Good when you must do every one.</string>
+    <string name="late_from_done_about">The wait starts again when you finish. Good for watering plants or a haircut.</string>
     <string name="next_one">Next one: %1$s</string>
     <string name="ends_question">When does it end?</string>
     <string name="last_date">Last date: %1$s</string>
@@ -171,6 +174,9 @@
     <string name="stop_code">Scan a code</string>
     <string name="stop_object">Show an object</string>
     <string name="stop_items">Show your items</string>
+    <string name="stop_slider">Match a slider</string>
+    <string name="stop_numbers">Tap numbers in order</string>
+    <string name="stop_reason">Write a reason</string>
     <string name="add_code">Add a code</string>
     <string name="add_item">Add an item</string>
     <string name="choose_code">Choose a code, or add one.</string>
@@ -194,9 +200,17 @@
     <string name="show_to_stop">To stop the alarm, show this to the camera: %1$s</string>
     <string name="open_camera">Open camera</string>
     <string name="cant_scan">I can\'t scan it</string>
-    <string name="missing_stop_way">This phone doesn\'t have the code or item for this alarm. To stop it, write a reason.</string>
-    <string name="write_reason">Write a reason</string>
-    <string name="reason_text">Explain why you can\'t scan. Write %1$d to %2$d words in full sentences.</string>
+    <string name="missing_stop_way">This phone doesn\'t have the code or item for this alarm. Choose another way to stop it.</string>
+    <string name="reason_text">Explain why you need to stop the alarm this way. Write %1$d to %2$d words in full sentences.</string>
+    <string name="choose_way_out">Choose another way to stop the alarm.</string>
+    <string name="slider_hint">Move the slider to the target, then lift your finger.</string>
+    <string name="slider_target">Target: %1$d</string>
+    <plurals name="matches_left"><item quantity="one">%1$d more match</item><item quantity="other">%1$d more matches</item></plurals>
+    <plurals name="matches"><item quantity="one">%1$d match</item><item quantity="other">%1$d matches</item></plurals>
+    <string name="numbers_hint">Tap the numbers in order, from 1 to %1$d.</string>
+    <string name="next_number">Next: %1$d</string>
+    <string name="ways_out">If you can\'t scan</string>
+    <string name="ways_out_hint">Choose the other ways that can stop a camera alarm. If you turn all of them off, ReOrgz offers all three.</string>
     <string name="your_reason">Your reason</string>
     <string name="reason_problem">Use real sentences. Don\'t repeat the same words, and don\'t write too much.</string>
     <string name="use_reason">Use this reason</string>
@@ -205,9 +219,9 @@
     <string name="recognition_problem">The camera can\'t recognize things right now. Try again, or tap \"I can\'t scan it\".</string>
 
     <!-- Ways to stop alarms -->
-    <string name="stop_ways">Codes and items for alarms</string>
-    <string name="stop_ways_about">Save the codes and items that stop your alarms</string>
-    <string name="stop_ways_hint">These stay on this phone. Your org files hold only their names.</string>
+    <string name="stop_ways">Ways to stop alarms</string>
+    <string name="stop_ways_about">Codes, items, and what to do if you can\'t scan</string>
+    <string name="stop_ways_hint">Your codes and items stay on this phone. Your org files hold only their names.</string>
     <string name="codes">Codes</string>
     <string name="items">Items</string>
     <string name="camera_permission">ReOrgz needs the camera to scan. It doesn\'t save pictures.</string>
@@ -260,6 +274,24 @@
     <string name="problem_level">This heading has too many stars. Use one more than the heading above it.</string>
     <string name="problem_end">This note has a last date but doesn\'t repeat.</string>
 
+    <!-- Links and old files -->
+    <string name="link_gone">ReOrgz can\'t find what this link points to.</string>
+    <string name="link_no_app">Your phone has no app that can open this link.</string>
+    <string name="convert_utf8">Convert to UTF-8</string>
+    <string name="convert_about">This notebook uses an old way to store letters. UTF-8 works in every current app and with every language.</string>
+    <string name="text_language">Language of the text</string>
+    <string name="preview">Preview</string>
+    <string name="convert_check">Check that the letters look right. If they don\'t, choose another language.</string>
+    <string name="converted">Notebook converted</string>
+    <string name="enc_western">Western European</string>
+    <string name="enc_central">Central European</string>
+    <string name="enc_cyrillic">Cyrillic</string>
+    <string name="enc_greek">Greek</string>
+    <string name="enc_turkish">Turkish</string>
+    <string name="enc_japanese">Japanese</string>
+    <string name="enc_korean">Korean</string>
+    <string name="enc_chinese">Chinese</string>
+
     <!-- Thoughty -->
     <string name="thoughty_hello">Hi, I\'m Thoughty. I can plan your day, find notes and suggest changes. I show you each change, and you decide.</string>
     <string name="thoughty_not_ready">Thoughty needs a model before it can help. You can use an online service or a model on your own computer.</string>
@@ -277,7 +309,18 @@
     <string name="clear_chat_text">This deletes the messages and any suggestions you haven\'t answered. Your notes don\'t change.</string>
     <string name="read_notes">Looked at your notes</string>
     <string name="approve">Approve</string>
-    <string name="approve_all">Approve all</string>
+    <plurals name="approve_changes"><item quantity="one">Approve %1$d change</item><item quantity="other">Approve %1$d changes</item></plurals>
+    <string name="reject_all">Reject all</string>
+    <string name="untick_hint">Clear the box next to any change you don\'t want. Thoughty drops it.</string>
+    <string name="changes_saved">Changes saved</string>
+    <string name="edit_not_a_note">Each change must stay one note that starts with a star.</string>
+    <string name="show_org">Show org text</string>
+    <string name="hide_org">Hide org text</string>
+    <string name="show_note">Show note</string>
+    <string name="from_to">From %1$s to %2$s</string>
+    <string name="state">State</string>
+    <string name="repeats_to">Last date</string>
+    <string name="tags">Tags</string>
     <string name="approved">Approved</string>
     <string name="reject">Reject</string>
     <string name="rejected">Rejected</string>
@@ -343,6 +386,10 @@
     <string name="thoughty_reminders_hint">Thoughty can send you reminders without asking first. These limits always apply.</string>
     <string name="per_day">Up to %1$d a day</string>
     <string name="quiet_hours">Quiet hours</string>
+    <string name="limits">Limits</string>
+    <string name="limits_hint">Higher limits help with big requests, but they can cost more and take longer.</string>
+    <plurals name="steps"><item quantity="one">Up to %1$d step for each request</item><item quantity="other">Up to %1$d steps for each request</item></plurals>
+    <plurals name="characters"><item quantity="one">Send up to %1$,d character of the chat</item><item quantity="other">Send up to %1$,d characters of the chat</item></plurals>
     <string name="voice_notes">Voice notes</string>
     <string name="voice_hint">Your phone turns speech into text. To use your own Whisper service instead, add its address.</string>
     <string name="voice_address">Speech service address (optional)</string>
@@ -395,23 +442,32 @@
     <string name="about_app">ReOrgz %1$s. Free software under the GPLv3 license. It uses code from QRAlarm and ideas from Orgzly.</string>
     <string name="checks_title">Your phone needs a few changes</string>
     <string name="open_phone_setting">Open phone setting</string>
-    <string name="check_files">ReOrgz can\'t use your files. Allow access to all files.</string>
+    <string name="check_files">ReOrgz can\'t open your notebooks folder. Choose it again.</string>
     <string name="check_notices">Notifications are off, so you won\'t see reminders.</string>
     <string name="check_exact">Alarms may ring late. Allow alarms and reminders.</string>
     <string name="check_full">Alarms can\'t show over the lock screen. Allow full-screen notifications.</string>
+    <string name="check_volume">Your alarm volume is very low, so you may not hear alarms. Turn it up.</string>
+    <string name="checks_good">Your phone is ready for alarms.</string>
     <string name="check_battery">The phone may stop ReOrgz to save battery. Allow it to run in the background.</string>
 
     <!-- First steps -->
-    <string name="welcome">Welcome to ReOrgz</string>
     <string name="welcome_text">Your notes stay in plain org files that you own. Emacs and other org apps can open them.</string>
-    <string name="files_text">ReOrgz needs access to your files, so it can share one folder with Syncthing and other apps.</string>
-    <string name="allow_files">Allow file access</string>
-    <string name="choose_folder">Choose your notebooks folder</string>
-    <string name="choose_folder_hint">Pick the folder that holds your org files, or create a new one. If you use Syncthing, pick the folder it syncs.</string>
-    <string name="use_folder">Use this folder</string>
-    <string name="new_folder">New folder</string>
-    <string name="create_folder">Create folder</string>
-    <string name="folder_up">Up one level</string>
+    <string name="setup_step">Step %1$d of %2$d</string>
+    <string name="setup_folder">Choose your notebooks folder</string>
+    <string name="setup_reminders">ReOrgz can remind you with a notification or ring like an alarm clock.</string>
+    <string name="setup_style">This is how dates remind you. You can change it later for each tag or notebook.</string>
+    <string name="setup_stop_ways">You can also stop alarms with a code, an item or a small task. Look in Settings, under \"Ways to stop alarms\".</string>
+    <string name="setup_sync">You can keep your notes the same on all your devices. Use one of these ways, more than one, or none.</string>
+    <string name="setup_thoughty">Thoughty is a helper that plans, finds notes and suggests changes. You can skip this step and set it up later.</string>
+    <string name="finish_setup">Start using ReOrgz</string>
+    <string name="next">Next</string>
+    <string name="setup_again">Go through setup again</string>
+    <string name="setup_about">Folder, reminders, sync and Thoughty</string>
+    <string name="folder_about">The one folder that ReOrgz can use</string>
+    <string name="change_folder">Choose another folder</string>
+    <string name="folder_limits">Android doesn\'t let apps use the Download folder or the top of your storage. Pick a folder inside them, or create one.</string>
+    <string name="choose_folder">Choose a folder</string>
+    <string name="choose_folder_hint">Pick the folder that holds your org files. ReOrgz can\'t see anything outside it. If you use Syncthing, pick the folder it syncs.</string>
 
     <!-- Sync -->
     <string name="sync_about">Syncthing, WebDAV and Git</string>

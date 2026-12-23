@@ -1,20 +1,25 @@
 package com.collintfr.reorgz
 
 import android.content.Context
-import android.os.Environment
+import android.content.Intent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.UiScrollable
+import androidx.test.uiautomator.UiSelector
+import androidx.test.uiautomator.Until
 import com.collintfr.reorgz.alarm.RingService
 import com.collintfr.reorgz.core.AlarmEvent
 import com.collintfr.reorgz.core.Proof
-import com.collintfr.reorgz.data.AppSettings
+import com.collintfr.reorgz.ui.MainActivity
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.File
 import java.time.LocalDateTime
 import java.time.format.TextStyle
 import java.util.Locale
+import java.util.regex.Pattern
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -22,20 +27,51 @@ import kotlin.test.assertTrue
 @RunWith(AndroidJUnit4::class)
 class PhoneTest {
     private val context: Context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val phone = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
     private val graph get() = context.app.graph
-    private val folder = File(Environment.getExternalStorageDirectory(), "org-test")
 
     private fun until(about: String, seconds: Int, check: () -> Boolean) {
         repeat(seconds * 4) { if (check()) return; Thread.sleep(250) }
         throw AssertionError(about)
     }
 
+    /** Android's own screens write some buttons in capitals. */
+    private fun tap(text: String) {
+        val by = By.text(Pattern.compile(Pattern.quote(text), Pattern.CASE_INSENSITIVE))
+        if (phone.wait(Until.hasObject(by), 10_000) != true) runCatching { UiScrollable(UiSelector().scrollable(true)).scrollTextIntoView(text) }
+        val found = phone.wait(Until.findObject(by), 10_000)
+        if (found == null) {
+            val screen = java.io.ByteArrayOutputStream().also(phone::dumpWindowHierarchy).toString()
+            throw AssertionError("Can't find \"$text\" in: " + Regex("text=\"([^\"]+)\"").findAll(screen).joinToString(" | ") { it.groupValues[1] })
+        }
+        found.click()
+        phone.waitForIdle()
+    }
+
+    /** scripts/phone_test.sh creates Documents/org-test with one notebook. */
+    @Test
+    fun youPickAFolder() {
+        context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        tap("Choose a folder")
+        tap("Documents")
+        tap("org-test")
+        tap("Use this folder")
+        tap("Allow")
+        until("The notebook didn't open", 20) { graph.notes.notebooks.value.map { it.name } == listOf("home.org") }
+        repeat(3) { tap("Next") }
+        tap("Start using ReOrgz")
+        assertTrue(phone.wait(Until.hasObject(By.text("Buy milk")), 10_000), "The task isn't in the agenda")
+        runBlocking { graph.notes.edit("home.org") { it.doc.replace(0, it.doc.entries[0].withHeadline(state = "DONE")) } }
+        // The script checks this file from outside the app.
+        runBlocking { graph.notes.access { write("sub/made here.org", "* From the app\n") } }
+    }
+
     private fun setAlarm(title: String, minutes: Long): LocalDateTime {
         val at = LocalDateTime.now().plusMinutes(minutes).withSecond(0).withNano(0)
         val day = at.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)
-        folder.mkdirs()
-        File(folder, "home.org").writeText("* TODO $title :alarm:\nDEADLINE: <${at.toLocalDate()} $day %02d:%02d>\n".format(at.hour, at.minute))
-        graph.settings.update { AppSettings(folder = folder.path, ready = true) }
+        // A new start of the app must still be able to open the folder.
+        val saved = runBlocking { graph.notes.access { write("alarm.org", "* TODO $title :alarm:\nDEADLINE: <${at.toLocalDate()} $day %02d:%02d>\n".format(at.hour, at.minute)); true } }
+        assertEquals(true, saved, "ReOrgz can't open the folder")
         runBlocking { graph.notes.reload() }
         until("The alarm isn't planned", 20) { context.app.alarms.data.state.planned.any { it.ref.title == title } }
         return at
@@ -51,7 +87,8 @@ class PhoneTest {
         until("The alarm didn't stop", 10) { !RingService.isRunning }
         context.app.alarms.finishLater(ring.ref)
         runBlocking { graph.applyFinished() }
-        assertEquals(true, File(folder, "home.org").readText().startsWith("* DONE First alarm"))
+        val text = runBlocking { graph.notes.access { text("alarm.org") } }.orEmpty()
+        assertTrue(text.startsWith("* DONE First alarm"), text)
     }
 
     @Test
