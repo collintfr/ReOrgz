@@ -103,5 +103,5 @@ class PhoneTest {
     }
 
     @Test
-    fun setAnAlarmForAfterTheRestart() { setAlarm("Second alarm", 5) }
+    fun setAnAlarmForAfterTheRestart() { setAlarm("Second alarm", 3) }
 }
