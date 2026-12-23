@@ -52,7 +52,14 @@ Add features through tags and properties, not new syntax. Saving an unchanged fi
 give the same bytes. An edit must change only the entry you edit.
 See `docs/ORG_FORMAT.md`.
 
-## 6. Record decisions
+## 6. Write commit messages for releases
+
+semantic-release makes a release from the messages on `main`. Start each message with
+`feat:`, `fix:`, `docs:`, `test:`, `ci:`, `build:`, `refactor:` or `chore:`. Use the same form
+for pull request titles. The text after `feat:` and `fix:` becomes the release notes, so
+write it for the user. See `docs/RELEASES.md`.
+
+## 7. Record decisions
 
 Write each open choice in `docs/DECISIONS.md`: what you chose, why, what else you
 considered, and how hard it is to change. Show the user every decision and get their

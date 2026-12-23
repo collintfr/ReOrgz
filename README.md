@@ -20,6 +20,11 @@ that Emacs and other apps can open. Orgzly Revived is its main inspiration.
 
 ReOrgz needs Android 12 or later.
 
+## Get it
+
+Download the latest app from the [releases page](https://github.com/collintfr/ReOrgz/releases).
+After that, ReOrgz checks for updates every day and offers to install them.
+
 ## Build it
 
 You need [Nix](https://nixos.org/download/). The flake brings everything else.
@@ -43,6 +48,7 @@ To change the key later, choose one way:
 
 - [How ReOrgz uses org files](docs/ORG_FORMAT.md)
 - [Decisions](docs/DECISIONS.md)
+- [Releases](docs/RELEASES.md)
 - [Check these on your phone](docs/PHONE_CHECK.md)
 - [How we test](docs/TESTING.md)
 - [Words we use](docs/WORDING.md)

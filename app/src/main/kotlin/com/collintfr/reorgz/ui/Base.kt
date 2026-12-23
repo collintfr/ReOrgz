@@ -96,6 +96,7 @@ sealed interface Place {
     data class Learn(val code: Boolean) : Place
     data object PickFolder : Place
     data object Setup : Place
+    data object Updates : Place
     data class Encoding(val notebook: String) : Place
 }
 

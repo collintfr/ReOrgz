@@ -29,6 +29,7 @@ object Notifications {
     const val RINGING_ID = 1
     private const val SUMMARY_ID = 2
     private const val THOUGHTY_ID = 3
+    private const val UPDATE_ID = 4
     private const val SYNC_ID = 10
     private const val SILENT = "silent"
     private const val STANDARD = "standard"
@@ -38,6 +39,7 @@ object Notifications {
     private const val SYNC = "sync"
     private const val THOUGHTY = "thoughty"
     private const val SUMMARY = "summary"
+    private const val UPDATE = "update"
 
     fun createChannels(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
@@ -55,6 +57,7 @@ object Notifications {
                 channel(ALARM, R.string.channel_alarm, NotificationManager.IMPORTANCE_HIGH, silent = true),
                 channel(SUMMARY, R.string.channel_summary, NotificationManager.IMPORTANCE_DEFAULT),
                 channel(THOUGHTY, R.string.channel_thoughty, NotificationManager.IMPORTANCE_DEFAULT),
+                channel(UPDATE, R.string.updates, NotificationManager.IMPORTANCE_LOW),
                 channel(SYNC, R.string.channel_sync, NotificationManager.IMPORTANCE_LOW),
             )
         )
@@ -160,6 +163,12 @@ object Notifications {
                 .setContentIntent(open(context, SYNC_ID) { putExtra(MainActivity.SCREEN, MainActivity.SYNC) }).setAutoCancel(true).build(),
         )
     }
+
+    fun update(context: Context, version: String) = post(
+        context, null, UPDATE_ID,
+        base(context, UPDATE).setContentTitle(context.getString(R.string.update_ready, version)).setContentText(context.getString(R.string.update_tap))
+            .setContentIntent(open(context, UPDATE_ID) { putExtra(MainActivity.SCREEN, MainActivity.UPDATES) }).setAutoCancel(true).build(),
+    )
 
     fun serviceName(context: Context, service: Service): String = context.getString(
         when (service) { Service.WEBDAV -> R.string.webdav; Service.GIT -> R.string.git; Service.SYNCTHING -> R.string.syncthing }

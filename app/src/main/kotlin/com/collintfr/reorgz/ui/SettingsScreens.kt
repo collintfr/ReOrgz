@@ -107,6 +107,8 @@ fun SettingsScreen() {
         Link(R.string.stop_ways, stringResource(R.string.stop_ways_about)) { ui.go(Place.StopWays) }
         Link(R.string.thoughty, stringResource(R.string.thoughty_about)) { ui.go(Place.ThoughtySetup) }
         Link(R.string.notebooks_folder, ui.graph.folder?.path?.path ?: stringResource(R.string.folder_about)) { ui.go(Place.PickFolder) }
+        val updates by ui.graph.updater.state.collectAsState()
+        Link(R.string.updates, ui.graph.updater.newer(updates)?.let { stringResource(R.string.update_ready, it.version) } ?: stringResource(R.string.version_now, ui.graph.updater.current)) { ui.go(Place.Updates) }
         Link(R.string.setup_again, stringResource(R.string.setup_about)) { ui.go(Place.Setup) }
 
         Heading(R.string.look)

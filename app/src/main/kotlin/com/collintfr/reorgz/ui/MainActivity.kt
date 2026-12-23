@@ -82,6 +82,7 @@ class MainActivity : ComponentActivity() {
         const val AGENDA = "agenda"
         const val THOUGHTY = "thoughty"
         const val SYNC = "sync"
+        const val UPDATES = "updates"
         const val CAPTURE = "capture"
         const val VOICE = "voice"
     }
@@ -110,6 +111,7 @@ fun ReOrgz(graph: Graph, incoming: MutableStateFlow<Intent?> = MutableStateFlow(
             MainActivity.AGENDA -> ui.root(Place.Agenda)
             MainActivity.THOUGHTY -> ui.root(Place.Thoughty)
             MainActivity.SYNC -> { ui.root(Place.Notebooks); ui.go(Place.Sync) }
+            MainActivity.UPDATES -> { ui.root(Place.Agenda); ui.go(Place.Updates) }
             MainActivity.CAPTURE -> capture = Capture()
             MainActivity.VOICE -> capture = Capture(voice = true)
         }
@@ -183,6 +185,7 @@ private fun Show(place: Place, capture: (Capture) -> Unit) {
         is Place.Learn -> LearnScreen(place.code)
         Place.PickFolder -> FolderScreen()
         Place.Setup -> SetupScreen()
+        Place.Updates -> UpdateScreen()
         is Place.Encoding -> EncodingScreen(place.notebook)
     }
 }

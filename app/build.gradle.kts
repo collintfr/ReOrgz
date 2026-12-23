@@ -10,6 +10,12 @@ val signing = Properties().apply {
     rootProject.file("keystore.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
 }
 
+// A release passes its version. Any other build uses the version of the last release.
+val appVersion = (providers.gradleProperty("releaseVersion").orNull ?: providers.exec {
+    commandLine("git", "describe", "--tags", "--abbrev=0", "--match", "v*")
+    isIgnoreExitValue = true
+}.standardOutput.asText.get()).trim().removePrefix("v").ifEmpty { "0.2.0" }
+
 android {
     namespace = "com.collintfr.reorgz"
     compileSdk = 37
@@ -19,8 +25,9 @@ android {
         applicationId = "com.collintfr.reorgz"
         minSdk = 31
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2.0"
+        // 1.2.3 becomes 1002003, so that a later version always has a higher number.
+        versionCode = appVersion.split(".").fold(0) { code, part -> code * 1000 + part.toInt() }
+        versionName = appVersion
         ndk { abiFilters += "arm64-v8a" }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

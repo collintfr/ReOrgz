@@ -66,6 +66,17 @@ class PhoneTest {
         runBlocking { graph.notes.access { write("sub/made here.org", "* From the app\n") } }
     }
 
+    /** Installs the app over itself. Android then stops this test, so scripts/phone_test.sh checks the result. */
+    @Test
+    fun anUpdateInstalls() {
+        context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        phone.wait(Until.hasObject(By.pkg(context.packageName)), 10_000)
+        runBlocking { graph.updater.install(context, java.io.File(context.applicationInfo.sourceDir)) }
+        tap("Update")
+        Thread.sleep(60_000)
+        throw AssertionError("The app is still running. Step: ${graph.updater.step.value}")
+    }
+
     private fun setAlarm(title: String, minutes: Long): LocalDateTime {
         val at = LocalDateTime.now().plusMinutes(minutes).withSecond(0).withNano(0)
         val day = at.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)

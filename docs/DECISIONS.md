@@ -5,6 +5,7 @@ one before it went into `main`.**
 
 They approved 1 to 39, some with changes, and then approved
 [40 to 50](#new-decisions-from-your-changes), which came from those changes.
+**[51 to 55](#releases-and-updates) are new and need your review.**
 
 ## The ones that affect you most
 
@@ -407,3 +408,47 @@ Your changes to the first 39 led to these choices.
 - **Other option:** A private folder in the app.
 - **To change it later:** Easy
 - **Status:** Approved
+
+## Releases and updates
+
+You asked for releases through semantic-release and for update checks in the app.
+
+### 51. The first release is 1.0.0
+
+- **Choice:** semantic-release always starts there. Later versions follow the commit messages.
+- **Why:** It's the tool's rule.
+- **Other option:** Marking today's version as 0.2.0 first, so that the next one is 0.3.0.
+- **To change it later:** Hard after the first release
+- **Status:** To review
+
+### 52. Every merge into `main` can make a release
+
+- **Choice:** GitHub first runs every check, including the phone test. If the commits hold no feature or fix, there's no release.
+- **Why:** You get each fix at once.
+- **Other option:** Releasing only when you press a button.
+- **To change it later:** Easy
+- **Status:** To review
+
+### 53. GitHub holds your signing key
+
+- **Choice:** You add the key and its password as GitHub secrets. Only a push to `main` uses them.
+- **Why:** GitHub can't sign the app without them.
+- **Other option:** Signing each release on your computer.
+- **To change it later:** Easy
+- **Status:** To review
+
+### 54. The app asks before it updates
+
+- **Choice:** ReOrgz checks GitHub once a day and tells you once about each new version. It downloads and installs only when you press the button, and Android asks you to confirm.
+- **Why:** An update should never surprise you. You can turn off the daily check.
+- **Other option:** Installing new versions without asking.
+- **To change it later:** Easy
+- **Status:** To review
+
+### 55. ReOrgz can ask Android to install apps
+
+- **Choice:** The app needs this permission to install its own updates. It accepts a download only if it matches GitHub's checksum, and Android accepts it only with your key.
+- **Why:** Without the permission, you would download and open each file yourself.
+- **Other option:** A link to the releases page.
+- **To change it later:** Easy
+- **Status:** To review

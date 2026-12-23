@@ -47,7 +47,7 @@ data class AppSettings(
     val inbox: String = "inbox.org", val agendaDays: Int = 7, val weekStartsMonday: Boolean = true,
     val reminders: ReminderSettings = ReminderSettings(), val thoughty: ThoughtySettings = ThoughtySettings(),
     val webDav: WebDavSettings = WebDavSettings(), val git: GitSettings = GitSettings(), val syncthing: SyncthingSettings = SyncthingSettings(),
-    val syncMinutes: Int = 30,
+    val syncMinutes: Int = 30, val checkUpdates: Boolean = true,
     val recentTags: List<String> = emptyList(),
     val searches: List<SavedSearch> = emptyList(),
     val widgets: Map<Int, WidgetLook> = emptyMap(),

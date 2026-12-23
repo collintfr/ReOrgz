@@ -274,6 +274,21 @@
     <string name="problem_level">This heading has too many stars. Use one more than the heading above it.</string>
     <string name="problem_end">This note has a last date but doesn\'t repeat.</string>
 
+    <!-- Updates -->
+    <string name="version_now">You have version %1$s.</string>
+    <string name="download_install">Download and install (%1$d MB)</string>
+    <string name="update_hint">Android asks you to confirm. The first time, it may also ask you to let ReOrgz install apps. Your notes and settings stay.</string>
+    <string name="update_checking">Looking for a new version…</string>
+    <string name="update_current">You have the latest version.</string>
+    <string name="update_downloading">Downloading…</string>
+    <string name="update_installing">Installing. ReOrgz closes when it\'s done.</string>
+    <string name="update_no_answer">ReOrgz can\'t reach GitHub. Check your connection, then try again.</string>
+    <string name="update_bad_file">The download isn\'t complete. Try again.</string>
+    <string name="update_not_installed">Android didn\'t install the update. Check your free space, then try again.</string>
+    <string name="check_updates">Check for updates</string>
+    <string name="update_daily">Check every day</string>
+    <string name="update_daily_hint">ReOrgz asks GitHub for the latest version and tells you about a new one. It sends nothing about you or your notes.</string>
+
     <!-- Links and old files -->
     <string name="link_gone">ReOrgz can\'t find what this link points to.</string>
     <string name="link_no_app">Your phone has no app that can open this link.</string>

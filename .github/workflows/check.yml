@@ -6,7 +6,8 @@ permissions:
   contents: read
 concurrency:
   group: check-${{ github.ref }}
-  cancel-in-progress: true
+  # A new push stops old checks, but never a release.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -63,3 +64,35 @@ jobs:
           name: phone
           path: build/phone/
           if-no-files-found: ignore
+  release:
+    needs: [check, phone]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # semantic-release reads every commit since the last release.
+          fetch-depth: 0
+      - uses: cachix/install-nix-action@v31
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('gradle/**', '**/*.gradle.kts') }}
+          restore-keys: gradle-
+      - name: Get the signing key
+        env:
+          KEY: ${{ secrets.SIGNING_KEY }}
+          SETTINGS: ${{ secrets.SIGNING_SETTINGS }}
+        run: |
+          umask 077
+          if [ -n "$KEY" ]; then base64 -d <<<"$KEY" > reorgz.jks; fi
+          if [ -n "$SETTINGS" ]; then printf '%s\n' "$SETTINGS" > keystore.properties; fi
+      - name: Release a new version if the commits call for one
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: nix run .#release

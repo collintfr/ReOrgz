@@ -31,6 +31,9 @@ import com.collintfr.reorgz.sync.SyncData
 import com.collintfr.reorgz.sync.Syncer
 import com.collintfr.reorgz.sync.Syncthing
 import com.collintfr.reorgz.sync.WebDav
+import com.collintfr.reorgz.update.UpdateData
+import com.collintfr.reorgz.update.UpdateWorker
+import com.collintfr.reorgz.update.Updater
 import com.collintfr.reorgz.widget.Widgets
 import com.collintfr.reorgz.work.SyncWorker
 import com.collintfr.reorgz.work.Timers
@@ -115,6 +118,7 @@ class Graph(private val app: ReOrgzApp, box: Box) {
         { service, notice, detail -> Notifications.sync(app, service, notice, detail) }, { SyncWorker.retry(app, it) },
     )
 
+    val updater = Updater(http, Store(File(app.filesDir, "update.json"), UpdateData.serializer(), UpdateData()), File(app.cacheDir, "update.apk"), app.packageManager.getPackageInfo(app.packageName, 0).versionName.orEmpty())
     val client = ModelClient(http)
     val thoughty = ThoughtyRunner(
         Store(File(app.filesDir, "chat.json"), Chat.serializer(), Chat()), notes, client, scope, { settings.value.thoughty }, { secrets[Secrets.MODEL] },
@@ -163,6 +167,7 @@ class Graph(private val app: ReOrgzApp, box: Box) {
             override fun onAvailable(network: Network) { if (syncData.value.health.values.any { it.failures > 0 }) scope.launch { syncer.run(Trigger.NETWORK_BACK) } }
         })
         SyncWorker.schedule(app, settings.value.syncMinutes)
+        UpdateWorker.schedule(app, settings.value.checkUpdates)
         timers.arm()
         watch()
     }
