@@ -46,15 +46,16 @@
           export ANDROID_SDK_ROOT=${androidHome}
         '';
 
-        commandWith = tools: name: text: {
+        program = tools: name: text: {
           type = "app";
           program = "${pkgs.writeShellApplication {
             inherit name;
-            runtimeInputs = buildTools ++ tools;
-            text = environment + text;
+            runtimeInputs = tools;
+            inherit text;
           }}/bin/${name}";
           meta.description = "ReOrgz: ${name}";
         };
+        commandWith = tools: name: text: program (buildTools ++ tools) name (environment + text);
         command = commandWith [ ];
       in
       {
@@ -69,6 +70,7 @@
           mutate = command "mutate" ''./gradlew mutationTest "$@"'';
           # Only GitHub runs this. See docs/RELEASES.md.
           release = commandWith [ pkgs.semantic-release ] "release" ''semantic-release "$@"'';
+          setup-key = program [ pkgs.jdk21 pkgs.git pkgs.gh pkgs.openssl ] "setup-key" ''bash scripts/setup_key.sh "$@"'';
           install = command "install" ''
             ./gradlew :app:assembleDebug
             adb "$@" install -r app/build/outputs/apk/debug/app-debug.apk

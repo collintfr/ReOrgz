@@ -307,7 +307,7 @@ They approved 1 to 39, some with changes, and then approved
 - **Why:** Updates install over the old app only with the same key.
 - **Other option:** A key in GitHub's secrets. You can add it later.
 - **To change it later:** Easy
-- **Status:** Approved. The README explains how to change the key later.
+- **Status:** Approved. `docs/RELEASES.md` explains how to change the key later.
 
 ### 39. Not included
 
@@ -431,7 +431,7 @@ You asked for releases through semantic-release and for update checks in the app
 
 ### 53. GitHub holds your signing key
 
-- **Choice:** You add the key and its password as GitHub secrets. Only a push to `main` uses them.
+- **Choice:** `nix run .#setup-key` adds the key and its password as GitHub secrets. Only a push to `main` uses them.
 - **Why:** GitHub can't sign the app without them.
 - **Other option:** Signing each release on your computer.
 - **To change it later:** Easy

@@ -28,14 +28,23 @@ The first release is 1.0.0.
 
 ## Set up the signing key once
 
-GitHub needs the key from decision 38. In the folder with `reorgz.jks` and
-`keystore.properties`, run:
+Run this in your copy of the repository:
 
-    base64 < reorgz.jks | tr -d '\n' | gh secret set SIGNING_KEY --repo collintfr/ReOrgz
-    gh secret set SIGNING_SETTINGS --repo collintfr/ReOrgz < keystore.properties
+    nix run .#setup-key
 
-GitHub encrypts both and never shows them again. Pull requests from other people can't use
-them. Until you add them, the release job stops with a message and publishes nothing.
+It makes a key, or uses the one already in the folder, and stores it as two encrypted GitHub
+secrets. Pull requests from other people can't use them. Until you do this, the release job
+stops with a message and publishes nothing.
 
-The release also stops if the app has a different key, because phones would refuse the
-update. If you change the key, update it in `scripts/release.mjs` too.
+**Back up `reorgz.jks` and `keystore.properties`.** Git ignores them, and GitHub never shows
+them again.
+
+## Change the key
+
+Each release compares its key with the last release. It stops if they differ, because phones
+would refuse the update. To change the key on purpose:
+
+1. Run `nix run .#setup-key -- --replace` in a copy of the repository without the old key.
+2. Allow it once: `gh variable set ALLOW_NEW_KEY --body true --repo collintfr/ReOrgz`
+3. After the release, remove that: `gh variable delete ALLOW_NEW_KEY --repo collintfr/ReOrgz`
+4. Uninstall the app and install the new version. Your notes stay in their folder.

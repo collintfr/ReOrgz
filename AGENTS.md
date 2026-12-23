@@ -28,6 +28,7 @@ Run every command through it:
     nix run .#test       # run all tests and checks
     nix run .#mutate     # find tests that catch nothing
     nix run .#install    # install the app on a connected phone
+    nix run .#setup-key  # make the signing key and give it to GitHub
 
 Add tools to `flake.nix`, not to your machine. Add Kotlin and Android libraries to
 `gradle/libs.versions.toml`.

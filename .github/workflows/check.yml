@@ -95,4 +95,5 @@ jobs:
       - name: Release a new version if the commits call for one
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          ALLOW_NEW_KEY: ${{ vars.ALLOW_NEW_KEY }}
         run: nix run .#release
