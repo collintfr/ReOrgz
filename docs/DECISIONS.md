@@ -6,6 +6,7 @@ one before it went into `main`.**
 They approved 1 to 39, some with changes, and then approved
 [40 to 50](#new-decisions-from-your-changes), which came from those changes.
 [51 to 55](#releases-and-updates) cover releases and updates, and they approved those too.
+**[56](#56-a-merge-doesnt-repeat-checks) is new and needs your review.**
 
 ## The ones that affect you most
 
@@ -452,3 +453,11 @@ You asked for releases through semantic-release and for update checks in the app
 - **Other option:** A link to the releases page.
 - **To change it later:** Easy
 - **Status:** Approved
+
+### 56. A merge doesn't repeat checks
+
+- **Choice:** After a merge, GitHub compares the files on `main` with those that already passed every check. If they're identical, it releases at once. If anything differs, it runs every check first.
+- **Why:** A release takes about 4 minutes instead of 18, and the same tests on the same files show nothing new.
+- **Other option:** Running every check again before each release.
+- **To change it later:** Easy
+- **Status:** To review
