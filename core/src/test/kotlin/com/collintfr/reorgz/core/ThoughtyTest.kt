@@ -17,6 +17,8 @@ import com.collintfr.reorgz.core.thoughty.Reply
 import com.collintfr.reorgz.core.thoughty.Role
 import com.collintfr.reorgz.core.thoughty.SentReminder
 import com.collintfr.reorgz.core.thoughty.Setup
+import com.collintfr.reorgz.core.thoughty.Block
+import com.collintfr.reorgz.core.thoughty.Prose
 import com.collintfr.reorgz.core.thoughty.Step
 import com.collintfr.reorgz.core.thoughty.Thoughty
 import com.collintfr.reorgz.core.thoughty.ThoughtySettings
@@ -219,6 +221,10 @@ class ThoughtyTest {
         assertTrue("changes nothing" in answer(call("update_entry", "id" to app.id("Garden"), "title" to "Garden")))
         assertTrue("into itself" in answer(call("move_entry", "id" to app.id("Ideas"), "notebook" to "home", "parent_id" to app.id("Garden"))))
         assertTrue("aren't valid JSON" in answer(ToolCall("1", "agenda", "{oops")))
+        // A message brings the notes that it may be about.
+        fun hint(text: String): String { app.send(ChatEvent.Stop); app.say(text); return app.chat.messages.dropLast(1).last().text }
+        assertTrue("[${app.id("Garden")}] Garden in home.org" in hint("What about gardening?"))
+        assertTrue("may be about" !in hint("Hello there"))
     }
 
     @Test
@@ -353,6 +359,9 @@ class ThoughtyTest {
         app.send(ChatEvent.Stop); app.say("x")
         app.model(call("update_entry", "id" to app.id("Garden"), "reminder" to "alarm"))
         assertTrue("needs a date" in app.toolAnswer())
+        app.send(ChatEvent.Stop); app.say("x")
+        app.model(call("create_entry", "notebook" to "home", "title" to "Pills", "scheduled" to "2026-12-24", "repeat_until" to "2027-01-31"))
+        assertTrue("date that repeats" in app.toolAnswer())
     }
 
     @Test
@@ -435,6 +444,20 @@ class ThoughtyTest {
         assertEquals("Use ```json {\"a\":1} ```", Wire.readTextCalls("Use ```json {\"a\":1} ```", 1).text)
 
         assertNotNull(Wire.Collector().apply { line("""data: {"error":{"message":"Slow down"}}""") }.error)
+    }
+
+    @Test
+    fun `Markdown in a reply becomes parts that the app can show`() {
+        val reply = "## Plan\nCall **Ann** about [the lease](https://a.b/c).\n\n1. First\n  - use `code`\n```\n* not a list\n```\n| a | b |\n| 1 | 2 |\nDone, 2 * 3 * 4."
+        assertEquals(
+            listOf(
+                Block.Heading("Plan"), Block.Paragraph("Call *Ann* about [[https://a.b/c][the lease]]."), Block.Item("1.", 0, "First"), Block.Item("", 1, "use ~code~"),
+                Block.Code("* not a list\n| a | b |\n| 1 | 2 |"), Block.Paragraph("Done, 2 * 3 * 4."),
+            ),
+            Prose.blocks(reply),
+        )
+        // A reply that is still coming in can stop anywhere, and no word gets lost.
+        for (end in 1..reply.length) for (w in Regex("[A-Za-z]{3,}").findAll(reply.take(end))) assertTrue(w.value in Prose.blocks(reply.take(end)).toString(), reply.take(end))
     }
 
     @Test

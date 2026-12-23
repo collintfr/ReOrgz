@@ -201,6 +201,21 @@ object Tools {
         }
     }
 
+    private val WORD = Regex("""[\p{L}\p{N}]+""")
+    private const val MAX_RELATED = 6
+
+    /** Open notes whose titles share most of their words with [text], such as "Prune the roses" for "pruning roses". */
+    fun related(text: String, notebooks: List<Notebook>, ids: IdBook): String {
+        fun words(s: String) = WORD.findAll(s.lowercase()).map { it.value }.filter { it.length > 3 }.toSet()
+        fun same(a: String, b: String): Boolean { val start = a.commonPrefixWith(b).length; return start == minOf(a.length, b.length) || start >= 4 && start * 3 >= maxOf(a.length, b.length) }
+        val said = words(text)
+        return notebooks.filterNot { it.isArchive }.flatMap { n -> n.doc.entries.indices.map { Found(n, it) } }.mapNotNull { f ->
+            val title = if (f.entry.isDone) emptySet() else words(f.entry.title)
+            val hits = title.count { t -> said.any { same(it, t) } }
+            if (hits > 0 && hits * 2 >= title.size) f to hits.toDouble() / title.size + hits else null
+        }.sortedByDescending { it.second }.take(MAX_RELATED).joinToString("\n") { (f, _) -> line(ids, f.notebook, f.index) + " in ${f.notebook.name}" }
+    }
+
     private fun Found.subtreeText() = notebook.doc.subtreeEntries(index).joinToString("") { it.raw }
 
     private fun JsonObject.list(name: String): List<String> = when (val v = this[name]) {
@@ -232,6 +247,9 @@ object Tools {
         if (arg("scheduled") != null) e = e.withPlan("SCHEDULED", date("scheduled"))
         if (arg("deadline") != null) e = e.withPlan("DEADLINE", date("deadline"))
         if (arg("repeat_until") != null) e = e.withRepeatUntil(date("repeat_until")?.date)
+        require(arg("repeat_until").isNullOrBlank() || (listOf(e.scheduled, e.deadline) + e.events.map { it.from }).any { it?.repeater != null }) {
+            "'repeat_until' needs a date that repeats. Add the repeat to the date, such as '2026-12-24 08:00 ++1d' for every day."
+        }
         arg("body")?.let { e = e.withText(it) }
         arg("state")?.trim()?.let { s ->
             val word = e.keywords.all.firstOrNull { it.equals(s, true) }

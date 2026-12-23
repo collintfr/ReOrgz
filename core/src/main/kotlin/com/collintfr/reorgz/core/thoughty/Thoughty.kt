@@ -127,14 +127,18 @@ object Thoughty {
             is ChatEvent.Said -> {
                 if (event.text.isBlank() || chat.phase == Phase.THINKING) return chat to emptyList()
                 val open = if (event.review) emptyList() else chat.openCards
+                val ids = IdBook(chat.ids, visible)
+                val related = if (event.review) "" else Tools.related(event.text, visible, ids)
                 val hidden = listOfNotNull(
                     if (open.isEmpty()) null else "The user moved on, so these are canceled: ${open.joinToString { (if (it.question != null) "question " else "suggestion ") + it.id }}. The next message may answer them. Suggest a change again only if the user still wants it.",
                     event.note.ifBlank { null },
+                    // Small models often forget to search first, so show them the notes the user may mean.
+                    if (related.isEmpty()) null else "The next message may be about these entries:\n$related",
                 ).map { Message(Role.USER, it, hidden = true) }
                 ask(chat.copy(
                     messages = chat.messages + hidden + Message(Role.USER, event.text.trim()), steps = 0, request = chat.request + 1,
                     cards = chat.cards.map { if (it in open) it.copy(status = CardStatus.CANCELED) else it },
-                    id = chat.id.ifEmpty { now.toString().filter { it.isLetterOrDigit() || it == '-' } }, last = now,
+                    ids = ids.known, id = chat.id.ifEmpty { now.toString().filter { it.isLetterOrDigit() || it == '-' } }, last = now,
                 ))
             }
             is ChatEvent.SayAgain -> {
@@ -293,6 +297,8 @@ object Thoughty {
         appendLine()
         appendLine("Rules:")
         appendLine("- Questions are about the user's own notes. Read the notes with the tools before you answer. For dates and late tasks, call agenda.")
+        appendLine("- If the user talks about something that may already be in the notes, change that entry. Don't add a second one, and don't ask for a date or a notebook that the notes already show.")
+        appendLine("- Don't ask about small choices, such as which notebook. Pick the best one, because the user sees it on the card and can change it.")
         appendLine("- Never guess what a note says or make up an id. An id stays the same when an entry moves or gets a new title, so you don't need to read a notebook again.")
         appendLine("- Tools that change notes only make suggestions. Never say that a change is done until the user approves it.")
         appendLine("- To suggest a change, call the tool at once. The app then shows a card with Approve and Reject buttons. The user's next message cancels the cards that they didn't answer.")
