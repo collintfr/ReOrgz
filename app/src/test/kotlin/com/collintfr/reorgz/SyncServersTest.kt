@@ -1,0 +1,251 @@
+package com.collintfr.reorgz
+
+import com.collintfr.orgzly.Keep
+import com.collintfr.reorgz.core.Failure
+import com.collintfr.reorgz.core.Notice
+import com.collintfr.reorgz.core.Trigger
+import com.collintfr.reorgz.data.GitSettings
+import com.collintfr.reorgz.data.Notes
+import com.collintfr.reorgz.data.Store
+import com.collintfr.reorgz.data.SyncthingSettings
+import com.collintfr.reorgz.data.WebDavSettings
+import com.collintfr.reorgz.sync.Git
+import com.collintfr.reorgz.sync.Merging
+import com.collintfr.reorgz.sync.Service
+import com.collintfr.reorgz.sync.SyncData
+import com.collintfr.reorgz.sync.SyncService
+import com.collintfr.reorgz.sync.Syncer
+import com.collintfr.reorgz.sync.Syncthing
+import com.collintfr.reorgz.sync.WebDav
+import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
+import org.junit.After
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.net.ServerSocket
+import java.net.Socket
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** Syncs with real WebDAV, Git, SSH and Syncthing servers that run on this computer. */
+class SyncServersTest {
+    @get:Rule val temp = TemporaryFolder()
+    private val programs = mutableListOf<Process>()
+
+    @After fun stop() = programs.forEach { it.destroyForcibly(); it.waitFor() }
+
+    private fun freePort() = ServerSocket(0).use { it.localPort }
+
+    private fun start(vararg command: String, port: Int): Process {
+        val log = temp.newFile()
+        val p = ProcessBuilder(*command).redirectErrorStream(true).redirectOutput(log).start().also { programs += it }
+        repeat(200) {
+            if (runCatching { Socket("127.0.0.1", port).close() }.isSuccess) return p
+            check(p.isAlive) { log.readText() }
+            Thread.sleep(50)
+        }
+        error("${command[0]} didn't start: ${log.readText()}")
+    }
+
+    private fun run(dir: File, vararg command: String): String {
+        val p = ProcessBuilder(*command).directory(dir).redirectErrorStream(true).start()
+        val out = p.inputStream.bufferedReader().readText()
+        check(p.waitFor() == 0) { "${command.toList()}: $out" }
+        return out.trim()
+    }
+
+    /** One phone with its own folder. */
+    private inner class Phone(name: String, make: Phone.() -> SyncService) {
+        val app: File = temp.newFolder("$name-app")
+        val folder: File = temp.newFolder("$name-notes")
+        val notes = Notes { folder }
+        val data = Store(File(app, "sync.json"), SyncData.serializer(), SyncData())
+        val merging = Merging(data, File(app, "bases"))
+        var time = 0L
+        val notices = mutableListOf<Notice>()
+        val service = make()
+        val syncer = Syncer(data, listOf(service), { true }, { time }, { 0.5 }, { _, n, _ -> notices += n }, {})
+        fun put(text: String, name: String = "home.org") = runBlocking { notes.access { write(name, text) } }
+        fun text(name: String = "home.org") = File(folder, name).takeIf { it.exists() }?.readText()
+        fun sync(trigger: Trigger = Trigger.YOU) = runBlocking { syncer.run(trigger); notes.reload() }
+        val health get() = data.value.health[service.service]
+        fun ok() { sync(); assertNull(health?.lastFailure, health?.detail) }
+    }
+
+    private fun webDav(name: String, url: String, password: String = "secret") = Phone(name) {
+        WebDav(OkHttpClient(), { WebDavSettings(true, url, "me") }, { password }, notes, data, merging)
+    }
+
+    private fun git(name: String, url: String, key: String = "") = Phone(name) {
+        Git({ GitSettings(true, url) }, { "" }, { key }, { folder }, File(app, "git"), temp.root.resolve("home"), notes, merging) { _, _ -> }
+    }
+
+    /** The same story for every service: edits on two phones meet, merge, conflict and settle. */
+    private fun twoPhones(a: Phone, b: Phone, key: String) {
+        a.put("* One\ntext\n* Two\n"); a.put("#+TITLE: Ünï\n", "sub folder/b ä.org")
+        a.ok(); b.ok()
+        assertEquals("* One\ntext\n* Two\n", b.text())
+        assertEquals("#+TITLE: Ünï\n", b.text("sub folder/b ä.org"))
+
+        // Different entries merge without a question.
+        a.put("* One\nfrom a\n* Two\n"); b.put("* One\ntext\n* Two\nfrom b\n* Three\n")
+        a.ok(); b.ok(); a.ok()
+        assertEquals("* One\nfrom a\n* Two\nfrom b\n* Three\n", a.text())
+        assertEquals(a.text(), b.text())
+
+        // The same line on both phones needs the user. Nothing changes until then.
+        a.put("* One\nA wins\n* Two\nfrom b\n* Three\n"); b.put("* One\nB wins\n* Two\nfrom b\n* Three\nmore\n")
+        a.ok(); b.ok()
+        assertTrue("B wins" in b.text()!! && "A wins" !in b.text()!!)
+        val conflict = b.data.value.conflicts.single()
+        assertEquals("home.org", conflict.notebook)
+        val id = com.collintfr.orgzly.Merger.merge(conflict.base, b.text()!!, conflict.theirs).conflicts.single().id
+        assertTrue(runBlocking { b.merging.settle(b.notes, conflict, mapOf(id to Keep.BOTH)) })
+        b.ok(); a.ok()
+        assertEquals(a.text(), b.text())
+        assertTrue(listOf("A wins", "B wins", "more").all { it in a.text()!! })
+        assertTrue(b.data.value.conflicts.isEmpty())
+
+        // A deleted notebook goes away on the other phone too.
+        runBlocking { a.notes.access { delete("sub folder/b ä.org") } }
+        a.ok(); b.ok()
+        assertNull(b.text("sub folder/b ä.org"))
+        assertNotNull(key)
+    }
+
+    @Test
+    fun `webdav - two phones, then an outage, then a wrong password`() {
+        val port = freePort()
+        val files = temp.newFolder("server")
+        val command = arrayOf("rclone", "serve", "webdav", files.path, "--addr", "127.0.0.1:$port", "--user", "me", "--pass", "secret", "--etag-hash", "MD5", "--dir-cache-time", "0", "--config", "/dev/null")
+        val server = start(*command, port = port)
+        val a = webDav("a", "http://127.0.0.1:$port/")
+        val b = webDav("b", "http://127.0.0.1:$port/")
+        twoPhones(a, b, "")
+
+        server.destroyForcibly(); server.waitFor()
+        repeat(50) { a.sync(Trigger.TIMER) }
+        assertEquals(1, a.health!!.failures)
+        assertEquals(Failure.UNREACHABLE, a.health!!.lastFailure)
+        assertTrue(a.notices.all { it == Notice.NONE })
+        a.put("* While offline\n", "new.org")
+        start(*command, port = port)
+        a.time = a.health!!.nextTry
+        a.sync(Trigger.TIMER)
+        assertEquals(0, a.health!!.failures)
+        assertEquals("* While offline\n", File(files, "new.org").readText())
+
+        val wrong = webDav("c", "http://127.0.0.1:$port/", "nope")
+        wrong.sync()
+        assertEquals(Failure.SIGN_IN, wrong.health!!.lastFailure)
+        assertEquals(Notice.SIGN_IN, wrong.notices.last())
+    }
+
+    @Test
+    fun `webdav - an emptied server folder doesn't delete your notebooks`() {
+        val port = freePort()
+        val files = temp.newFolder("server")
+        start("rclone", "serve", "webdav", files.path, "--addr", "127.0.0.1:$port", "--dir-cache-time", "0", "--config", "/dev/null", port = port)
+        val a = webDav("a", "http://127.0.0.1:$port/")
+        repeat(4) { a.put("* N$it\n", "n$it.org") }
+        a.ok()
+        files.listFiles()!!.forEach { it.delete() }
+        a.sync()
+        assertEquals(4, a.folder.listFiles()!!.size)
+        assertEquals(4, a.data.value.deletesWaiting)
+        a.data.update { it.copy(deletesAllowed = true) }
+        a.ok()
+        assertEquals(0, a.folder.listFiles()!!.size)
+    }
+
+    @Test
+    fun `git - two phones, history and other files`() {
+        val repo = temp.newFolder("repo.git")
+        run(repo, "git", "init", "-q", "--bare", "-b", "main")
+        val a = git("a", repo.path)
+        val b = git("b", repo.path)
+        twoPhones(a, b, "git/")
+        File(a.folder, "photo.jpg").writeBytes(byteArrayOf(1, 2)); a.ok(); b.ok()
+        assertTrue(File(b.folder, "photo.jpg").exists())
+        val service = a.service as Git
+        val versions = runBlocking { service.history("home.org") }
+        assertTrue(versions.size >= 4)
+        assertEquals("* One\ntext\n* Two\n", runBlocking { service.textAt("home.org", versions.last().id) })
+        assertEquals(listOf("main"), runBlocking { service.branches() })
+        run(repo, "git", "fsck", "--strict")
+        assertEquals("", File(a.folder, ".git").takeIf { it.exists() }?.path.orEmpty())
+    }
+
+    @Test
+    fun `git - joins a folder with a repository that already has notes`() {
+        val repo = temp.newFolder("repo.git")
+        run(repo, "git", "init", "-q", "--bare", "-b", "main")
+        val a = git("a", repo.path)
+        a.put("* Server\n", "server.org"); a.put("* Same\n* Extra\n"); a.ok()
+        val b = git("b", repo.path)
+        b.put("* Same\n* Phone\n")
+        b.ok(); a.ok()
+        assertEquals("* Server\n", b.text("server.org"))
+        assertTrue("Extra" in a.text()!! && "Phone" in a.text()!!)
+    }
+
+    @Test
+    fun `git over ssh with the app's own key`() {
+        val port = freePort()
+        val dir = temp.newFolder("ssh")
+        val key = Git.newKey()
+        run(dir, "ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", "${dir.path}/host")
+        File(dir, "keys").writeText(Git.publicLine(key) + "\n")
+        File(dir, "config").writeText(
+            "Port $port\nListenAddress 127.0.0.1\nHostKey ${dir.path}/host\nAuthorizedKeysFile ${dir.path}/keys\nStrictModes no\nPasswordAuthentication no\nPidFile none\nSetEnv PATH=${System.getenv("PATH")}\n",
+        )
+        val sshd = run(dir, "which", "sshd")
+        val repo = temp.newFolder("repo.git")
+        run(repo, "git", "init", "-q", "--bare", "-b", "main")
+        start(sshd, "-D", "-e", "-f", "${dir.path}/config", port = port)
+        val url = "ssh://${System.getProperty("user.name")}@127.0.0.1:$port${repo.path}"
+        val a = git("a", url, key)
+        a.put("* Over SSH\n"); a.ok()
+        assertTrue("home.org" in run(repo, "git", "ls-tree", "--name-only", "main"))
+        val wrong = git("b", url, Git.newKey())
+        wrong.sync()
+        assertEquals(Failure.SIGN_IN, wrong.health!!.lastFailure, wrong.health!!.detail)
+    }
+
+    @Test
+    fun `syncthing - status, rescan and conflict files`() {
+        val port = freePort()
+        val home = temp.newFolder("syncthing")
+        run(home, "syncthing", "generate", "--home=${home.path}")
+        val phone = Phone("a") { Syncthing(OkHttpClient(), { SyncthingSettings(true, "https://127.0.0.1:$port") }, { "test-key" }, { folder }, notes, data, merging) }
+        val config = File(home, "config.xml")
+        config.writeText(
+            config.readText().replace(Regex("<apikey>.*?</apikey>"), "<apikey>test-key</apikey>")
+                .replace(Regex("""<gui enabled="true" tls="false""""), """<gui enabled="true" tls="true"""")
+                .replace(Regex("<globalAnnounceEnabled>true"), "<globalAnnounceEnabled>false").replace("<localAnnounceEnabled>true", "<localAnnounceEnabled>false")
+                .replace("<relaysEnabled>true", "<relaysEnabled>false").replace("<natEnabled>true", "<natEnabled>false").replace("<crashReportingEnabled>true", "<crashReportingEnabled>false")
+                .replace("</configuration>", """<folder id="notes" label="notes" path="${phone.folder.path}" type="sendreceive"></folder></configuration>"""),
+        )
+        start("syncthing", "serve", "--home=${home.path}", "--no-browser", "--no-upgrade", "--no-restart", "--gui-address=https://127.0.0.1:$port", port = port)
+        phone.put("* One\nmine\n* Two\n")
+        File(phone.folder, "home.sync-conflict-20261223-100000-ABCDEFG.org").writeText("* One\nmine\n* Two\n* Three\n")
+        phone.ok()
+        assertEquals("* One\nmine\n* Two\n* Three\n", phone.text())
+        assertEquals(listOf("home.org"), phone.folder.list()!!.filter { it.endsWith(".org") })
+        assertTrue(phone.data.value.syncthing!!.folderFound)
+
+        val conflictFile = File(phone.folder, "home.sync-conflict-20261223-110000-ABCDEFG.org").apply { writeText("* One\ntheirs\n* Two\n") }
+        phone.ok()
+        assertTrue(conflictFile.exists())
+        val c = phone.data.value.conflicts.single()
+        val ids = com.collintfr.orgzly.Merger.merge(null, phone.text()!!, c.theirs).conflicts.map { it.id }
+        assertTrue(runBlocking { phone.merging.settle(phone.notes, c, ids.associateWith { Keep.THEIRS }) })
+        phone.ok()
+        assertEquals(false, conflictFile.exists())
+        assertTrue("theirs" in phone.text()!!)
+    }
+}

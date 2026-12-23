@@ -21,6 +21,8 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
+        // Phones use arm64. The emulator uses x86_64.
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     signingConfigs {
@@ -53,6 +55,8 @@ android {
             isIncludeAndroidResources = true
             all {
                 it.maxHeapSize = "3g"
+                it.maxParallelForks = 2
+                it.environment("LC_ALL", "C.UTF-8")
                 it.systemProperty("robolectric.graphicsMode", "NATIVE")
                 it.systemProperty("screenshots", System.getProperty("screenshots") ?: "")
                 it.systemProperty("live.agent", System.getProperty("live.agent") ?: "")
@@ -81,7 +85,6 @@ dependencies {
     implementation(libs.androidx.material3)
     implementation(libs.androidx.material.icons.extended)
     implementation(libs.androidx.work)
-    implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.glance.appwidget)
     implementation(libs.androidx.glance.material3)
 

@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">ReOrgz</string>
+    <string name="thoughty" translatable="false">Thoughty</string>
+    <string name="webdav" translatable="false">WebDAV</string>
+    <string name="git" translatable="false">Git</string>
+    <string name="syncthing" translatable="false">Syncthing</string>
+
+    <string name="channel_silent">Silent reminders</string>
+    <string name="channel_standard">Reminders</string>
+    <string name="channel_persistent">Reminders that stay until you act</string>
+    <string name="channel_nag">Reminders that repeat until you act</string>
+    <string name="channel_alarm">Alarms</string>
+    <string name="channel_summary">Morning summary</string>
+    <string name="channel_thoughty">Messages from Thoughty</string>
+    <string name="channel_sync">Sync problems</string>
+
+    <string name="today">Today</string>
+    <string name="tomorrow">Tomorrow</string>
+    <string name="day_and_time">%1$s, %2$s</string>
+    <string name="starts_when">Starts: %1$s</string>
+    <string name="due_when">Due: %1$s</string>
+    <string name="event_when">Event: %1$s</string>
+    <string name="mark_done">Mark done</string>
+    <string name="dismiss">Dismiss</string>
+    <string name="snooze_hour">Snooze 1 hour</string>
+    <string name="snooze_minutes">Snooze %1$d min</string>
+    <string name="move_to_tomorrow">Move to tomorrow</string>
+    <string name="missed_alarm">Missed alarm: %1$s</string>
+    <string name="stop_alarm">Stop alarm</string>
+    <string name="sync_needs_you">%1$s sync needs you</string>
+    <string name="sync_failing_long">%1$s sync hasn\'t worked for 12 hours</string>
+    <plurals name="review_ready">
+        <item quantity="one">Your review is ready. %1$d suggestion waits for you.</item>
+        <item quantity="other">Your review is ready. %1$d suggestions wait for you.</item>
+    </plurals>
+    <string name="summary_empty">Nothing is planned for today</string>
+    <plurals name="summary_title">
+        <item quantity="one">%1$d thing for today.</item>
+        <item quantity="other">%1$d things for today.</item>
+    </plurals>
+    <plurals name="summary_late">
+        <item quantity="one">%1$d is late.</item>
+        <item quantity="other">%1$d are late.</item>
+    </plurals>
+    <plurals name="days_late">
+        <item quantity="one">%1$d day late</item>
+        <item quantity="other">%1$d days late</item>
+    </plurals>
+    <plurals name="due_in_days">
+        <item quantity="one">Due in %1$d day</item>
+        <item quantity="other">Due in %1$d days</item>
+    </plurals>
+
+    <string name="model_bad_address">The address isn\'t valid. Check it in Thoughty\'s settings.</string>
+    <string name="model_bad_key">The service refused your key. Check it in Thoughty\'s settings.</string>
+    <string name="model_missing">The service doesn\'t have this model. Choose another one in Thoughty\'s settings.</string>
+    <string name="model_busy">The model is busy. Wait a minute, then try again.</string>
+    <string name="model_offline">ReOrgz can\'t reach the model. Check your connection and the address.</string>
+    <string name="model_problem">The model had a problem. Try again.</string>
+
+    <string name="agenda">Agenda</string>
+    <string name="calendar">Calendar</string>
+    <string name="agenda_empty">Nothing is planned.</string>
+    <string name="alarm">Alarm</string>
+    <string name="new_note">New note</string>
+    <string name="voice_note">Voice note</string>
+    <string name="previous_month">Previous month</string>
+    <string name="next_month">Next month</string>
+    <string name="share_to_note">Save to ReOrgz</string>
+    <string name="widget_agenda_about">Your tasks and events for the days you choose</string>
+    <string name="widget_calendar_about">A month with your tasks and events</string>
+    <string name="widget_capture_about">Add a note or a voice note</string>
+</resources>
