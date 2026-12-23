@@ -7,8 +7,12 @@ Tests exist to find real problems. If a test never catches anything, delete it.
 | `:liborgzly` | Property tests, and a comparison with Emacs | 45 tests, 30 seconds |
 | `:core` | Property tests, and examples for alarms and sync | 70 tests, 30 seconds |
 | `:app` outer layer | Unit tests with real WebDAV, Git and Syncthing servers | 20 tests, 30 seconds |
-| `:app` scenarios | One real task from start to end | 20 tests, 90 seconds |
-| Emulator | The folder picker, an update, an alarm, a restart, and another alarm | 4 tests, 12 minutes |
+| `:app` scenarios | One real task from start to end | 21 tests, 90 seconds |
+| Emulator, every push | The folder picker, a model at home, and an update | 3 tests, 2 minutes |
+| Emulator, once a week | An alarm, a restart, and another alarm | 2 tests, 8 minutes |
+
+Every push skips Android's code check (lint) and the slow alarm tests. Run them before you change how
+alarms work: open **Actions > Check** on GitHub and press **Run workflow**.
 
 Going over a limit isn't allowed without a reason in `docs/DECISIONS.md`. First look for a
 test to remove or join with another.
@@ -21,6 +25,11 @@ test to remove or join with another.
 4. Is it about what a person does? Write a scenario, and name it after what they do.
 
 Don't test getters, layouts, or that a library works.
+
+## Write text patterns that Android accepts
+
+Android reads a `Regex` by stricter rules than the Java that runs most tests. Write `\}`, not
+a bare `}`. A pattern that Android refuses stops all the code in the same object.
 
 ## Find tests that catch nothing
 

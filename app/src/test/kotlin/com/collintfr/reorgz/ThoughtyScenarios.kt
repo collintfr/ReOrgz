@@ -31,6 +31,48 @@ class ThoughtyScenarios : Scenario() {
     }
 
     @Test
+    fun `you connect a model at home without a key, and see why when it doesn't work`() {
+        MockWebServer().use { server ->
+            server.start()
+            val address = server.url("/v1").toString()
+            graph.settings.update { it.copy(thoughty = ThoughtySettings(url = address)) }
+            graph.secrets[Secrets.MODEL] = "old key"
+            open("home.org" to start)
+            screen.runOnIdle { ui.root(Place.ThoughtySetup) }
+
+            server.enqueue(MockResponse.Builder().code(401).body("no").build())
+            tap("Show models")
+            see("The service refused your key")
+            assertEquals("Bearer old key", server.takeRequest().headers["Authorization"])
+            tap("Remove key")
+            server.enqueue(MockResponse.Builder().code(401).body("no").build())
+            tap("Show models")
+            see("The service asks for a key")
+            server.enqueue(MockResponse.Builder().code(404).body("Not here").build())
+            tap("Show models")
+            see("$address/models: HTTP 404 Not here")
+            picture("model-problem")
+
+            server.enqueue(MockResponse.Builder().body("""{"object": "list", "data": [{"id": "qwen4-35b-a3b-gsq-rco-iq2_s", "object": "model", "status": {"value": "loaded"}, "limit": {"context": 32768}}]}""").build())
+            tap("Show models")
+            tap("qwen4-35b-a3b-gsq-rco-iq2_s")
+            assertTrue(!sees("HTTP 404"))
+            picture("model-home")
+            server.enqueue(stream("""{"choices":[{"delta":{"content":"Hello from home."}}]}"""))
+            screen.runOnIdle { ui.root(Place.Thoughty) }
+            type("Ask Thoughty", "Hi")
+            tapIcon("Send")
+            see("Hello from home.")
+            repeat(4) { assertEquals(null, server.takeRequest().headers["Authorization"]) }
+
+            server.close()
+            screen.runOnIdle { ui.root(Place.ThoughtySetup) }
+            tap("Show models")
+            see("ConnectException")
+        }
+    }
+
+    @Test
     fun `you approve part of a batch, Thoughty hears why you reject one, and one undo takes it all back`() {
         MockWebServer().use { server ->
             server.start()

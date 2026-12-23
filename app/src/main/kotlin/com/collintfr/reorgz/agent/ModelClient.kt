@@ -8,6 +8,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -29,7 +30,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-enum class ModelProblem { ADDRESS, KEY, MODEL, BUSY, OFFLINE, OTHER }
+enum class ModelProblem { ADDRESS, KEY, MODEL, BUSY, OFFLINE, NO_LIST, OTHER }
 
 sealed interface Answer {
     data class Good(val reply: Reply) : Answer
@@ -37,10 +38,14 @@ sealed interface Answer {
     data class Bad(val problem: ModelProblem, val detail: String) : Answer
 }
 
+/** The names of the models that a service offers, or [bad] if it gave no list. */
+data class ModelList(val names: List<String>, val bad: Answer.Bad? = null)
+
 /** Talks to any service or local server that accepts the OpenAI chat format. */
 class ModelClient(http: OkHttpClient) {
     // A local model can take minutes before its first word.
     private val http = http.newBuilder().readTimeout(5, TimeUnit.MINUTES).build()
+    private val quick = http.newBuilder().callTimeout(30, TimeUnit.SECONDS).build()
 
     private fun url(base: String, path: String): HttpUrl? = (base.trim().trimEnd('/') + "/" + path).toHttpUrlOrNull()
     private fun Request.Builder.sign(key: String) = apply { if (key.isNotBlank()) header("Authorization", "Bearer $key") }
@@ -95,13 +100,27 @@ class ModelClient(http: OkHttpClient) {
         last ?: Answer.Bad(ModelProblem.OTHER, "")
     }
 
-    /** The models that the service offers. */
-    suspend fun models(base: String, key: String): List<String> = withContext(Dispatchers.IO) {
-        val url = url(base, "models") ?: throw IOException(base)
-        http.newCall(Request.Builder().url(url).sign(key).build()).await().use { r ->
-            if (!r.isSuccessful) throw IOException("${r.code}")
-            val data = (Wire.json.parseToJsonElement(r.body.string()) as JsonObject)["data"] as? JsonArray
-            data.orEmpty().mapNotNull { ((it as? JsonObject)?.get("id") as? JsonPrimitive)?.contentOrNull }.sorted()
+    /** Asks for the models that the service offers. A problem comes with the address and the exact reason. */
+    suspend fun models(base: String, key: String): ModelList = withContext(Dispatchers.IO) {
+        val url = url(base, "models") ?: return@withContext ModelList(emptyList(), Answer.Bad(ModelProblem.ADDRESS, base))
+        fun bad(problem: ModelProblem, detail: String) = ModelList(emptyList(), Answer.Bad(problem, "$url: $detail"))
+        try {
+            quick.newCall(Request.Builder().url(url).sign(key).build()).await().use { r ->
+                val text = r.body.string()
+                val detail = "HTTP ${r.code} ${text.trim().take(200)}"
+                when {
+                    r.code == 401 || r.code == 403 -> return@use bad(ModelProblem.KEY, detail)
+                    r.code == 429 || r.code >= 500 -> return@use bad(ModelProblem.BUSY, detail)
+                    !r.isSuccessful -> return@use bad(ModelProblem.NO_LIST, detail)
+                }
+                val answer = try { Wire.json.parseToJsonElement(text) } catch (_: SerializationException) { null }
+                val data = (answer as? JsonObject)?.get("data") as? JsonArray ?: return@use bad(ModelProblem.NO_LIST, detail)
+                val names = data.mapNotNull { ((it as? JsonObject)?.get("id") as? JsonPrimitive)?.contentOrNull }.sorted()
+                if (names.isEmpty()) bad(ModelProblem.NO_LIST, detail) else ModelList(names)
+            }
+        } catch (e: IOException) {
+            ensureActive()
+            bad(ModelProblem.OFFLINE, "${e.javaClass.simpleName} ${e.message.orEmpty()}")
         }
     }
 

@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
-# Picks a folder on an Android emulator, rings an alarm, restarts, and checks that the next alarm rings.
+# Tests the app on an Android emulator. It has two parts:
+#   app    a model at home and an update. GitHub runs this on every push.
+#   alarm  an alarm, a restart, and another alarm. GitHub runs this once a week.
+# Without a part, it runs both.
 set -euo pipefail
+part=${1:-both}
 app=com.collintfr.reorgz
 run() {
   local out
@@ -17,14 +21,20 @@ mkdir -p build/phone
 run youPickAFolder || { adb exec-out screencap -p > build/phone/pick-a-folder.png; exit 1; }
 adb shell cat $folder/home.org | grep "DONE Buy milk"
 adb shell "cat '$folder/sub/made here.org'" | grep "From the app"
-# An install over the old app stops the test, so compare the install times instead.
-installed() { adb shell dumpsys package $app | grep -m1 lastUpdateTime; }
-adb shell appops set $app REQUEST_INSTALL_PACKAGES allow
-before=$(installed)
-run anUpdateInstalls || true
-sleep 5
-after=$(installed)
-if [ "$before" = "$after" ]; then echo "The update didn't install."; adb exec-out screencap -p > build/phone/update.png; adb logcat -d | grep -i reorgz | tail -40; exit 1; fi
+if [ "$part" != alarm ]; then
+  python3 scripts/home_model.py & server=$!
+  trap 'kill $server' EXIT
+  run aModelAtHomeAnswers
+  # An install over the old app stops the test, so compare the install times instead.
+  installed() { adb shell dumpsys package $app | grep -m1 lastUpdateTime; }
+  adb shell appops set $app REQUEST_INSTALL_PACKAGES allow
+  before=$(installed)
+  run anUpdateInstalls || true
+  sleep 5
+  after=$(installed)
+  if [ "$before" = "$after" ]; then echo "The update didn't install."; adb exec-out screencap -p > build/phone/update.png; adb logcat -d | grep -i reorgz | tail -40; exit 1; fi
+fi
+if [ "$part" = app ]; then exit 0; fi
 run anAlarmRingsAndStops
 run setAnAlarmForAfterTheRestart
 adb reboot

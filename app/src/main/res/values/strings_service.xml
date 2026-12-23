@@ -56,8 +56,10 @@
         <item quantity="other">Due in %1$d days</item>
     </plurals>
 
-    <string name="model_bad_address">The address isn\'t valid. Check it in Thoughty\'s settings.</string>
+    <string name="model_bad_address">The address isn\'t valid. It must start with http:// or https://. Check it in Thoughty\'s settings.</string>
     <string name="model_bad_key">The service refused your key. Check it in Thoughty\'s settings.</string>
+    <string name="model_needs_key">The service asks for a key. Add one in Thoughty\'s settings.</string>
+    <string name="model_no_list">ReOrgz reached the service but got no list of models. Check the address, or type the model\'s name.</string>
     <string name="model_missing">The service doesn\'t have this model. Choose another one in Thoughty\'s settings.</string>
     <string name="model_busy">The model is busy. Wait a minute, then try again.</string>
     <string name="model_offline">ReOrgz can\'t reach the model. Check your connection and the address.</string>

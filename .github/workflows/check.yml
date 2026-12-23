@@ -2,14 +2,45 @@ name: Check
 on:
   push:
   workflow_dispatch:
+  # Every push runs the quick checks. Once a week, everything runs, including the slow alarm tests.
+  schedule:
+    - cron: "17 9 * * 1"
 permissions:
   contents: read
 concurrency:
-  group: check-${{ github.ref }}
+  group: check-${{ github.event_name }}-${{ github.ref }}
   # A new push stops old checks, but never a release.
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
+  # After a merge, main often holds exactly the files that already passed on the branch.
+  tested:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      same: ${{ steps.look.outputs.same }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: look
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          files=$(git rev-parse 'HEAD^{tree}')
+          runs="repos/$GITHUB_REPOSITORY/actions/workflows/check.yml/runs?event=push&status=success&per_page=50"
+          if gh api "$runs" --jq '.workflow_runs[].head_commit.tree_id' | grep -qx "$files"; then
+            echo "These exact files already passed every check."
+            echo "same=true" >> "$GITHUB_OUTPUT"
+          fi
   check:
+    needs: tested
+    if: needs.tested.outputs.same != 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        tasks: ${{ fromJSON(github.event_name == 'push' && '[":liborgzly:test :core:test", ":app:testDebugUnitTest"]' || '["check"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -20,15 +51,38 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-${{ hashFiles('gradle/**', '**/*.gradle.kts') }}
-          restore-keys: gradle-
-      - name: Test, check the wording and build the app
-        run: nix develop --command ./gradlew --console=plain --continue check assembleDebug assembleDebugAndroidTest
+          key: gradle-check${{ strategy.job-index }}-${{ hashFiles('gradle/**', '**/*.gradle.kts') }}-${{ github.sha }}
+          restore-keys: |
+            gradle-check${{ strategy.job-index }}-${{ hashFiles('gradle/**', '**/*.gradle.kts') }}-
+            gradle-
+      - name: Check the wording
+        run: python3 scripts/check_wording.py
+      - name: Test
+        run: nix develop --command ./gradlew --console=plain --continue ${{ matrix.tasks }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: reports
+          name: reports-${{ strategy.job-index }}
           path: "**/build/reports/"
+  build:
+    needs: tested
+    if: needs.tested.outputs.same != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-build-${{ hashFiles('gradle/**', '**/*.gradle.kts') }}-${{ github.sha }}
+          restore-keys: |
+            gradle-build-${{ hashFiles('gradle/**', '**/*.gradle.kts') }}-
+            gradle-
+      - name: Build the app and its phone test
+        run: nix develop --command ./gradlew --console=plain assembleDebug assembleDebugAndroidTest
       - uses: actions/upload-artifact@v4
         with:
           name: app
@@ -36,7 +90,11 @@ jobs:
             app/build/outputs/apk/debug/app-debug.apk
             app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
   phone:
-    needs: check
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(github.event_name == 'push' && '["app"]' || '["app", "alarm"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -50,23 +108,25 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Ring an alarm, restart, and ring another
+      - name: Test on a phone
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
           target: google_apis
           arch: x86_64
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-          script: scripts/phone_test.sh
+          script: scripts/phone_test.sh ${{ matrix.part }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: phone
+          name: phone-${{ matrix.part }}
           path: build/phone/
           if-no-files-found: ignore
   release:
-    needs: [check, phone]
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: [tested, check, phone]
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' && github.event_name == 'push' &&
+      (needs.tested.outputs.same == 'true' || (needs.check.result == 'success' && needs.phone.result == 'success'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:

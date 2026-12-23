@@ -6,6 +6,7 @@ one before it went into `main`.**
 They approved 1 to 39, some with changes, and then approved
 [40 to 50](#new-decisions-from-your-changes), which came from those changes.
 [51 to 55](#releases-and-updates) cover releases and updates, and they approved those too.
+They later approved [56](#56-a-merge-doesnt-repeat-checks), which makes releases faster.
 
 ## The ones that affect you most
 
@@ -450,5 +451,21 @@ You asked for releases through semantic-release and for update checks in the app
 - **Choice:** The app needs this permission to install its own updates. It accepts a download only if it matches GitHub's checksum, and Android accepts it only with your key.
 - **Why:** Without the permission, you would download and open each file yourself.
 - **Other option:** A link to the releases page.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 56. A merge doesn't repeat checks
+
+- **Choice:** After a merge, GitHub compares the files on `main` with those that already passed every check. If they're identical, it releases at once. If anything differs, it runs every check first.
+- **Why:** A release takes about 4 minutes instead of 18, and the same tests on the same files show nothing new.
+- **Other option:** Running every check again before each release.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 57. Slow alarm tests run once a week
+
+- **Choice:** Each push runs the quick tests. The alarm and restart tests on an emulator, and Android's code check, run each Monday or when you start them.
+- **Why:** You asked for a much faster suite. Waiting for real alarms took most of the time.
+- **Other option:** Running everything before each release. That would catch an alarm fault before you get it.
 - **To change it later:** Easy
 - **Status:** Approved
