@@ -79,7 +79,6 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
-import java.util.Locale
 
 @Composable
 fun SyncButton() {
@@ -154,6 +153,7 @@ fun CalendarScreen(start: LocalDate?, capture: (Capture) -> Unit) {
     var dayText by rememberSaveable { mutableStateOf((start ?: today).toString()) }
     val day = LocalDate.parse(dayText)
     val drag = remember { Drag() }
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
     var origin by remember { mutableStateOf(Offset.Zero) }
 
     fun weekStart(d: LocalDate) = d.minusDays((if (settings.weekStartsMonday) d.dayOfWeek.value - 1 else d.dayOfWeek.value % 7).toLong())
@@ -192,7 +192,7 @@ fun CalendarScreen(start: LocalDate?, capture: (Capture) -> Unit) {
                 when (span) {
                     Span.MONTH -> {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-                            repeat(7) { Text(first.plusDays(it.toLong()).dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault()), Modifier.weight(1f), MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall) }
+                            repeat(7) { Text(first.plusDays(it.toLong()).dayOfWeek.getDisplayName(TextStyle.SHORT, locale), Modifier.weight(1f), MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall) }
                         }
                         repeat(weeks) { w ->
                             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
@@ -218,7 +218,7 @@ fun CalendarScreen(start: LocalDate?, capture: (Capture) -> Unit) {
                                 Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                                     Column(Modifier.width(56.dp).clickable { dayText = date.toString(); span = Span.DAY }.padding(top = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                         val color = if (date == today) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                                        Text(date.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault()), color = color, style = MaterialTheme.typography.labelMedium)
+                                        Text(date.dayOfWeek.getDisplayName(TextStyle.SHORT, locale), color = color, style = MaterialTheme.typography.labelMedium)
                                         Text(date.dayOfMonth.toString(), color = color, style = MaterialTheme.typography.titleLarge)
                                     }
                                     Column(Modifier.weight(1f).heightIn(min = 56.dp)) { days.getValue(date).forEach { Draggable(it, drag, ::drop) { EntryRow(it.entry, it.ref, agendaNote(it), longPress = false) } } }

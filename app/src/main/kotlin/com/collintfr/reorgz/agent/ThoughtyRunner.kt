@@ -42,12 +42,15 @@ class ThoughtyRunner(
         val effects = mutableListOf<ChatEffect>()
         if (event is ChatEvent.Approve) {
             // Check and write in one step, so the entry can't change in between.
-            notes.edit { books ->
+            val before = chat.value
+            val saved = notes.edit { books ->
                 val (next, more) = Thoughty.step(chat.value, event, books, settings(), clock())
                 chat.update { next }
                 effects += more
                 more.filterIsInstance<ChatEffect.Write>().fold(emptyMap()) { all, w -> all + w.applied.documents }
             }
+            // Keep the card if the file didn't save, so the user can try again.
+            if (!saved && effects.any { it is ChatEffect.Write }) chat.update { before }
         } else {
             val (next, more) = Thoughty.step(chat.value, event, notes.notebooks.value, settings(), clock())
             chat.update { next }

@@ -72,7 +72,6 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle as NameStyle
-import java.util.Locale
 
 object Widgets {
     fun update(context: Context) {
@@ -237,7 +236,7 @@ class CalendarWidget : GlanceAppWidget() {
                 IconButton(R.drawable.ic_forward, R.string.next_month, actionRunCallback<MonthCallback>(actionParametersOf(MonthCallback.STEP to 1L)), 32.dp)
             }
             Row(GlanceModifier.fillMaxWidth()) {
-                repeat(7) { d -> Text(first.plusDays(d.toLong()).dayOfWeek.getDisplayName(NameStyle.NARROW, Locale.getDefault()), GlanceModifier.defaultWeight(), style(11, GlanceTheme.colors.onSurfaceVariant, align = TextAlign.Center)) }
+                repeat(7) { d -> Text(first.plusDays(d.toLong()).dayOfWeek.getDisplayName(NameStyle.NARROW, androidx.glance.LocalContext.current.resources.configuration.locales[0]), GlanceModifier.defaultWeight(), style(11, GlanceTheme.colors.onSurfaceVariant, align = TextAlign.Center)) }
             }
             repeat(weeks) { w ->
                 Row(GlanceModifier.fillMaxWidth().defaultWeight()) {

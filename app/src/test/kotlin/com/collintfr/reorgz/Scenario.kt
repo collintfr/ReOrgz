@@ -2,12 +2,10 @@ package com.collintfr.reorgz
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.view.View
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
@@ -29,6 +27,7 @@ import com.collintfr.reorgz.ui.rememberUi
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
+import org.junit.BeforeClass
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
@@ -57,10 +56,6 @@ abstract class Scenario {
     @Before
     fun prepare() {
         ShadowEnvironment.addExternalDir("storage")
-        ReOrgzApp.box = object : Box {
-            override fun lock(data: ByteArray) = data
-            override fun unlock(data: ByteArray) = data
-        }
         graph.settings.update { AppSettings(folder = temp.root.path, ready = true, phoneColors = false) }
     }
 
@@ -89,12 +84,27 @@ abstract class Scenario {
     fun retype(old: String, text: String) { screen.onAllNodes(hasSetTextAction() and hasText(old, substring = true)).onFirst().performTextReplacement(text); screen.waitForIdle() }
 
     /** Saves a picture when the "screenshots" setting names a folder. */
-    fun picture(name: String) {
+    fun picture(name: String, sheet: Boolean = false) {
         val folder = System.getProperty("screenshots").orEmpty().ifEmpty { return }
         screen.waitForIdle()
-        val roots = screen.onAllNodes(isRoot())
-        val image = roots.onFirst().captureToImage().asAndroidBitmap()
+        // A sheet has its own window, so draw that window's view.
+        val nodes = screen.onAllNodes(isRoot()).fetchSemanticsNodes()
+        val views = nodes.map { (it.root as ViewRootForTest).view }
+        val view = if (sheet) views.last { it.rootView !== views.first().rootView } else views.first()
+        val image = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        screen.runOnIdle { view.draw(android.graphics.Canvas(image)) }
         File(folder).mkdirs()
         File(folder, "$name.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    companion object {
+        /** Runs before the app starts, because the app opens its secrets at once. */
+        @BeforeClass @JvmStatic
+        fun useSimpleBox() {
+            ReOrgzApp.box = object : Box {
+                override fun lock(data: ByteArray) = data
+                override fun unlock(data: ByteArray) = data
+            }
+        }
     }
 }

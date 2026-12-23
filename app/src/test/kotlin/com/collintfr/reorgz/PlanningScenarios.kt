@@ -43,6 +43,7 @@ class PlanningScenarios : Scenario() {
         tap("Every week")
         see("If you finish late, when is the next one?")
         see("Next dates")
+        picture("sheet-when", sheet = true)
         tap("Save dates")
         until("The date isn't in the file") { "SCHEDULED: ${stamp(today.plusDays(1), " ++1w")}" in file() }
         assertTrue(file().endsWith("Keep me\n"))
@@ -54,9 +55,11 @@ class PlanningScenarios : Scenario() {
         screen.runOnIdle { ui.go(Place.Outline("home.org")) }
         tap("Fly to Rome")
         tap("Set tags")
+        picture("sheet-tags", sheet = true)
         tap("alarm")
         tap("Save tags")
         see("How to stop the alarm")
+        picture("sheet-alarm", sheet = true)
         tap("Save alarm")
         until("The tag isn't in the file") { ":alarm:" in file() }
         val manager = context.getSystemService(AlarmManager::class.java)

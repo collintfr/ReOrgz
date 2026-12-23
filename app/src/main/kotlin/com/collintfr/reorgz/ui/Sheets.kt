@@ -75,7 +75,6 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneOffset
 import java.time.format.TextStyle
-import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -371,7 +370,8 @@ fun AlarmSheet(entry: Entry, onClose: () -> Unit, onSave: ((Entry) -> Entry) -> 
                 Text(stringResource(R.string.ring_days), style = MaterialTheme.typography.titleSmall)
                 Hint(R.string.ring_days_hint)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    DayOfWeek.entries.forEach { d -> FilterChip(days.isEmpty() || d in days, { days = (days.ifEmpty { DayOfWeek.entries.toSet() }).let { if (d in it) it - d else it + d } }, { Text(d.getDisplayName(TextStyle.SHORT, Locale.getDefault())) }) }
+                    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+                    DayOfWeek.entries.forEach { d -> FilterChip(days.isEmpty() || d in days, { days = (days.ifEmpty { DayOfWeek.entries.toSet() }).let { if (d in it) it - d else it + d } }, { Text(d.getDisplayName(TextStyle.SHORT, locale)) }) }
                 }
             }
         }

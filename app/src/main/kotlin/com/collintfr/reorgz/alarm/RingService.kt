@@ -9,6 +9,7 @@ import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -59,7 +60,9 @@ class RingService : Service() {
         player = open(sound) ?: open(DEFAULT_SOUND)
         player?.start()
         grow()
-        vibrator.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 600, 900), 0), VibrationAttributes.createForUsage(VibrationAttributes.USAGE_ALARM))
+        val pattern = VibrationEffect.createWaveform(longArrayOf(0, 600, 900), 0)
+        if (Build.VERSION.SDK_INT >= 33) vibrator.vibrate(pattern, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_ALARM))
+        else @Suppress("DEPRECATION") vibrator.vibrate(pattern, AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build())
     }
 
     private fun open(sound: String): MediaPlayer? = runCatching {

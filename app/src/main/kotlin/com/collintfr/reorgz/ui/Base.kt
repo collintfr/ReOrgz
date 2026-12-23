@@ -120,7 +120,8 @@ private val DarkGreen = darkColorScheme(
     secondary = Color(0xFFA7D5B4), onSecondary = Color(0xFF12381F), secondaryContainer = Color(0xFF1E4A2C), onSecondaryContainer = Color(0xFFC6F0D0),
     tertiary = Color(0xFF8FD3D9), background = Color(0xFF0D120E), surface = Color(0xFF0D120E), onSurface = Color(0xFFE1E8E1), onSurfaceVariant = Color(0xFFB0BDB1),
 )
-private val LightGreen = lightColorScheme(primary = Color(0xFF146C37), primaryContainer = Color(0xFFB6F5CA), onPrimaryContainer = Color(0xFF00210C), secondary = Color(0xFF4A6552), secondaryContainer = Color(0xFFCDEAD3))
+private val LightGreen = lightColorScheme(primary = Color(0xFF146C37), primaryContainer = Color(0xFFB6F5CA), onPrimaryContainer = Color(0xFF00210C), secondary = Color(0xFF4A6552), secondaryContainer = Color(0xFFCDEAD3), background = Color(0xFFF8FBF6), surface = Color(0xFFF8FBF6), surfaceVariant = Color(0xFFDDE5DB),
+    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF1F6EF), surfaceContainer = Color(0xFFEBF1E9), surfaceContainerHigh = Color(0xFFE5EBE3), surfaceContainerHighest = Color(0xFFDFE6DE))
 
 private fun ColorScheme.black() = copy(
     background = Color.Black, surface = Color.Black, surfaceDim = Color.Black, surfaceContainerLowest = Color.Black, surfaceContainerLow = Color(0xFF0B0D0B),

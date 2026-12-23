@@ -174,7 +174,7 @@ fun OutlineScreen(name: String, capture: (Capture) -> Unit) {
                     if (doc.subtree(i).count() > 1) {
                         val open = ref.handle !in closed
                         Press(if (open) Icons.Default.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight, if (open) R.string.close_heading else R.string.open_heading) { closed = if (open) closed + ref.handle else closed - ref.handle }
-                    } else Spacer(Modifier.width(if (e.state == null) 36.dp else 12.dp))
+                    } else Spacer(Modifier.width(if (e.state == null) 48.dp else 12.dp))
                 })
                 if (ordering) Row(Modifier.fillMaxWidth().padding(end = 8.dp), Arrangement.End) {
                     Press(Icons.Default.ArrowUpward, R.string.move_up) { ui.run { ui.graph.actions.shift(ref, false) } }
@@ -289,7 +289,7 @@ fun NoteScreen(start: EntryRef) {
         FlowRow(Modifier.padding(vertical = 4.dp), Arrangement.spacedBy(8.dp)) {
             if (e.scheduled == null && e.deadline == null) AssistChip({ panel = Panel.WHEN }, { Text(stringResource(R.string.set_dates)) }, leadingIcon = { Icon(Icons.Default.Event, null, Modifier.size(18.dp)) })
             listOfNotNull(e.scheduled?.let { it to R.string.starts_when }, e.deadline?.let { it to R.string.due_when }).forEach { (s, label) ->
-                AssistChip({ panel = Panel.WHEN }, { Text(stringResource(label, listOfNotNull(shortDay(s.date), s.time?.let(Timestamp::clock), s.repeater?.let { repeatText(it).lowercase() }).joinToString(", "))) }, leadingIcon = { Icon(Icons.Default.Event, null, Modifier.size(18.dp)) })
+                AssistChip({ panel = Panel.WHEN }, { Text(stringResource(label, listOfNotNull(shortDay(s.date), s.time?.let { com.collintfr.reorgz.alarm.Notifications.clock(s.date.atTime(it)) }, s.repeater?.let { repeatText(it).lowercase() }).joinToString(", "))) }, leadingIcon = { Icon(Icons.Default.Event, null, Modifier.size(18.dp)) })
             }
             AssistChip({ panel = Panel.ALARM }, { Text(stringResource(if (AppTags.ALARM in e.tags) R.string.alarm_on else R.string.set_alarm)) }, leadingIcon = { Icon(Icons.Default.Alarm, null, Modifier.size(18.dp), if (AppTags.ALARM in e.tags) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) })
             AssistChip({ panel = Panel.TAGS }, { Text(e.tags.joinToString(", ").ifEmpty { stringResource(R.string.set_tags) }) }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.Label, null, Modifier.size(18.dp)) })

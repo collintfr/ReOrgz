@@ -34,7 +34,7 @@ class ThoughtyScenarios : Scenario() {
             assertEquals("* One\n", file(), "Thoughty changed a note before you approved it")
 
             fun act(title: String, change: suspend (Int) -> Unit) { val id = graph.thoughty.state.value.openCards.first { title in it.change!!.after }.id; kotlinx.coroutines.runBlocking { change(id) } }
-            see("Sell car")
+            picture("thoughty-cards")
             act("Sell car") { graph.thoughty.send(com.collintfr.reorgz.core.thoughty.ChatEvent.Reject(it, "I need the car")) }
             until("Thoughty didn't answer") { graph.thoughty.state.value.phase == Phase.READY && server.requestCount >= 3 }
             assertTrue("I need the car" in server.takeRequest().body!!.utf8())

@@ -128,8 +128,8 @@ fun agendaNote(i: AgendaItem): String {
 
 @Composable
 fun entryNote(e: Entry): String = listOfNotNull(
-    e.scheduled?.let { stringResource(R.string.starts_when, shortDay(it.date) + (it.time?.let { t -> " " + com.collintfr.orgzly.Timestamp.clock(t) } ?: "")) },
-    e.deadline?.let { stringResource(R.string.due_when, shortDay(it.date) + (it.time?.let { t -> " " + com.collintfr.orgzly.Timestamp.clock(t) } ?: "")) },
+    e.scheduled?.let { stringResource(R.string.starts_when, shortDay(it.date) + (it.time?.let { t -> " " + com.collintfr.reorgz.alarm.Notifications.clock(it.date.atTime(t)) } ?: "")) },
+    e.deadline?.let { stringResource(R.string.due_when, shortDay(it.date) + (it.time?.let { t -> " " + com.collintfr.reorgz.alarm.Notifications.clock(it.date.atTime(t)) } ?: "")) },
 ).joinToString(" · ")
 
 @Composable

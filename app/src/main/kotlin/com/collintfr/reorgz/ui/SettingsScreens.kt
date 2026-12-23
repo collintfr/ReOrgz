@@ -222,6 +222,7 @@ fun ReminderScreen() {
 @Composable
 private fun RuleSheet(onClose: () -> Unit, onSave: (NotifyRule) -> Unit) {
     val ui = LocalUi.current
+    val books by ui.graph.notes.notebooks.collectAsState()
     var byTag by remember { mutableStateOf(true) }
     var name by remember { mutableStateOf("") }
     var style by remember { mutableStateOf(NotifyStyle.STANDARD) }
@@ -229,7 +230,7 @@ private fun RuleSheet(onClose: () -> Unit, onSave: (NotifyRule) -> Unit) {
     Sheet(stringResource(R.string.add_rule), onClose) {
         Row2 { FilterChip(byTag, { byTag = true; name = "" }, { Text(stringResource(R.string.by_tag)) }); FilterChip(!byTag, { byTag = false; name = "" }, { Text(stringResource(R.string.by_notebook)) }) }
         if (byTag) Field(R.string.tag, name) { name = it.trim().trim(':') }
-        else FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { ui.graph.notes.notebooks.value.filterNot { it.isArchive }.forEach { n -> FilterChip(name == n.name.removeSuffix(".org"), { name = n.name.removeSuffix(".org") }, { Text(n.label) }) } }
+        else FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { books.filterNot { it.isArchive }.forEach { n -> FilterChip(name == n.name.removeSuffix(".org"), { name = n.name.removeSuffix(".org") }, { Text(n.label) }) } }
         StylePicker(style) { style = it }
         LeadPicker(lead) { lead = it }
         Button({ onSave(if (byTag) NotifyRule(tag = name, style = style, leadMinutes = lead) else NotifyRule(notebook = name, style = style, leadMinutes = lead)) }, Modifier.fillMaxWidth(), enabled = name.isNotBlank()) { Text(stringResource(R.string.save_rule)) }
