@@ -1,10 +1,10 @@
 # Decisions
 
-These are the choices I made while building ReOrgz. **You review each one before anything
-goes into `main`.**
+These are the choices I made while building ReOrgz. **The owner reviewed each
+one before it went into `main`.**
 
-You reviewed 1 to 39. **[40 to 50 are new](#new-decisions-from-your-changes) and need your
-review.** Change "To review" to "Approved", or write what you want instead.
+They approved 1 to 39, some with changes, and then approved
+[40 to 50](#new-decisions-from-your-changes), which came from those changes.
 
 ## The ones that affect you most
 
@@ -318,7 +318,7 @@ review.** Change "To review" to "Approved", or write what you want instead.
 
 ## New decisions from your changes
 
-Your changes led to these choices. You haven't seen them yet.
+Your changes to the first 39 led to these choices.
 
 ### 40. Git works on a private copy of your notes
 
@@ -326,7 +326,7 @@ Your changes led to these choices. You haven't seen them yet.
 - **Why:** Git can't work inside a folder from Android's picker. A copy uses more space.
 - **Other option:** Leaving Git out.
 - **To change it later:** Hard
-- **Status:** To review
+- **Status:** Approved
 
 ### 41. A different folder starts sync from the beginning
 
@@ -334,7 +334,7 @@ Your changes led to these choices. You haven't seen them yet.
 - **Why:** Otherwise, notes that aren't in the new folder would look deleted.
 - **Other option:** Asking you each time.
 - **To change it later:** Medium
-- **Status:** To review
+- **Status:** Approved
 
 ### 42. A safety copy before each save
 
@@ -342,7 +342,7 @@ Your changes led to these choices. You haven't seen them yet.
 - **Why:** Android can't replace a file from the picker in one step.
 - **Other option:** No copy, with a small risk of a damaged note.
 - **To change it later:** Easy
-- **Status:** To review
+- **Status:** Approved
 
 ### 43. When the ways out apply
 
@@ -350,7 +350,7 @@ Your changes led to these choices. You haven't seen them yet.
 - **Why:** An alarm must always have a way to stop it.
 - **Other option:** Allowing an alarm with no way out.
 - **To change it later:** Easy
-- **Status:** To review
+- **Status:** Approved
 
 ### 44. Scanning also stops the shaking
 
@@ -358,7 +358,7 @@ Your changes led to these choices. You haven't seen them yet.
 - **Why:** It's hard to scan with a phone that shakes.
 - **Other option:** Keeping the vibration on.
 - **To change it later:** Easy
-- **Status:** To review
+- **Status:** Approved
 
 ### 45. A warning about low alarm volume
 
@@ -366,7 +366,7 @@ Your changes led to these choices. You haven't seen them yet.
 - **Why:** ReOrgz no longer raises the volume, so you could miss an alarm.
 - **Other option:** No warning.
 - **To change it later:** Easy
-- **Status:** To review
+- **Status:** Approved
 
 ### 46. Changes that you clear count as rejected
 
@@ -374,7 +374,7 @@ Your changes led to these choices. You haven't seen them yet.
 - **Why:** The card closes in one press.
 - **Other option:** Keeping those changes open.
 - **To change it later:** Easy
-- **Status:** To review
+- **Status:** Approved
 
 ### 47. The range of Thoughty's limits
 
@@ -382,7 +382,7 @@ Your changes led to these choices. You haven't seen them yet.
 - **Why:** Lower values break most requests. Higher ones are more than most models accept.
 - **Other option:** Any number.
 - **To change it later:** Easy
-- **Status:** To review
+- **Status:** Approved
 
 ### 48. Where links go
 
@@ -390,7 +390,7 @@ Your changes led to these choices. You haven't seen them yet.
 - **Why:** Org has no rule for two notes with the same title. Links with an ID are exact.
 - **Other option:** Asking you which note you mean.
 - **To change it later:** Easy
-- **Status:** To review
+- **Status:** Approved
 
 ### 49. You choose the old encoding
 
@@ -398,7 +398,7 @@ Your changes led to these choices. You haven't seen them yet.
 - **Why:** ReOrgz can't detect old encodings with certainty.
 - **Other option:** A guess that may be wrong.
 - **To change it later:** Easy
-- **Status:** To review
+- **Status:** Approved
 
 ### 50. Setup needs a folder
 
@@ -406,4 +406,4 @@ Your changes led to these choices. You haven't seen them yet.
 - **Why:** ReOrgz can't show or save notes without one.
 - **Other option:** A private folder in the app.
 - **To change it later:** Easy
-- **Status:** To review
+- **Status:** Approved
