@@ -154,8 +154,9 @@ class Graph(private val app: ReOrgzApp, box: Box) {
         scope.launch {
             notes.reload()
             applyFinished()
-            combine(notes.notebooks, settings.flow.map { it.reminders }.distinctUntilChanged()) { n, r -> n to r }.collect { (books, reminders) ->
-                if (notes.loaded.value) alarms.plan(books, reminders)
+            // Watch `loaded` too. It changes just after the notebooks, and no plan can start before it.
+            combine(notes.notebooks, settings.flow.map { it.reminders }.distinctUntilChanged(), notes.loaded, ::Triple).collect { (books, reminders, isLoaded) ->
+                if (isLoaded) alarms.plan(books, reminders)
             }
         }
         scope.launch { notes.notebooks.drop(1).debounce(500).collect { Widgets.update(app) } }
