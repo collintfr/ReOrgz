@@ -67,6 +67,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -215,7 +216,7 @@ private fun LazyListScope.group(key: String, name: @Composable () -> String, ite
         val box = if (isLate) LocalMarks.current.lateRow else MaterialTheme.colorScheme.surfaceContainer
         Box(Modifier.fillMaxWidth().bracket(Piece.MIDDLE, isLate).padding(start = 26.dp, end = 20.dp, bottom = 6.dp)) { EntryRow(item.entry, item.ref, agendaNote(item), lines = 2, box = box) }
     }
-    item("$key-end", "end") { Box(Modifier.fillMaxWidth().height(20.dp).bracket(Piece.END, isLate)) }
+    item("$key-end", "end") { Box(Modifier.fillMaxWidth().height(20.dp).clipToBounds().bracket(Piece.END, isLate)) }
 }
 
 enum class Span { MONTH, WEEK, DAY }
@@ -250,11 +251,12 @@ fun CalendarScreen(start: LocalDate?, capture: (Capture) -> Unit) {
     val count = when (span) { Span.MONTH -> weeks * 7; Span.WEEK -> 7; Span.DAY -> 1 }
     val days = remember(books, first, count, today) { Agenda.build(books, first, count, today, everyDate = true, showDone = true) }
     fun go(step: Long) { drag.days.clear(); dayText = when (span) { Span.MONTH -> day.plusMonths(step); Span.WEEK -> day.plusWeeks(step); Span.DAY -> day.plusDays(step) }.toString() }
+    val shake = with(LocalDensity.current) { 40.dp.toPx() }
     fun drop() {
         val item = drag.item
         val to = drag.target
         drag.item = null
-        if (item != null && to != null && to != item.day && drag.moved > 40f) ui.run {
+        if (item != null && to != null && to != item.day && drag.moved > shake) ui.run {
             ui.graph.actions.reschedule(item.ref, item.kind, item.day, to)
             ui.sayWithUndo(R.string.moved_to_day, shortDay(to))
         }

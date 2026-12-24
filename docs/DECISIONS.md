@@ -565,7 +565,7 @@ You asked for releases through semantic-release and for update checks in the app
 
 ### 69. While you drag in the calendar, the month covers the list
 
-- **Choice:** Hold a task and the month appears on top. A shorter move than about 7 millimeters changes nothing.
+- **Choice:** Hold a task and the month appears on top. A shorter move than about 6 millimeters changes nothing.
 - **Why:** The day you want may be far up the page. A small shake must not change a date.
 - **Other option:** Dragging only while the month is on the screen.
 - **To change it later:** Easy
