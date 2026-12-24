@@ -8,7 +8,7 @@ They approved 1 to 39, some with changes, and then approved
 [51 to 55](#releases-and-updates) cover releases and updates, and they approved those too.
 They later approved [56](#56-a-merge-doesnt-repeat-checks), which makes releases faster.
 
-**58 to 69 are new and wait for a review.** They're under
+**58 to 70 are new and wait for a review.** They're under
 [Changes after your first days with the app](#changes-after-your-first-days-with-the-app).
 
 ## The ones that affect you most
@@ -568,5 +568,13 @@ You asked for releases through semantic-release and for update checks in the app
 - **Choice:** Hold a task and the month appears on top. A shorter move than about 6 millimeters changes nothing.
 - **Why:** The day you want may be far up the page. A small shake must not change a date.
 - **Other option:** Dragging only while the month is on the screen.
+- **To change it later:** Easy
+- **Status:** To review
+
+### 70. Thoughty sees notes that match your message, and picks the notebook
+
+- **Choice:** Each message you send brings up to 6 open notes with a similar title. Notebooks that you hide from Thoughty stay hidden. Thoughty picks the notebook for a new note instead of asking, and the card shows it.
+- **Why:** Small models forget to search. They then add the same task twice or ask about things your notes already say.
+- **Other option:** Letting the model search on its own.
 - **To change it later:** Easy
 - **Status:** To review
