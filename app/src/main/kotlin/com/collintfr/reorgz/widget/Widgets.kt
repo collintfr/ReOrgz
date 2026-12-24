@@ -300,13 +300,14 @@ class CaptureWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) = provideContent {
         GlanceTheme {
             val wide = LocalSize.current.width >= 140.dp
-            Row(GlanceModifier.fillMaxSize().cornerRadius(24.dp).background(background(context.app.graph)).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                val write = actionStartActivity(Widgets.open(context, "capture") { putExtra(MainActivity.SCREEN, MainActivity.CAPTURE) })
+            val write = actionStartActivity(Widgets.open(context, "capture") { putExtra(MainActivity.SCREEN, MainActivity.CAPTURE) })
+            val frame = GlanceModifier.fillMaxSize().cornerRadius(24.dp).background(background(context.app.graph))
+            // With room for one button only, the whole widget is that button.
+            if (!wide) Box(frame.clickable(write), contentAlignment = Alignment.Center) { IconButton(R.drawable.ic_add, R.string.new_note, write) }
+            else Row(frame.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(R.drawable.ic_add, R.string.new_note, write)
-                if (wide) {
-                    Text(context.getString(R.string.new_note), GlanceModifier.defaultWeight().clickable(write), style(15), maxLines = 1)
-                    IconButton(R.drawable.ic_mic, R.string.voice_note, actionStartActivity(Widgets.open(context, "voice") { putExtra(MainActivity.SCREEN, MainActivity.VOICE) }))
-                }
+                Text(context.getString(R.string.new_note), GlanceModifier.defaultWeight().clickable(write), style(15), maxLines = 1)
+                IconButton(R.drawable.ic_mic, R.string.voice_note, actionStartActivity(Widgets.open(context, "voice") { putExtra(MainActivity.SCREEN, MainActivity.VOICE) }))
             }
         }
     }

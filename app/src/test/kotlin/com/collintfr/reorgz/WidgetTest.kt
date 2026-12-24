@@ -16,6 +16,7 @@ import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.compose
 import com.collintfr.reorgz.widget.AgendaWidget
 import com.collintfr.reorgz.widget.CalendarWidget
+import com.collintfr.reorgz.widget.CaptureWidget
 import kotlinx.coroutines.runBlocking
 import com.collintfr.reorgz.data.WidgetLook
 import org.junit.Test
@@ -36,6 +37,18 @@ class WidgetTest : Scenario() {
     /** Without this, each widget in a test gets a random number. */
     private fun number(n: Int) = Class.forName("androidx.glance.appwidget.AppWidgetId").constructors.first { it.parameterCount == 1 }.newInstance(n) as GlanceId
 
+    /** The picture of the newest widget. */
+    private var last: Bitmap? = null
+
+    /** The part that differs from the corner is in the middle, to within 1% of the side. */
+    private fun assertCentered(image: Bitmap, name: String) {
+        val back = image.getPixel(image.width / 2, 1)
+        val marks = (0 until image.height).flatMap { y -> (0 until image.width).filter { x -> image.getPixel(x, y) != back && image.getPixel(x, y) ushr 24 > 128 }.map { it to y } }
+        val x = (marks.minOf { it.first } + marks.maxOf { it.first } + 1) / 2.0 - image.width / 2.0
+        val y = (marks.minOf { it.second } + marks.maxOf { it.second } + 1) / 2.0 - image.height / 2.0
+        assertTrue(kotlin.math.abs(x) <= image.width * 0.01 + 0.5 && kotlin.math.abs(y) <= image.height * 0.01 + 0.5, "$name is off by $x, $y")
+    }
+
     private fun build(widget: GlanceAppWidget, width: Int, height: Int, name: String): List<String> {
         val views = runBlocking { widget.compose(context, id = number(5), size = DpSize(width.dp, height.dp)) }
         // Lists work only inside the view that a home screen uses.
@@ -49,9 +62,10 @@ class WidgetTest : Scenario() {
         shadowOf(Looper.getMainLooper()).idle()
         frame.measure(View.MeasureSpec.makeMeasureSpec(side(width), View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(side(height), View.MeasureSpec.EXACTLY))
         frame.layout(0, 0, side(width), side(height))
+        val image = Bitmap.createBitmap(side(width), side(height), Bitmap.Config.ARGB_8888)
+        frame.draw(Canvas(image))
+        last = image
         System.getProperty("screenshots").orEmpty().ifEmpty { null }?.let { folder ->
-            val image = Bitmap.createBitmap(side(width), side(height), Bitmap.Config.ARGB_8888)
-            frame.draw(Canvas(image))
             File(folder, "widget-$name.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
         return texts(view)
@@ -71,5 +85,16 @@ class WidgetTest : Scenario() {
         assertTrue("Mow lawn" !in build(AgendaWidget(), 400, 600, "agenda-400x600"))
         graph.settings.update { it.copy(widgets = mapOf(5 to WidgetLook(showDone = true))) }
         assertTrue("Mow lawn" in build(CalendarWidget(), 360, 420, "calendar-done") && "Mow lawn" in build(AgendaWidget(), 400, 600, "agenda-done"))
+        // Every icon sits in the middle of its drawing, and the small new-note widget holds its button in the middle.
+        for (icon in listOf(R.drawable.ic_add, R.drawable.ic_alarm, R.drawable.ic_back, R.drawable.ic_done, R.drawable.ic_forward, R.drawable.ic_launcher_front, R.drawable.ic_mark, R.drawable.ic_mic, R.drawable.ic_open)) {
+            val image = Bitmap.createBitmap(480, 480, Bitmap.Config.ARGB_8888)
+            context.getDrawable(icon)!!.apply { setBounds(0, 0, 480, 480) }.draw(Canvas(image))
+            assertCentered(image, context.resources.getResourceEntryName(icon))
+        }
+        for ((w, h) in listOf(57 to 57, 72 to 90, 120 to 60)) {
+            build(CaptureWidget(), w, h, "capture-${w}x$h")
+            assertCentered(last!!, "capture $w x $h")
+        }
+        build(CaptureWidget(), 220, 60, "capture-wide")
     }
 }
