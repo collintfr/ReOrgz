@@ -15,6 +15,24 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
+import kotlin.math.roundToInt
+import kotlin.math.abs
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animate
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
+import androidx.compose.material.icons.filled.Unarchive
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Label
 import androidx.compose.material.icons.filled.Add
@@ -159,6 +177,7 @@ fun OutlineScreen(name: String, capture: (Capture) -> Unit) {
         title, fab = { if (n?.isArchive == false) AddButton { capture(Capture(notebook = name)) } },
         actions = {
             Press(Icons.Default.SwapVert, if (ordering) R.string.stop_ordering else R.string.change_order, if (ordering) MaterialTheme.colorScheme.primary else Color.Unspecified) { ordering = !ordering }
+            if (n?.isArchive == false) Press(Icons.Default.CleaningServices, R.string.archive_done) { ui.run { sweep(ui, name) } }
             if (archive != null) Press(Icons.Default.Archive, R.string.open_archive) { ui.go(Place.Outline(archive.name)) }
             Press(Icons.Default.Code, R.string.edit_org_text) { ui.go(Place.Editor(name)) }
         },
@@ -174,12 +193,12 @@ fun OutlineScreen(name: String, capture: (Capture) -> Unit) {
                 val i = shown[row]
                 val e = doc.entries[i]
                 val ref = refs[i]
-                EntryRow(e, ref, entryNote(e), lines = 6, canOpen = true, modifier = Modifier.padding(start = ((e.level - 1).coerceAtMost(6) * 18).dp), lead = {
+                SwipeRow(n, i, ref) { EntryRow(e, ref, entryNote(e), lines = 6, canOpen = true, modifier = Modifier.padding(start = ((e.level - 1).coerceAtMost(6) * 18).dp), lead = {
                     if (doc.subtree(i).count() > 1) {
                         val open = ref.handle !in closed
                         Press(if (open) Icons.Default.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight, if (open) R.string.close_heading else R.string.open_heading) { closed = if (open) closed + ref.handle else closed - ref.handle }
                     } else Spacer(Modifier.width(if (e.state == null) 48.dp else 12.dp))
-                })
+                }) }
                 if (ordering) Row(Modifier.fillMaxWidth().padding(end = 8.dp), Arrangement.End) {
                     Press(Icons.Default.ArrowUpward, R.string.move_up) { ui.run { ui.graph.actions.shift(ref, false) } }
                     Press(Icons.Default.ArrowDownward, R.string.move_down) { ui.run { ui.graph.actions.shift(ref, true) } }
@@ -189,6 +208,53 @@ fun OutlineScreen(name: String, capture: (Capture) -> Unit) {
             }
             item { Spacer(Modifier.height(96.dp)) }
         }
+    }
+}
+
+private suspend fun sweep(ui: Ui, name: String) {
+    val (moved, stayed) = ui.graph.actions.sweep(name)
+    val words = ui.context.resources
+    val left = if (stayed == 0) "" else " " + words.getQuantityString(R.plurals.sweep_stayed, stayed, stayed)
+    if (moved == 0) ui.say(R.string.sweep_nothing, left) else ui.offerUndo(words.getQuantityString(R.plurals.sweep_moved, moved, moved) + left)
+}
+
+/**
+ * Swipe right to delete a note, or left to archive it. In an archive, left brings it back.
+ * Android's own swipe box also counts a short, fast flick. This one counts only the distance.
+ */
+@Composable
+private fun SwipeRow(n: Notebook, index: Int, ref: EntryRef, content: @Composable () -> Unit) {
+    val ui = LocalUi.current
+    var at by remember(ref) { mutableFloatStateOf(0f) }
+    var width by remember { mutableIntStateOf(0) }
+    val inside = n.doc.subtree(index).count() - 1
+    fun act(deletes: Boolean) = ui.run {
+        val done = if (deletes) R.string.deleted else if (n.isArchive) R.string.restored else R.string.archived
+        if (deletes) ui.graph.actions.delete(ref) else if (n.isArchive) ui.graph.actions.restore(ref) else ui.graph.actions.archive(ref)
+        ui.offerUndo(ui.text(done) + if (inside == 0) "" else ", " + ui.context.resources.getQuantityString(R.plurals.with_notes_inside, inside, inside))
+    }
+    // The part that moves can't also measure the drag, so the whole row does.
+    Box(
+        Modifier.fillMaxWidth().clipToBounds().onSizeChanged { width = it.width }
+            .draggable(rememberDraggableState { move -> at += move }, Orientation.Horizontal, onDragStopped = {
+                val end = at
+                if (width > 0 && abs(end) > width / 3f) { animate(end, if (end > 0) width.toFloat() else -width.toFloat(), animationSpec = tween(120)) { x, _ -> at = x }; act(end > 0) }
+                // The row goes back in place, in case the file can't be saved.
+                animate(at, 0f) { x, _ -> at = x }
+            }),
+    ) {
+        if (at != 0f) {
+            val deletes = at > 0
+            // The color gets strong when letting go would act.
+            val ready = abs(at) > width / 3f
+            val back = if (!ready) MaterialTheme.colorScheme.surfaceContainerHighest else if (deletes) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer
+            val front = if (!ready) MaterialTheme.colorScheme.onSurfaceVariant else if (deletes) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSecondaryContainer
+            Row(Modifier.matchParentSize().background(back).padding(horizontal = 20.dp), Arrangement.spacedBy(8.dp, if (deletes) Alignment.Start else Alignment.End), Alignment.CenterVertically) {
+                Icon(if (deletes) Icons.Default.Delete else if (n.isArchive) Icons.Default.Unarchive else Icons.Default.Archive, null, tint = front)
+                Text(stringResource(if (deletes) R.string.delete else if (n.isArchive) R.string.restore else R.string.archive), color = front)
+            }
+        }
+        Box(Modifier.fillMaxWidth().offset { IntOffset(at.roundToInt(), 0) }.background(MaterialTheme.colorScheme.background)) { content() }
     }
 }
 

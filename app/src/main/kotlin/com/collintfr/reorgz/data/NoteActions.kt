@@ -8,6 +8,7 @@ import com.collintfr.orgzly.archiveTarget
 import com.collintfr.orgzly.archivedFrom
 import com.collintfr.orgzly.changeState
 import com.collintfr.orgzly.restore
+import com.collintfr.orgzly.sweep
 import com.collintfr.reorgz.core.DateKind
 import com.collintfr.reorgz.core.EntryRef
 import com.collintfr.reorgz.core.Found
@@ -92,6 +93,18 @@ class NoteActions(private val notes: Notes, private val settings: Store<AppSetti
         val done = f.notebook.doc.archive(f.index, f.notebook.name, all.firstOrNull { it.name == target }?.doc, clock())
         mapOf(target to done.archive, f.notebook.name to done.source) to null
     } }
+
+    /** Archives every finished task in a notebook, except those that hold open tasks. Returns how many moved and how many stayed. */
+    suspend fun sweep(name: String): Pair<Int, Int> {
+        var result = 0 to 0
+        notes.edit { all ->
+            val home = all.firstOrNull { it.name == name } ?: return@edit emptyMap()
+            val done = home.doc.sweep(name, all.associate { it.name to it.doc }, clock())
+            result = done.moved to done.stayed
+            if (done.moved == 0) emptyMap() else done.archives + (name to done.source)
+        }
+        return result
+    }
 
     /** Moves an entry back to the notebook it came from. */
     suspend fun restore(ref: EntryRef) { at(ref) { f, all ->

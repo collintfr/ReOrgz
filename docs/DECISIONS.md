@@ -11,6 +11,8 @@ They later approved [56](#56-a-merge-doesnt-repeat-checks), which makes releases
 They then approved 58 to 70, which came from their first days with the app. They're under
 [Changes after your first days with the app](#changes-after-your-first-days-with-the-app).
 
+**71 to 73 are new and wait for a review.** They're at the end of that section.
+
 ## The ones that affect you most
 
 ### 1. Every note change by Thoughty needs a card
@@ -578,3 +580,27 @@ You asked for releases through semantic-release and for update checks in the app
 - **Other option:** Letting the model search on its own.
 - **To change it later:** Easy
 - **Status:** Approved
+
+### 71. Done tasks stay hidden until you ask for them
+
+- **Choice:** The agenda and the calendar each have a "Show done" tick box, and it starts off. ReOrgz remembers each one. Agenda and calendar widgets have their own tick box in the widget's settings. The agenda starts today, so it shows only done tasks dated today or later.
+- **Why:** You asked for this. The calendar used to show every done task, and I never listed that for you to review.
+- **Other option:** One tick box for all of these places.
+- **To change it later:** Easy
+- **Status:** To review
+
+### 72. A swipe in a notebook acts at once, and you can undo it
+
+- **Choice:** Swipe right to delete a note, or left to archive it. Notes inside it go too, and the message says how many. Nothing asks you to confirm. In an archive, a swipe left restores the note. You must swipe a third of the way across.
+- **Why:** Email apps work this way, and Undo is quicker than a question each time.
+- **Other option:** Asking before each delete.
+- **To change it later:** Easy
+- **Status:** To review
+
+### 73. The sweep leaves done tasks that hold open ones
+
+- **Choice:** "Archive all done tasks" is at the top of each notebook. It moves every finished task to the archive file, including canceled tasks and done tasks inside open ones. If a done task still has an open task inside, it stays, and the message says how many stayed. One undo takes back the whole sweep.
+- **Why:** An open task in the archive would leave the agenda, and its alarm would stop.
+- **Other option:** Moving the open tasks too.
+- **To change it later:** Easy
+- **Status:** To review

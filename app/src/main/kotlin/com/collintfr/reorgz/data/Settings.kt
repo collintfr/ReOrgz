@@ -36,9 +36,9 @@ data class GitSettings(
 @Serializable
 data class SyncthingSettings(val on: Boolean = false, val url: String = "https://127.0.0.1:8384")
 
-/** How one agenda widget looks. [rows] 0 means as many as fit. */
+/** How one widget looks. The calendar uses only [showDone]. [rows] 0 means as many as fit. */
 @Serializable
-data class WidgetLook(val days: Int = 7, val rows: Int = 0, val textSize: Int = 14, val search: String = "", val showBackground: Boolean = true)
+data class WidgetLook(val days: Int = 7, val rows: Int = 0, val textSize: Int = 14, val search: String = "", val showBackground: Boolean = true, val showDone: Boolean = false)
 
 @Serializable
 data class AppSettings(
@@ -47,6 +47,7 @@ data class AppSettings(
     val inbox: String = "inbox.org", val agendaDays: Int = 7,
     /** How many days ahead "Coming up" looks. 0 hides it. */
     val comingDays: Int = 14, val comingOpen: Boolean = true, val showText: Boolean = true,
+    val agendaDone: Boolean = false, val calendarDone: Boolean = false,
     val weekStartsMonday: Boolean = true,
     val reminders: ReminderSettings = ReminderSettings(), val thoughty: ThoughtySettings = ThoughtySettings(),
     val webDav: WebDavSettings = WebDavSettings(), val git: GitSettings = GitSettings(), val syncthing: SyncthingSettings = SyncthingSettings(),

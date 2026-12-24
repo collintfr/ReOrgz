@@ -74,6 +74,8 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.filled.CheckBox
+import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.AlertDialog
@@ -130,7 +132,7 @@ fun AgendaScreen(capture: (Capture) -> Unit) {
     val today = LocalDate.now()
     // Groups that the user opened or closed. "Repeating" starts closed on later days.
     var turned by rememberSaveable { mutableStateOf(emptyList<String>()) }
-    val page = remember(books, search, today, settings.agendaDays, settings.comingDays) { Agenda.page(books, settings.agendaDays, today, settings.comingDays, search.takeIf { it.isNotEmpty() }?.let { Query.parse(it) }) }
+    val page = remember(books, search, today, settings.agendaDays, settings.comingDays, settings.agendaDone) { Agenda.page(books, settings.agendaDays, today, settings.comingDays, search.takeIf { it.isNotEmpty() }?.let { Query.parse(it) }, settings.agendaDone) }
     val names = DayPart.entries.associateWith { stringResource(partName(it)) }
     Page(
         stringResource(R.string.agenda), back = false, fab = { AddButton { capture(Capture()) } },
@@ -138,10 +140,11 @@ fun AgendaScreen(capture: (Capture) -> Unit) {
     ) { space ->
         LazyColumn(Modifier.fillMaxSize().padding(space)) {
             if (missing) item { TextButton({ ui.go(Place.PickFolder) }) { Text(stringResource(R.string.check_files), color = MaterialTheme.colorScheme.error) } }
-            if (settings.searches.isNotEmpty()) item {
+            item {
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
-                    FilterChip(search.isEmpty(), { search = "" }, { Text(stringResource(R.string.all)) })
+                    if (settings.searches.isNotEmpty()) FilterChip(search.isEmpty(), { search = "" }, { Text(stringResource(R.string.all)) })
                     settings.searches.forEach { s -> FilterChip(search == s.query, { search = s.query }, { Text(s.name) }) }
+                    ShowDone(settings.agendaDone) { on -> ui.graph.settings.update { it.copy(agendaDone = on) } }
                 }
             }
             group("coming", { stringResource(R.string.coming_up) }, page.coming, settings.comingOpen, { ui.graph.settings.update { it.copy(comingOpen = !it.comingOpen) } })
@@ -164,6 +167,13 @@ fun AgendaScreen(capture: (Capture) -> Unit) {
         }
     }
 }
+
+/** The tick box for finished tasks. */
+@Composable
+private fun ShowDone(on: Boolean, onChange: (Boolean) -> Unit) = FilterChip(
+    on, { onChange(!on) }, { Text(stringResource(R.string.show_done)) },
+    leadingIcon = { Icon(if (on) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank, null, Modifier.size(18.dp)) },
+)
 
 private fun List<String>.turn(key: String) = if (key in this) this - key else this + key
 
@@ -249,7 +259,7 @@ fun CalendarScreen(start: LocalDate?, capture: (Capture) -> Unit) {
     val first = when (span) { Span.MONTH -> weekStart(month.atDay(1)); Span.WEEK -> weekStart(day); Span.DAY -> day }
     val weeks = ((month.atEndOfMonth().toEpochDay() - first.toEpochDay()) / 7 + 1).toInt()
     val count = when (span) { Span.MONTH -> weeks * 7; Span.WEEK -> 7; Span.DAY -> 1 }
-    val days = remember(books, first, count, today) { Agenda.build(books, first, count, today, everyDate = true, showDone = true) }
+    val days = remember(books, first, count, today, settings.calendarDone) { Agenda.build(books, first, count, today, everyDate = true, showDone = settings.calendarDone) }
     fun go(step: Long) { drag.days.clear(); dayText = when (span) { Span.MONTH -> day.plusMonths(step); Span.WEEK -> day.plusWeeks(step); Span.DAY -> day.plusDays(step) }.toString() }
     val shake = with(LocalDensity.current) { 40.dp.toPx() }
     fun drop() {
@@ -304,10 +314,13 @@ fun CalendarScreen(start: LocalDate?, capture: (Capture) -> Unit) {
     ) { space ->
         Box(Modifier.fillMaxSize().padding(space).onGloballyPositioned { origin = it.positionInRoot() }.swipe(span to day) { go(it) }) {
             Column(Modifier.fillMaxSize()) {
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-                    listOf(Span.MONTH to R.string.month, Span.WEEK to R.string.week, Span.DAY to R.string.day).forEachIndexed { i, (s, name) ->
-                        SegmentedButton(span == s, { drag.days.clear(); span = s }, SegmentedButtonDefaults.itemShape(i, 3)) { Text(stringResource(name)) }
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                    SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
+                        listOf(Span.MONTH to R.string.month, Span.WEEK to R.string.week, Span.DAY to R.string.day).forEachIndexed { i, (s, name) ->
+                            SegmentedButton(span == s, { drag.days.clear(); span = s }, SegmentedButtonDefaults.itemShape(i, 3), icon = {}) { Text(stringResource(name), maxLines = 1) }
+                        }
                     }
+                    ShowDone(settings.calendarDone) { on -> drag.days.clear(); ui.graph.settings.update { it.copy(calendarDone = on) } }
                 }
                 when (span) {
                     Span.MONTH -> Box(Modifier.weight(1f)) {

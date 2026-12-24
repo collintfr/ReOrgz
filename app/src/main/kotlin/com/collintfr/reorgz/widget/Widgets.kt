@@ -137,7 +137,7 @@ class AgendaWidget : GlanceAppWidget() {
         val look = settings.widgets[number] ?: WidgetLook()
         val today = LocalDate.now()
         val query = look.search.takeIf { it.isNotBlank() }?.let { Query.parse(it) }
-        val page = Agenda.page(books, look.days, today, settings.comingDays, query)
+        val page = Agenda.page(books, look.days, today, settings.comingDays, query, look.showDone)
         var left = if (look.rows > 0) look.rows else 200
         fun group(name: Int, items: List<AgendaItem>, isLate: Boolean = false): List<Line> {
             val shown = items.take(left)
@@ -229,12 +229,13 @@ class CalendarWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val graph = context.app.graph
+        val number = runCatching { GlanceAppWidgetManager(context).getAppWidgetId(id) }.getOrDefault(0)
         if (!graph.notes.loaded.value) graph.notes.reload()
-        provideContent { GlanceTheme { Content(graph) } }
+        provideContent { GlanceTheme { Content(graph, number) } }
     }
 
     @Composable
-    fun Content(graph: Graph) {
+    fun Content(graph: Graph, number: Int) {
         val context = LocalContext.current
         val books by graph.notes.notebooks.collectAsState()
         val settings by graph.settings.flow.collectAsState()
@@ -243,7 +244,7 @@ class CalendarWidget : GlanceAppWidget() {
         val offset = month.atDay(1).dayOfWeek.value.let { if (settings.weekStartsMonday) it - 1 else it % 7 }
         val first = month.atDay(1).minusDays(offset.toLong())
         val weeks = (offset + month.lengthOfMonth() + 6) / 7
-        val days = Agenda.build(books, first, weeks * 7, today, everyDate = true, showDone = true)
+        val days = Agenda.build(books, first, weeks * 7, today, everyDate = true, showDone = settings.widgets[number]?.showDone == true)
         val size = LocalSize.current
         val cell = (size.height - 64.dp) / weeks
         val titles = if (size.width < 220.dp) 0 else ((cell.value - 18) / 13).toInt().coerceIn(0, 5)

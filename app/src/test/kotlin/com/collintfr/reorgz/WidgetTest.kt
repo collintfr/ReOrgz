@@ -11,11 +11,13 @@ import android.widget.TextView
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.glance.appwidget.ExperimentalGlanceRemoteViewsApi
+import androidx.glance.GlanceId
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.compose
 import com.collintfr.reorgz.widget.AgendaWidget
 import com.collintfr.reorgz.widget.CalendarWidget
 import kotlinx.coroutines.runBlocking
+import com.collintfr.reorgz.data.WidgetLook
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import java.io.File
@@ -31,8 +33,11 @@ class WidgetTest : Scenario() {
         else -> emptyList()
     }
 
+    /** Without this, each widget in a test gets a random number. */
+    private fun number(n: Int) = Class.forName("androidx.glance.appwidget.AppWidgetId").constructors.first { it.parameterCount == 1 }.newInstance(n) as GlanceId
+
     private fun build(widget: GlanceAppWidget, width: Int, height: Int, name: String): List<String> {
-        val views = runBlocking { widget.compose(context, size = DpSize(width.dp, height.dp)) }
+        val views = runBlocking { widget.compose(context, id = number(5), size = DpSize(width.dp, height.dp)) }
         // Lists work only inside the view that a home screen uses.
         val frame = AppWidgetHostView(context)
         val view = views.apply(context, frame).also { frame.addView(it) }
@@ -54,7 +59,7 @@ class WidgetTest : Scenario() {
 
     @Test
     fun `widgets show your tasks at any size`() {
-        File(temp.root, "home.org").writeText("* TODO Pay rent :alarm:\nDEADLINE: ${stamp(today.minusDays(1))}\n* TODO Water plants\nSCHEDULED: ${stamp(today, " 08:00")}\n* TODO See Ana\nSCHEDULED: ${stamp(today.plusDays(1))}\n")
+        File(temp.root, "home.org").writeText("* TODO Pay rent :alarm:\nDEADLINE: ${stamp(today.minusDays(1))}\n* TODO Water plants\nSCHEDULED: ${stamp(today, " 08:00")}\n* TODO See Ana\nSCHEDULED: ${stamp(today.plusDays(1))}\n* DONE Mow lawn\nSCHEDULED: ${stamp(today)}\n")
         runBlocking { graph.notes.reload() }
         for ((w, h) in listOf(110 to 40, 160 to 160, 320 to 260, 400 to 600)) {
             val shown = build(AgendaWidget(), w, h, "agenda-${w}x$h")
@@ -62,6 +67,9 @@ class WidgetTest : Scenario() {
         }
         val small = build(CalendarWidget(), 180, 180, "calendar-small")
         assertTrue(today.dayOfMonth.toString() in small, small.toString())
-        assertTrue("Water plants" in build(CalendarWidget(), 360, 420, "calendar-large"))
+        assertTrue(build(CalendarWidget(), 360, 420, "calendar-large").let { "Water plants" in it && "Mow lawn" !in it })
+        assertTrue("Mow lawn" !in build(AgendaWidget(), 400, 600, "agenda-400x600"))
+        graph.settings.update { it.copy(widgets = mapOf(5 to WidgetLook(showDone = true))) }
+        assertTrue("Mow lawn" in build(CalendarWidget(), 360, 420, "calendar-done") && "Mow lawn" in build(AgendaWidget(), 400, 600, "agenda-done"))
     }
 }

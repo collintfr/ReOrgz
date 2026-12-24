@@ -71,7 +71,7 @@ object Guide {
             "The user can make any tag. Entries get the tags of their parents. These tags do something: ${AppTags.all.joinToString()}. Set those with 'reminder'.\n" +
                 "Tag names hold letters, numbers and _."
         },
-        "archive" to { "archive_entry moves an entry and everything under it to a file next to the notebook, such as home.org_archive. It leaves the agenda and search, and its alarms stop. The user can restore it." },
+        "archive" to { "archive_entry moves an entry and everything under it to a file next to the notebook, such as home.org_archive. It leaves the agenda and search, and its alarms stop. The user can restore it. \"Archive all done tasks\" at the top of a notebook does this for every finished task at once." },
         "links" to {
             "Write a link in the body as [[address][words]]. [[*Title]] goes to an entry in the same notebook, and [[file:work.org::*Title][words]] to one in another. " +
                 "*bold*, /italic/, =code=, lists with '- ', and checkboxes with '- [ ]' also work."
@@ -81,7 +81,7 @@ object Guide {
                 "s.today and d.7d find start and due dates up to that day. p.a is a priority, o.d sorts by due date. A dot in front, as in .it.done, means the opposite. 'or' takes either side."
         },
         "app" to {
-            "Agenda shows tasks to come, late tasks, and each day. Calendar shows a month, a week or a day. Notebooks lists the files, with colors and icons that the user picks. " +
+            "Agenda shows tasks to come, late tasks, and each day. Calendar shows a month, a week or a day. Both hide finished tasks unless the user ticks \"Show done\". In a notebook, a swipe right deletes a note and a swipe left archives it. Notebooks lists the files, with colors and icons that the user picks. " +
                 "The Thoughty screen keeps past chats. ReOrgz syncs with Syncthing, WebDAV or Git, and has home screen widgets. The user changes settings, you can't."
         },
     )

@@ -82,6 +82,20 @@ class DocumentTest {
     }
 
     @Test
+    fun `a sweep moves finished entries, and keeps those with open tasks inside`() = forAll(gen { Document.parse(of("", "#+ARCHIVE: ::* Old\n") + orgText()) }) { doc ->
+        val swept = doc.sweep("home.org", emptyMap(), now)
+        val after = listOf(swept.source) + swept.archives.values
+        fun titles(d: Document) = d.entries.map { it.title }
+        // Nothing gets lost, open tasks stay, and a second sweep has nothing to do.
+        assertEquals(titles(doc).sorted(), (after.flatMap(::titles) - if (doc.preamble.isEmpty() || swept.moved == 0) emptySet() else setOf("Old")).sorted())
+        assertEquals(doc.entries.filter { it.isOpen }.map { it.title }, swept.source.entries.filter { it.isOpen }.map { it.title })
+        assertTrue(swept.archives.values.all { d -> d.entries.none { it.isOpen } })
+        assertEquals(0 to swept.stayed, swept.source.sweep("home.org", swept.archives, now).let { it.moved to it.stayed })
+        val left = swept.source.entries.indices.filter { i -> swept.source.entries[i].isDone && swept.source.entries[i].property("ARCHIVE_TIME") == null }
+        if (doc.preamble.isEmpty()) assertTrue(left.size == swept.stayed && left.all { i -> swept.source.subtree(i).any { swept.source.entries[it].isOpen } })
+    }
+
+    @Test
     fun `the ARCHIVE setting chooses the file and heading`() {
         val doc = Document.parse("#+ARCHIVE: old.org::* From %s\n* A\n* B\n:PROPERTIES:\n:ARCHIVE: ::* Old\n:END:\n")
         assertEquals(ArchiveTarget("x/old.org", "From x/home.org"), doc.archiveTarget(0, "x/home.org"))

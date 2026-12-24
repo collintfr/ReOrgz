@@ -51,7 +51,7 @@ class LiveThoughtyTest : Scenario() {
     }
 
     /** One request, and what the notes or the answer must hold after you approve every card. */
-    private class Task(val name: String, val says: List<String>, val check: (files: String, answer: String) -> Boolean)
+    private class Task(val name: String, val says: List<String>, val extra: String = "", val check: (files: String, answer: String) -> Boolean)
 
     private val tasks get() = listOf(
         Task("alarm one hour before", listOf("Set an alarm for the dentist, one hour before it.")) { f, _ -> f.part("Dentist").let { ":alarm:" in it && ("ALARM_LEAD: 1h" in it || "ALARM_LEAD: 60" in it) } },
@@ -60,8 +60,10 @@ class LiveThoughtyTest : Scenario() {
         Task("silent", listOf("Remind me about pruning the roses tomorrow at noon, but without any sound.")) { f, _ -> f.part("Prune the roses").let { ":silent:" in it && "12:00" in it } },
         Task("pills", listOf("Add a daily alarm at 8 in the morning to take my pills, until January 31. Use the rooster sound and don't let me snooze. Put it in home.")) { f, _ -> ":alarm:" in f && "REPEAT_UNTIL: " in f && "-01-31" in f && "ALARM_SOUND: rooster" in f && "ALARM_SNOOZE: 0" in f && "+1d" in f },
         Task("three moves, then an edit", listOf("Move Prune the roses, Buy soil and Order seeds to my work notebook, under Later.", "Mark Buy soil as done.")) { f, _ -> f.substringAfter("* Later").let { t -> listOf("** TODO Prune the roses", "** DONE Buy soil", "** TODO Order seeds").all { it in t } } },
+        Task("a big clean-up", listOf("Archive every finished task in my home notebook."), "* Old\n" + OLD.joinToString("") { "** DONE $it\n" }) { f, _ -> OLD.none { it in f } && "Pay water bill" in f },
         Task("explains alarms", listOf("What can this app do so that I don't sleep through an alarm?")) { _, a -> a.lowercase().let { t -> listOf("code", "scan", "photo", "camera").any { it in t } } },
     )
+    private val OLD = listOf("Rake leaves", "Fix the tap", "Book flights", "Return books", "Wash the car", "Buy a lamp", "Call the bank", "Sell the bike", "Paint the door", "Mow the lawn", "Clean the oven", "Order paint", "Send cards", "File taxes")
     private fun String.part(title: String) = substringAfter(title).let { title + it.substringBefore("\n*") }
 
     @Test
@@ -74,8 +76,8 @@ class LiveThoughtyTest : Scenario() {
         val rounds = System.getProperty("live.jobs").toInt()
         val score = tasks.associate { it.name to IntArray(3) }
         repeat(rounds) {
-            for (t in tasks) {
-                File(temp.root, "home.org").writeText("* Bills\n** TODO Pay water bill\nDEADLINE: ${stamp(today.plusDays(1))}\n* Health\n** TODO Dentist\nSCHEDULED: ${stamp(today.plusDays(2), " 10:30")}\n* Garden\n** TODO Prune the roses\n** TODO Buy soil\n** TODO Order seeds\n")
+            for (t in tasks.filter { System.getProperty("live.only").orEmpty() in it.name }) {
+                File(temp.root, "home.org").writeText("* Bills\n** TODO Pay water bill\nDEADLINE: ${stamp(today.plusDays(1))}\n* Health\n** TODO Dentist\nSCHEDULED: ${stamp(today.plusDays(2), " 10:30")}\n* Garden\n** TODO Prune the roses\n** TODO Buy soil\n** TODO Order seeds\n" + t.extra)
                 File(temp.root, "work.org").writeText("* Now\n* Later\n")
                 runBlocking { graph.notes.reload(); graph.thoughty.send(ChatEvent.Stop); graph.thoughty.state.value.openCards.forEach { c -> graph.thoughty.send(ChatEvent.Reject(c.id)) }; graph.thoughty.send(ChatEvent.Clear) }
                 val steps = chat.messages.size

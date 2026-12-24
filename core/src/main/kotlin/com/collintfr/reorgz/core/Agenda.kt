@@ -102,8 +102,8 @@ object Agenda {
      * Sorts the agenda into groups. Tasks due in the next [comingDays] days go into one group at the
      * top, so they don't fill today. 0 turns that group off.
      */
-    fun page(notebooks: List<Notebook>, days: Int, today: LocalDate, comingDays: Int, query: Query? = null): AgendaPage {
-        val all = build(notebooks, today, days, today, query, warningDays = comingDays.toLong())
+    fun page(notebooks: List<Notebook>, days: Int, today: LocalDate, comingDays: Int, query: Query? = null, showDone: Boolean = false): AgendaPage {
+        val all = build(notebooks, today, days, today, query, showDone = showDone, warningDays = comingDays.toLong())
         val now = all.getValue(today)
         val coming = now.filter { it.daysLeft > 0 }
         // A task that repeats stays with the others that repeat, or daily tasks would fill this group.

@@ -97,6 +97,14 @@
     <string name="show_in_notebook">Show in notebook</string>
     <string name="restored">Restored</string>
     <string name="archived">Archived</string>
+    <string name="archive_done">Archive all done tasks</string>
+    <string name="sweep_nothing">There are no done tasks to archive.%1$s</string>
+    <plurals name="sweep_moved"><item quantity="one">Archived %1$d done task.</item><item quantity="other">Archived %1$d done tasks.</item></plurals>
+    <plurals name="sweep_stayed"><item quantity="one">%1$d stays because it holds open tasks.</item><item quantity="other">%1$d stay because they hold open tasks.</item></plurals>
+    <plurals name="with_notes_inside"><item quantity="one">with %1$d note inside</item><item quantity="other">with %1$d notes inside</item></plurals>
+    <string name="show_done">Show done</string>
+    <string name="show_done_tasks">Show done tasks</string>
+    <string name="calendar_widget">Calendar widget</string>
     <string name="deleted">Deleted</string>
     <string name="delete_entry_title">Delete this note?</string>
     <string name="delete_entry_text">This deletes \"%1$s\" and all notes inside it.</string>

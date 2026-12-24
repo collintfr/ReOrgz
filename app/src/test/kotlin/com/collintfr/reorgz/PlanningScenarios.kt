@@ -14,7 +14,10 @@ import com.collintfr.reorgz.ui.ReOrgzTheme
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
@@ -70,8 +73,17 @@ class PlanningScenarios : Scenario() {
     }
 
     @Test
-    fun `you drag a task to another day`() {
-        open("home.org" to "* TODO Paint the fence\nSCHEDULED: ${stamp(today, " 10:00 +1y")}\n")
+    fun `you hide and show done tasks, and drag a task to another day`() {
+        open("home.org" to "* TODO Paint the fence\nSCHEDULED: ${stamp(today, " 10:00 +1y")}\n* DONE Buy a brush\nSCHEDULED: ${stamp(today)}\n")
+        for (place in listOf(Place.Agenda, Place.Calendar())) {
+            screen.runOnIdle { ui.root(place) }
+            see("Paint the fence")
+            assertTrue(!sees("Buy a brush"), "$place")
+            tap("Show done")
+            see("Buy a brush")
+            tap("Show done")
+            until("The done task still shows") { !sees("Buy a brush") }
+        }
         val to = today.withDayOfMonth(if (today.dayOfMonth == 15) 16 else 15)
         screen.runOnIdle { ui.root(Place.Calendar()) }
         val task = screen.onAllNodesWithText("Paint the fence", useUnmergedTree = true).onLast()
@@ -124,6 +136,34 @@ class PlanningScenarios : Scenario() {
     }
 
     @Test
+    fun `you clear out a notebook with swipes and one sweep, and undo each step`() {
+        val start = "* TODO Garden\n** DONE Rake\n** TODO Dig\n* DONE Trip\n** TODO Pack\n* DONE Paint\n** Notes\n* Junk\n"
+        open("home.org" to start)
+        screen.runOnIdle { ui.go(Place.Outline("home.org")) }
+        fun swipe(text: String, way: TouchInjectionScope.() -> Unit) { see(text); screen.onAllNodesWithText(text).onFirst().performTouchInput(way); screen.waitForIdle() }
+        swipe("Junk") { swipeRight(startX = left, endX = left + 700f) }
+        until("The note is still there") { "Junk" !in file() }
+        tap("Undo")
+        until("Undo didn't work") { file() == start }
+        see("Junk")
+        swipe("Paint") { swipeLeft(startX = left + 700f, endX = left) }
+        until("The note isn't in the archive") { "Paint" in file("home.org_archive") && "Paint" !in file() }
+        see("Archived, with 1 note inside")
+        tap("Undo")
+        until("Undo didn't work") { file() == start }
+        // A small move is not a swipe.
+        swipe("Junk") { swipeRight(startX = left, endX = left + 60f) }
+        assertEquals(start, file())
+        tapIcon("Archive all done tasks")
+        see("Archived 2 done tasks. 1 stays because it holds open tasks.")
+        assertEquals("* TODO Garden\n** TODO Dig\n* DONE Trip\n** TODO Pack\n* Junk\n", file())
+        assertTrue(listOf("Rake", "Paint", "Notes").all { it in file("home.org_archive") })
+        picture("sweep")
+        tap("Undo")
+        until("Undo didn't work") { file() == start && file("home.org_archive").isEmpty() }
+    }
+
+    @Test
     fun `the editor warns you about a bad date and saves your text`() {
         open("home.org" to "* One\n")
         screen.runOnIdle { ui.go(Place.Editor("home.org")) }
@@ -145,7 +185,7 @@ class PlanningScenarios : Scenario() {
         tap("Save tags")
         tap("Save note")
         until("The note isn't in the inbox") { "* TODO Buy milk :shop:\n" in file(graph.settings.value.inbox).replace(Regex(" +:"), " :") }
-        assertEquals("shop", graph.settings.value.recentTags.first())
+        until("The tag isn't in the recent ones") { graph.settings.value.recentTags.firstOrNull() == "shop" }
     }
 
     @Test

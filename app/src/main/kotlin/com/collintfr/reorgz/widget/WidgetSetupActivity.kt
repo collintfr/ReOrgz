@@ -41,7 +41,7 @@ import com.collintfr.reorgz.ui.ReOrgzTheme
 import com.collintfr.reorgz.ui.Stepper
 import com.collintfr.reorgz.ui.Toggle
 
-/** Sets the days, rows and text size of one agenda widget. */
+/** Sets how one agenda or calendar widget looks. */
 class WidgetSetupActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -52,10 +52,11 @@ class WidgetSetupActivity : ComponentActivity() {
         setResult(Activity.RESULT_CANCELED, result)
         if (number == AppWidgetManager.INVALID_APPWIDGET_ID) return finish()
         val settings = app.graph.settings
+        val isCalendar = AppWidgetManager.getInstance(this).getAppWidgetInfo(number)?.provider?.className == CalendarWidgetReceiver::class.java.name
         setContent {
             ReOrgzTheme(settings.value) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    WidgetSetup(settings.value.widgets[number] ?: WidgetLook(), settings.value.searches) { look ->
+                    WidgetSetup(settings.value.widgets[number] ?: WidgetLook(), settings.value.searches, isCalendar) { look ->
                         settings.update { it.copy(widgets = it.widgets + (number to look)) }
                         Widgets.update(this)
                         setResult(Activity.RESULT_OK, result)
@@ -69,23 +70,26 @@ class WidgetSetupActivity : ComponentActivity() {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun WidgetSetup(start: WidgetLook, searches: List<SavedSearch>, onSave: (WidgetLook) -> Unit) {
+fun WidgetSetup(start: WidgetLook, searches: List<SavedSearch>, isCalendar: Boolean = false, onSave: (WidgetLook) -> Unit) {
     var look by remember { mutableStateOf(start) }
     Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp)) {
-        Text(stringResource(R.string.agenda_widget), style = MaterialTheme.typography.headlineSmall)
+        Text(stringResource(if (isCalendar) R.string.calendar_widget else R.string.agenda_widget), style = MaterialTheme.typography.headlineSmall)
         Hint(R.string.widget_resize_hint)
-        Heading(R.string.days_to_show)
-        Stepper(look.days, 1..60, pluralStringResource(R.plurals.days, look.days, look.days)) { look = look.copy(days = it) }
-        Heading(R.string.rows_to_show)
-        Stepper(look.rows, 0..50, if (look.rows == 0) stringResource(R.string.all_rows) else pluralStringResource(R.plurals.rows, look.rows, look.rows)) { look = look.copy(rows = it) }
-        Heading(R.string.text_size)
-        Stepper(look.textSize, 10..24, look.textSize.toString()) { look = look.copy(textSize = it) }
-        Toggle(R.string.show_background, look.showBackground) { look = look.copy(showBackground = it) }
-        if (searches.isNotEmpty()) {
-            Heading(R.string.show_only)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(look.search.isEmpty(), { look = look.copy(search = "") }, { Text(stringResource(R.string.all)) })
-                searches.forEach { s -> FilterChip(look.search == s.query, { look = look.copy(search = s.query) }, { Text(s.name) }) }
+        Toggle(R.string.show_done_tasks, look.showDone) { look = look.copy(showDone = it) }
+        if (!isCalendar) {
+            Heading(R.string.days_to_show)
+            Stepper(look.days, 1..60, pluralStringResource(R.plurals.days, look.days, look.days)) { look = look.copy(days = it) }
+            Heading(R.string.rows_to_show)
+            Stepper(look.rows, 0..50, if (look.rows == 0) stringResource(R.string.all_rows) else pluralStringResource(R.plurals.rows, look.rows, look.rows)) { look = look.copy(rows = it) }
+            Heading(R.string.text_size)
+            Stepper(look.textSize, 10..24, look.textSize.toString()) { look = look.copy(textSize = it) }
+            Toggle(R.string.show_background, look.showBackground) { look = look.copy(showBackground = it) }
+            if (searches.isNotEmpty()) {
+                Heading(R.string.show_only)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(look.search.isEmpty(), { look = look.copy(search = "") }, { Text(stringResource(R.string.all)) })
+                    searches.forEach { s -> FilterChip(look.search == s.query, { look = look.copy(search = s.query) }, { Text(s.name) }) }
+                }
             }
         }
         Button({ onSave(look) }, Modifier.fillMaxWidth().padding(top = 20.dp)) { Text(stringResource(R.string.save_widget)) }

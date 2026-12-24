@@ -141,10 +141,12 @@ class Ui(val graph: Graph, val context: Context, val scope: CoroutineScope) {
     fun say(id: Int, vararg values: Any) { scope.launch { snack.showSnackbar(text(id, *values)) } }
 
     /** Tells the user what happened and offers to undo it. */
-    fun sayWithUndo(id: Int, vararg values: Any) {
+    fun sayWithUndo(id: Int, vararg values: Any) = offerUndo(text(id, *values))
+
+    fun offerUndo(message: String) {
         scope.launch {
             snack.currentSnackbarData?.dismiss()
-            if (snack.showSnackbar(text(id, *values), text(R.string.undo), withDismissAction = true, duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) graph.notes.undo()
+            if (snack.showSnackbar(message, text(R.string.undo), withDismissAction = true, duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) graph.notes.undo()
         }
     }
 }

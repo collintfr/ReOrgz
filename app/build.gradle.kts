@@ -75,6 +75,7 @@ android {
                 it.systemProperty("screenshots", System.getProperty("screenshots") ?: "")
                 it.systemProperty("live.agent", System.getProperty("live.agent") ?: "")
                 it.systemProperty("live.jobs", System.getProperty("live.jobs") ?: "")
+                it.systemProperty("live.only", System.getProperty("live.only") ?: "")
                 it.testLogging.showStandardStreams = System.getProperty("live.agent") != null
             }
         }

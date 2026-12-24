@@ -147,6 +147,31 @@ fun Document.archive(index: Int, fileName: String, archive: Document?, now: Loca
     return if (sameFile) Archived(result, result) else Archived(source, result)
 }
 
+/** [archives] holds each archive file that changed. [stayed] counts finished entries with open tasks inside. */
+data class Swept(val source: Document, val archives: Map<String, Document>, val moved: Int, val stayed: Int)
+
+/** Moves every finished entry into its archive. One that still holds an open task stays. */
+fun Document.sweep(fileName: String, archives: Map<String, Document>, now: LocalDateTime): Swept {
+    var source = this
+    val changed = LinkedHashMap<String, Document>()
+    var moved = 0
+    var stayed = 0
+    var i = 0
+    while (i < source.entries.size) {
+        val run = source.subtree(i)
+        // An archive can be a heading in this same file, so leave what is already there.
+        if (source.entries[i].property("ARCHIVE_TIME") != null) { i = run.last + 1; continue }
+        val done = source.entries[i].isDone
+        if (!done || run.any { source.entries[it].isOpen }) { if (done) stayed++; i++; continue }
+        val target = source.archiveTarget(i, fileName).fileName
+        val result = source.archive(i, fileName, changed[target] ?: archives[target], now)
+        source = result.source
+        if (target != fileName) changed[target] = result.archive
+        moved++
+    }
+    return Swept(source, changed, moved, stayed)
+}
+
 /** Moves an archived entry back under its old parent, or to the end of the notebook. */
 fun Document.restore(index: Int, notebook: Document): Archived {
     val root = entries[index]
