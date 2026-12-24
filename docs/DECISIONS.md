@@ -607,7 +607,7 @@ You asked for releases through semantic-release and for update checks in the app
 
 ### 74. Large requests to Thoughty
 
-- **Choice:** Thoughty now knows that one press approves a whole batch. Its instructions tell it to suggest everything at once and not to warn, ask first or split the work. A new suggestion also no longer uses up one of the 16 steps in a request, for the first 100 suggestions.
+- **Choice:** Thoughty now knows that one press approves a whole batch. Its instructions tell it to suggest everything at once and not to warn, ask first or split the work. It can archive, delete or move many notes in one call, and you still get one card for each. A new suggestion also no longer uses up one of the 16 steps in a request, for the first 100 suggestions.
 - **Why:** You asked for the first part. The step limit was a second cause: a model that suggests one change at a time had to stop after about 15.
 - **Other option:** A higher step limit in Thoughty's settings.
 - **To change it later:** Easy

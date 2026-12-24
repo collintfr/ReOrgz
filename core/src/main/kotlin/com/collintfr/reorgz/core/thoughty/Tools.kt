@@ -111,14 +111,22 @@ object Tools {
         ),
         Tool("update_entry", "Suggest a change to an entry. Give only the fields that change.", listOf(Param("id", "The entry id.", true)) + FIELDS),
         Tool(
-            "move_entry", "Suggest moving an entry, with everything under it.",
-            listOf(Param("id", "The entry id.", true), Param("notebook", "The new notebook.", true), Param("parent_id", "The id of the new parent.")),
+            "move_entry", "Suggest moving one or more entries, with everything under them.",
+            listOf(Param("ids", "The ids of all the entries, in one call.", true, type = "array"), Param("notebook", "The new notebook.", true), Param("parent_id", "The id of the new parent.")),
         ),
-        Tool("archive_entry", "Suggest moving an entry to its notebook's archive.", listOf(Param("id", "The entry id.", true))),
-        Tool("delete_entry", "Suggest deleting an entry for good. Prefer archive_entry.", listOf(Param("id", "The entry id.", true))),
+        Tool("archive_entry", "Suggest moving one or more entries to their notebook's archive.", listOf(Param("ids", "The ids of all the entries, in one call.", true, type = "array"))),
+        Tool("delete_entry", "Suggest deleting one or more entries for good. Prefer archive_entry.", listOf(Param("ids", "The ids of all the entries, in one call.", true, type = "array"))),
         Tool("send_reminder", "Send the user a notification.", listOf(Param("text", "The message.", true), Param("at", "When, such as '2026-12-24 10:00'. The default is now."))),
-        Tool("ask_user", "Ask the user one question.", listOf(Param("question", "The question.", true), Param("choices", "Up to four short answers to pick from.", type = "array"))),
+        Tool("ask_user", "Ask the user one question that you need answered. Never use it to get approval, because every suggestion already waits for that.", listOf(Param("question", "The question.", true), Param("choices", "Up to four short answers to pick from.", type = "array"))),
     )
+
+    /** Splits a call about several entries into one call for each, so each one gets its own card. */
+    fun split(call: ToolCall): List<ToolCall> {
+        if (all.firstOrNull { it.name == call.name }?.params?.any { it.name == "ids" } != true) return listOf(call)
+        val a = runCatching { Wire.json.parseToJsonElement(call.arguments) as JsonObject }.getOrNull() ?: return listOf(call)
+        val ids = (a.list("ids") + a.list("id")).map { it.trim(' ', '[', ']') }.filter { it.isNotEmpty() }.distinct()
+        return ids.map { call.copy(arguments = JsonObject(a - "id" + ("ids" to JsonPrimitive(it))).toString()) }.ifEmpty { listOf(call) }
+    }
 
     /** Runs a tool. [notebooks] must not include any that the user hides from the agent. */
     fun run(call: ToolCall, notebooks: List<Notebook>, now: LocalDateTime, setup: Setup = Setup(), ids: IdBook = IdBook(emptyList(), notebooks)): ToolResult {
@@ -176,7 +184,7 @@ object Tools {
                 }, { problem(it.message.orEmpty()) })
             }
             "move_entry" -> {
-                val f = entry("id") ?: return noEntry
+                val f = entry("ids") ?: return noEntry
                 val n = notebook() ?: return noNotebook
                 val parent = parent().getOrElse { return noEntry }
                 val me = f.notebook.ref(f.index)
@@ -187,7 +195,7 @@ object Tools {
                 ToolResult.Propose(Change(ChangeKind.MOVE, n.name, me, parent, before = f.subtreeText()))
             }
             "archive_entry", "delete_entry" -> {
-                val f = entry("id") ?: return noEntry
+                val f = entry("ids") ?: return noEntry
                 if (f.notebook.isArchive && call.name == "archive_entry") return problem("this entry is already in the archive.")
                 val kind = if (call.name == "archive_entry") ChangeKind.ARCHIVE else ChangeKind.DELETE
                 ToolResult.Propose(Change(kind, f.notebook.name, f.notebook.ref(f.index), before = f.subtreeText()))

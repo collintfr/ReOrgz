@@ -195,7 +195,8 @@ class ThoughtyTest {
         app.say("Tidy up")
         app.model(
             call("move_entry", "id" to app.id("Ideas"), "notebook" to "work", "parent_id" to app.id("Later")),
-            call("archive_entry", "id" to app.id("Call Ann")), call("delete_entry", "id" to app.id("Pay rent")),
+            // One call can name several entries, and each gets its own card.
+            ToolCall("many", "archive_entry", """{"ids":["${app.id("Call Ann")}","zzz"]}"""), call("delete_entry", "id" to app.id("Pay rent")),
         )
         listOf(1, 2, 3).forEach { app.send(ChatEvent.Approve(it)) }
         assertEquals("* Later\n** Ideas\n*** Garden\n", app.text("work.org"))
