@@ -26,6 +26,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -47,6 +48,9 @@ class ModelClient(http: OkHttpClient) {
     private val http = http.newBuilder().readTimeout(5, TimeUnit.MINUTES).build()
     private val quick = http.newBuilder().callTimeout(30, TimeUnit.SECONDS).build()
 
+    /** Services that refuse to count tokens. */
+    private val uncounted: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
     private fun url(base: String, path: String): HttpUrl? = (base.trim().trimEnd('/') + "/" + path).toHttpUrlOrNull()
     private fun Request.Builder.sign(key: String) = apply { if (key.isNotBlank()) header("Authorization", "Bearer $key") }
 
@@ -60,10 +64,10 @@ class ModelClient(http: OkHttpClient) {
 
     suspend fun ask(base: String, key: String, model: String, call: ChatEffect.CallModel, firstId: Int, onText: (String) -> Unit): Answer = withContext(Dispatchers.IO) {
         val url = url(base, "chat/completions") ?: return@withContext Answer.Bad(ModelProblem.ADDRESS, base)
-        val body = Wire.request(model, call.system, call.messages, call.nativeTools, stream = true)
         var last: Answer.Bad? = null
         repeat(TRIES) { attempt ->
-            if (attempt > 0) delay((last?.detail?.toLongOrNull() ?: (2L shl attempt)).coerceIn(1, 30) * 1000)
+            if (last != null) delay((last?.detail?.toLongOrNull() ?: (2L shl attempt)).coerceIn(1, 30) * 1000)
+            val body = Wire.request(model, call.system, call.messages, call.nativeTools, stream = true, count = base !in uncounted)
             try {
                 http.newCall(Request.Builder().url(url).sign(key).post(body.toRequestBody(JSON)).build()).await().use { r ->
                     if (r.isSuccessful) {
@@ -85,6 +89,7 @@ class ModelClient(http: OkHttpClient) {
                     val detail = runCatching { Wire.errorIn(Wire.json.parseToJsonElement(text) as JsonObject) }.getOrNull() ?: text.take(200)
                     val noTools = (r.code == 400 || r.code == 404 || r.code == 422 || r.code == 501) && "tool" in detail.lowercase()
                     when {
+                        (r.code == 400 || r.code == 422) && "stream_options" in text && uncounted.add(base) -> return@repeat
                         noTools && call.nativeTools -> return@withContext Answer.NoTools
                         r.code == 401 || r.code == 403 -> return@withContext Answer.Bad(ModelProblem.KEY, detail)
                         r.code == 404 -> return@withContext Answer.Bad(ModelProblem.MODEL, detail)

@@ -178,7 +178,7 @@ fun ThoughtyScreen() {
             // The box sits in the page's bottom slot, so a short message never covers it.
             bottom = {
                 Column(Modifier.windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))) {
-                    if (remember(chat, settings.thoughty) { Thoughty.forgets(chat, settings.thoughty) }) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (chat.from > 0) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Hint(R.string.chat_long, Modifier.weight(1f))
                         TextButton({ newChat() }) { Text(stringResource(R.string.new_chat)) }
                     }

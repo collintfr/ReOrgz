@@ -17,11 +17,21 @@ data class ThoughtySettings(
     val quietFromHour: Int = 22, val quietToHour: Int = 8, val remindersPerDay: Int = 5,
     /** Days between reviews. 0 turns reviews off. */
     val reviewEveryDays: Int = 0, val reviewHour: Int = 18,
-    /** How many times the model may look things up for one request, and how much of the chat it gets. */
-    val maxSteps: Int = 16, val maxCharacters: Int = 60_000,
+    /** How many times the model may look things up for one request. */
+    val maxSteps: Int = 16,
+    /** The most tokens that the model can hold: the instructions, the chat and its answer. */
+    val contextTokens: Int = 32_768,
+    /** The most tokens for one turn: a message, and all that Thoughty reads and writes to answer it. */
+    val turnTokens: Int = 16_384,
     val voiceUrl: String = "", val voiceModel: String = "whisper-1",
 ) {
+    /** The tokens for a request. The rest of the context is for the answer. */
+    val room: Int get() = contextTokens - minOf(contextTokens / 4, 8_192)
+
     companion object {
+        /** The instructions and the tools alone need several thousand tokens. */
+        val CONTEXT = 16_000..10_000_000
+        val TURN = 2_000..10_000_000
         const val DEFAULT_INSTRUCTIONS =
             "Help me plan my days and keep my notes in order. Be brief and practical. " +
                 "Put new entries in the notebook and under the heading that fit best. " +
@@ -63,7 +73,12 @@ data class Chat(
     val kind: ChatKind = ChatKind.USER,
     /** The name of the scheduled task that made this chat. */
     val name: String = "",
+    /** The first message that the model still gets. */
+    val from: Int = 0,
+    /** Characters in one token. The server's own counts correct this first guess. */
+    val perToken: Double = 3.0,
 ) {
+    fun tokens(characters: Int): Int = (characters / perToken).toInt()
     /** The first thing the user said, or the reminder that started the chat. */
     val title: String get() = name.ifEmpty { null } ?: messages.firstOrNull { it.role == (if (kind == ChatKind.SCHEDULED) Role.ASSISTANT else Role.USER) && !it.hidden }?.text.orEmpty()
     val openCards: List<Card> get() = cards.filter { it.status == CardStatus.OPEN }
@@ -127,8 +142,11 @@ object Thoughty {
         chat: Chat, event: ChatEvent, notebooks: List<Notebook>, settings: ThoughtySettings, now: LocalDateTime, setup: Setup,
     ): Pair<Chat, List<ChatEffect>> {
         val visible = visible(notebooks, settings)
-        fun ask(c: Chat): Pair<Chat, List<ChatEffect>> = c.copy(phase = Phase.THINKING, error = "") to
-            listOf(ChatEffect.CallModel(system(settings, visible, now, setup), trim(c.messages, settings.maxCharacters), c.nativeTools))
+        val system = system(settings, visible, setup)
+        fun ask(c: Chat): Pair<Chat, List<ChatEffect>> {
+            val from = cut(c, fixed(system, c.nativeTools), settings)
+            return c.copy(phase = Phase.THINKING, error = "", from = from) to listOf(ChatEffect.CallModel(system, c.messages.drop(from), c.nativeTools))
+        }
 
         return when (event) {
             is ChatEvent.Said -> {
@@ -143,7 +161,7 @@ object Thoughty {
                     if (related.isEmpty()) null else "The next message may be about these entries:\n$related",
                 ).map { Message(Role.USER, it, hidden = true) }
                 ask(chat.copy(
-                    messages = chat.messages + hidden + Message(Role.USER, event.text.trim()), steps = 0, request = chat.request + 1,
+                    messages = chat.messages + clock(now) + hidden + Message(Role.USER, event.text.trim()), steps = 0, request = chat.request + 1,
                     cards = chat.cards.map { if (it in open) it.copy(status = CardStatus.CANCELED) else it },
                     ids = ids.known, id = chat.id.ifEmpty { stamp(now) }, last = now,
                 ))
@@ -154,11 +172,11 @@ object Thoughty {
                 val gone = chat.messages.drop(at)
                 val calls = gone.flatMap { m -> m.calls.map { it.id } }.toSet()
                 // Keep the notes about approved changes, because those changes are still in the files.
-                val kept = chat.messages.take(at) + gone.filter { it.hidden }
+                val kept = chat.messages.take(at) + gone.filter { it.hidden && !it.starts }
                 val cards = chat.cards.filter { it.callId !in calls || it.status == CardStatus.APPROVED }
                 act(chat.copy(messages = kept, cards = cards, phase = Phase.READY), ChatEvent.Said(event.text), notebooks, settings, now, setup)
             }
-            is ChatEvent.Replied -> replied(chat, event.reply, visible, settings, now, setup, ::ask)
+            is ChatEvent.Replied -> replied(chat, event.reply, visible, settings, now, setup, system, ::ask)
             is ChatEvent.Failed ->
                 if (chat.phase != Phase.THINKING) chat to emptyList() else chat.copy(phase = Phase.FAILED, error = event.message) to emptyList()
             ChatEvent.NoToolSupport ->
@@ -196,21 +214,40 @@ object Thoughty {
             is ChatEvent.Reject -> {
                 val card = chat.openCards.firstOrNull { it.id == event.card } ?: return chat to emptyList()
                 val why = event.reason.trim()
-                val closed = chat.close(card, CardStatus.REJECTED, why, "The user rejected suggestion ${card.id}." + if (why.isEmpty()) "" else " Reason: $why")
+                val asks = why.isNotEmpty() && chat.phase != Phase.THINKING
+                val closed = (if (asks) chat.copy(messages = chat.messages + clock(now)) else chat).close(card, CardStatus.REJECTED, why, "The user rejected suggestion ${card.id}." + if (why.isEmpty()) "" else " Reason: $why")
                 // A reason is a request for something better, so ask the model again.
-                if (why.isEmpty() || chat.phase == Phase.THINKING) closed to emptyList() else ask(closed.copy(steps = 0, last = now))
+                if (asks) ask(closed.copy(steps = 0, last = now)) else closed to emptyList()
             }
             is ChatEvent.Answer -> {
                 val card = chat.openCards.firstOrNull { it.id == event.card && it.question != null } ?: return chat to emptyList()
                 if (event.text.isBlank()) return chat to emptyList()
-                val closed = chat.close(card, CardStatus.APPROVED, event.text.trim(), "The user answered \"${card.question}\": ${event.text.trim()}")
-                if (chat.phase == Phase.THINKING) closed to emptyList() else ask(closed.copy(steps = 0, last = now))
+                val asks = chat.phase != Phase.THINKING
+                val closed = (if (asks) chat.copy(messages = chat.messages + clock(now)) else chat).close(card, CardStatus.APPROVED, event.text.trim(), "The user answered \"${card.question}\": ${event.text.trim()}")
+                if (asks) ask(closed.copy(steps = 0, last = now)) else closed to emptyList()
             }
             ChatEvent.Stop -> chat.copy(phase = Phase.READY) to emptyList()
-            ChatEvent.Retry -> if (chat.phase == Phase.FAILED && chat.messages.isNotEmpty()) ask(chat) else chat to emptyList()
-            ChatEvent.Clear -> Chat(nativeTools = chat.nativeTools, reminders = chat.reminders) to emptyList()
+            ChatEvent.Retry -> {
+                if (chat.phase != Phase.FAILED || chat.messages.isEmpty()) return chat to emptyList()
+                // This goes on with the same turn, so the new time doesn't start another one.
+                val time = clock(now).copy(starts = false)
+                ask(if (chat.messages.lastOrNull { it.hidden && it.text.startsWith(NOW) }?.text == time.text) chat else chat.copy(messages = chat.messages + time))
+            }
+            ChatEvent.Clear -> Chat(nativeTools = chat.nativeTools, reminders = chat.reminders, perToken = chat.perToken) to emptyList()
         }
     }
+
+    /**
+     * The time, for the model only. It comes with each message and never changes after that. In the
+     * instructions, it would make the server read the whole chat again every minute.
+     */
+    private fun clock(now: LocalDateTime): Message {
+        fun day(d: LocalDateTime) = d.dayOfWeek.name.lowercase().replaceFirstChar { it.uppercase() }
+        // Small models often get the date of a weekday wrong, so list them.
+        val next = (1L..7).map { now.plusDays(it) }.joinToString { "${day(it)} ${it.toLocalDate()}" }
+        return Message(Role.USER, "$NOW ${now.toLocalDate()} ${day(now)}, ${now.toLocalTime().withSecond(0).withNano(0)}.\nNext days: $next.", hidden = true, starts = true)
+    }
+    private const val NOW = "Now:"
 
     /** Points the ids and the other open cards at the new place of each note. */
     private fun Chat.follow(before: List<Notebook>, done: Applied.Done): Chat {
@@ -241,13 +278,15 @@ object Thoughty {
     )
 
     private fun replied(
-        chat: Chat, reply: Reply, notebooks: List<Notebook>, settings: ThoughtySettings, now: LocalDateTime, setup: Setup,
+        chat: Chat, reply: Reply, notebooks: List<Notebook>, settings: ThoughtySettings, now: LocalDateTime, setup: Setup, system: String,
         ask: (Chat) -> Pair<Chat, List<ChatEffect>>,
     ): Pair<Chat, List<ChatEffect>> {
         // The user pressed stop while the model was still writing.
         if (chat.phase != Phase.THINKING) return chat to emptyList()
         if (reply.text.isBlank() && reply.calls.isEmpty()) return chat.copy(phase = Phase.FAILED, error = "") to emptyList()
-        var c = chat.copy(messages = chat.messages + Message(Role.ASSISTANT, reply.text, reply.calls, reasoning = reply.reasoning))
+        val fixed = fixed(system, chat.nativeTools)
+        val measured = if (reply.tokens > 0) (fixed + size(chat.messages.drop(chat.from))).toDouble() / reply.tokens else 0.0
+        var c = chat.copy(perToken = if (measured in LIKELY) measured else chat.perToken, messages = chat.messages + Message(Role.ASSISTANT, reply.text, reply.calls, reasoning = reply.reasoning))
         val effects = mutableListOf<ChatEffect>()
         val ids = IdBook(chat.ids, notebooks)
         for (call in reply.calls) {
@@ -282,6 +321,7 @@ object Thoughty {
         }
         c = c.copy(ids = ids.known)
         if (reply.calls.isEmpty()) return c.copy(phase = Phase.READY) to effects
+        if (isFull(c, fixed, settings)) return c.copy(phase = Phase.READY) to effects
         // A new suggestion is progress, so it doesn't use up a step. Small models make them one at a time.
         val progress = c.cards.size > chat.cards.size && c.cards.count { it.request == c.request } < MAX_SUGGESTIONS
         if (!progress && c.steps + 1 >= settings.maxSteps) return c.copy(phase = Phase.READY) to effects
@@ -305,11 +345,10 @@ object Thoughty {
         return at.takeIf { sent.count { it.at.toLocalDate() == at.toLocalDate() } < s.remindersPerDay }
     }
 
-    fun system(settings: ThoughtySettings, notebooks: List<Notebook>, now: LocalDateTime, setup: Setup = Setup()): String = buildString {
+    /** Nothing here may change from one message to the next, or the server must read the whole chat again. */
+    fun system(settings: ThoughtySettings, notebooks: List<Notebook>, setup: Setup = Setup()): String = buildString {
         appendLine("You are Thoughty, the assistant in ReOrgz, an app for org-mode notes and tasks.")
-        appendLine("Now: ${now.toLocalDate()} ${now.dayOfWeek.name.lowercase().replaceFirstChar { it.uppercase() }}, ${now.toLocalTime().withSecond(0).withNano(0)}.")
-        // Small models often get the date of a weekday wrong, so list them.
-        appendLine("Next days: " + (1L..7).map { now.toLocalDate().plusDays(it) }.joinToString { "${it.dayOfWeek.name.lowercase().replaceFirstChar { c -> c.uppercase() }} $it" } + ".")
+        appendLine("The latest message that starts with '$NOW' gives the current date and time.")
         appendLine("Notebooks: ${notebooks.filterNot { it.isArchive }.joinToString { it.name }.ifEmpty { "none" }}.")
         notebooks.filter { it.isArchive }.let { old -> if (old.isNotEmpty()) appendLine("Archives, with finished and older notes: ${old.joinToString { it.name }}.") }
         appendLine()
@@ -372,21 +411,37 @@ object Thoughty {
         return last.toLocalDate().plusDays(settings.reviewEveryDays.toLong()).atTime(time)
     }
 
-    /** True if the chat is so long that the model no longer gets its first messages. */
-    fun forgets(chat: Chat, settings: ThoughtySettings): Boolean = trim(chat.messages, settings.maxCharacters).size < chat.messages.size
+    private fun size(messages: List<Message>): Int = messages.sumOf { m -> MARKS + m.text.length + m.calls.sumOf { MARKS + it.name.length + it.arguments.length } }
 
-    /** Drops the oldest messages. Never splits a tool call from its result. */
-    private fun trim(messages: List<Message>, keep: Int): List<Message> {
-        var size = 0
-        var start = messages.size
-        while (start > 0) {
-            size += messages[start - 1].let { m -> m.text.length + m.calls.sumOf { it.arguments.length } }
-            if (size > keep && start < messages.size) break
-            start--
-        }
-        while (start < messages.size && start > 0 && messages[start].role != Role.USER) start++
-        // Every message in one long turn matters more than the limit.
-        if (start == messages.size) start = messages.indexOfLast { it.role == Role.USER }.coerceAtLeast(0)
-        return messages.drop(start)
+    /** The size of the part that every request starts with: the instructions and the tools. */
+    private fun fixed(system: String, nativeTools: Boolean): Int = Wire.request("", system, emptyList(), nativeTools, stream = false).length
+
+    /** Where the latest turn starts. Chats from older versions don't mark their turns. */
+    private fun turnStart(messages: List<Message>): Int =
+        messages.indexOfLast { it.starts }.takeIf { it >= 0 } ?: messages.indexOfLast { it.role == Role.USER && !it.hidden }.coerceAtLeast(0)
+
+    /**
+     * Finds the first message to send. Servers keep their work on the start of a request, and must
+     * redo it when that start changes. So this drops nothing until the context is full, and then
+     * drops half at once. It cuts only between turns, so a tool call keeps its result.
+     */
+    private fun cut(chat: Chat, fixed: Int, settings: ThoughtySettings): Int {
+        val messages = chat.messages
+        val from = chat.from.coerceIn(0, messages.size)
+        fun tokens(start: Int) = chat.tokens(fixed + size(messages.drop(start)))
+        if (tokens(from) <= settings.room) return from
+        val last = turnStart(messages)
+        return messages.indices.firstOrNull { it in (from + 1)..last && messages[it].starts && tokens(it) <= settings.room / 2 } ?: maxOf(from, last)
     }
+
+    /** True if the latest turn has used its own limit, or all the space in the context. */
+    private fun isFull(chat: Chat, fixed: Int, settings: ThoughtySettings): Boolean {
+        val turn = size(chat.messages.drop(turnStart(chat.messages)))
+        return chat.tokens(turn) > settings.turnTokens || chat.tokens(fixed + turn) > settings.room
+    }
+
+    /** Roughly what the chat format adds around each message and tool call. */
+    private const val MARKS = 30
+    /** A count outside this range is wrong. Some servers count only the text that they didn't have yet. */
+    private val LIKELY = 0.5..8.0
 }

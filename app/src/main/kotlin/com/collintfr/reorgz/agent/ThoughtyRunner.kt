@@ -64,7 +64,7 @@ class ThoughtyRunner(
             val old = Thoughty.step(chat.value, ChatEvent.Stop, notes.notebooks.value, settings(), clock(), setup()).first
             if (old.title.isNotEmpty()) files.save(old.copy(id = old.id.ifEmpty { "chat-" + clock().toString().filter { it.isLetterOrDigit() } }, last = old.last ?: clock()))
             // These belong to Thoughty as a whole, not to one chat.
-            chat.update { new.copy(reminders = old.reminders, nativeTools = old.nativeTools) }
+            chat.update { new.copy(reminders = old.reminders, nativeTools = old.nativeTools, perToken = old.perToken) }
             if (new.id.isNotEmpty()) files.delete(new.id)
             list(files.all())
         }

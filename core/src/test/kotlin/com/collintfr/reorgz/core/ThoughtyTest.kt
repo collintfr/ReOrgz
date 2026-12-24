@@ -266,6 +266,16 @@ class ThoughtyTest {
         assertEquals(60, app.chat.openCards.size)
         repeat(60) { app.model(call("create_entry", "notebook" to "home", "title" to "More $it")) }
         assertEquals(Phase.READY, app.chat.phase)
+        // One turn has its own limit, however much the whole chat may hold.
+        fun steps(turn: Int, context: Int) = App(listOf(book(home)), settings.copy(maxSteps = 50, turnTokens = turn, contextTokens = context)).run {
+            say("x".repeat(3000)); model(text = "ok"); say("Loop")
+            repeat(60) { model(call("agenda", "note" to "y".repeat(3000))) }
+            assertEquals(Phase.READY, chat.phase)
+            calls.size - 1
+        }
+        assertTrue(steps(5_000, 500_000) in 4..6)
+        assertEquals(50, steps(400_000, 500_000))
+        assertTrue(steps(400_000, 32_000) < 25)
     }
 
     @Test
@@ -524,11 +534,20 @@ class ThoughtyTest {
         app.model(call("agenda"))
         val c = app.calls.last()
         val native = Json.parseToJsonElement(Wire.request("m", c.system, c.messages, nativeTools = true, stream = true)).jsonObject
-        assertEquals(listOf("system", "user", "assistant", "tool"), native["messages"]!!.jsonArray.map { (it.jsonObject["role"] as JsonPrimitive).content })
+        assertEquals(listOf("system", "user", "user", "assistant", "tool"), native["messages"]!!.jsonArray.map { (it.jsonObject["role"] as JsonPrimitive).content })
         assertEquals(Tools.all.size, native["tools"]!!.jsonArray.size)
         val plain = Json.parseToJsonElement(Wire.request("m", c.system, c.messages, nativeTools = false, stream = false)).jsonObject
         assertNull(plain["tools"])
         assertTrue(plain["messages"]!!.jsonArray.none { "tool_calls" in it.jsonObject || (it.jsonObject["role"] as JsonPrimitive).content == "tool" })
+
+        // Servers keep their work on the start of a request, so each request must start with the last one.
+        app.model(ToolCall("q", "ask_user", """{"question":"Why?"}"""))
+        app.model(text = "Done.")
+        val events = listOf(ChatEvent.Answer(1, "Because"), ChatEvent.Failed("offline"), ChatEvent.Retry, ChatEvent.Replied(Reply("Good.", emptyList())), ChatEvent.Said("Bye"))
+        for (e in events) { app.now = app.now.plusHours(9); app.send(e) }
+        app.calls.zipWithNext { a, b -> assertEquals(a.system to a.messages, b.system to b.messages.take(a.messages.size)) }
+        val time = app.calls.last().messages.last { it.text.startsWith("Now:") }.text
+        assertTrue("${app.now.toLocalDate()}" in time.lines().first() && "${app.now.toLocalTime()}" in time, time)
     }
 
     @Test
@@ -540,8 +559,8 @@ class ThoughtyTest {
             """data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"ys\":3}"}}]}}]}""", "data: [DONE]",
         ).joinToString("") { streamed.line(it) }
         assertEquals("Let me look.", shown)
-        val thinks = Wire.Collector().apply { line("""data: {"choices":[{"delta":{"reasoning_content":"Hmm. "}}]}"""); line("""data: {"choices":[{"delta":{"content":"<think>Maybe</think>Yes"}}]}""") }
-        assertEquals(Reply("Yes", emptyList(), "Hmm. Maybe"), thinks.reply(1))
+        val thinks = Wire.Collector().apply { line("""data: {"choices":[{"delta":{"reasoning_content":"Hmm. "}}]}"""); line("""data: {"choices":[{"delta":{"content":"<think>Maybe</think>Yes"}}]}"""); line("""data: {"choices":[],"usage":{"prompt_tokens":70}}""") }
+        assertEquals(Reply("Yes", emptyList(), "Hmm. Maybe", 70), thinks.reply(1))
         assertEquals(Reply("Let me look.", listOf(ToolCall("a", "agenda", """{"days":3}"""))), streamed.reply(1))
 
         val whole = Wire.Collector().apply { line("""{"choices":[{"message":{"content":null,"tool_calls":[{"id":"b","function":{"name":"agenda","arguments":{"days":1}}}]}}]}""") }
@@ -571,14 +590,25 @@ class ThoughtyTest {
 
     @Test
     fun `long chats drop old messages but keep tool calls with their results`() {
-        val app = App(listOf(book(home)), settings.copy(maxCharacters = 30_000))
-        repeat(12) { app.say("x".repeat(9000)); app.model(call("agenda")); app.model(text = "ok") }
-        val sent = app.calls.last().messages
-        assertTrue(sent.sumOf { it.text.length } in 18_000..32_000)
-        assertEquals(Role.USER, sent.first().role)
-        val made = sent.flatMap { m -> m.calls.map { it.id } }
-        assertEquals(made, sent.mapNotNull { it.callId })
-        assertTrue(Thoughty.forgets(app.chat, app.s) && !Thoughty.forgets(app.chat, settings.copy(maxCharacters = 500_000)))
+        fun size(c: ChatEffect.CallModel) = Wire.request("", c.system, c.messages, nativeTools = true, stream = false).length
+        // The server counts the tokens, and its count decides how much of the chat fits.
+        fun play(context: Int, perToken: Int) = App(listOf(book(home)), settings.copy(contextTokens = context)).also { app ->
+            fun count() = size(app.calls.last()) / perToken
+            repeat(30) { app.say("x".repeat(9000)); app.send(ChatEvent.Replied(Reply("", listOf(call("agenda")), tokens = count()))); app.send(ChatEvent.Replied(Reply("ok", emptyList(), tokens = count()))) }
+        }
+        for (perToken in listOf(2, 4)) {
+            val app = play(40_000, perToken)
+            assertTrue(app.calls.drop(2).all { size(it) / perToken <= app.s.room * 1.02 })
+            for (c in app.calls) {
+                assertTrue(c.messages.first().text.startsWith("Now:"))
+                assertEquals(c.messages.flatMap { m -> m.calls.map { it.id } }, c.messages.mapNotNull { it.callId })
+            }
+            // Each cut makes the server read the chat again, so cuts are rare.
+            val cuts = app.calls.zipWithNext().count { (a, b) -> a.messages.first() != b.messages.first() || b.messages.size < a.messages.size }
+            assertTrue(cuts in 1..8, "$cuts")
+            assertTrue(app.chat.from > 0)
+        }
+        assertEquals(0, play(500_000, 4).chat.from)
     }
 
     @Test

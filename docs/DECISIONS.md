@@ -28,7 +28,7 @@ They approved [77 to 88](#changes-after-130) for version 1.4.0, and changed 78 a
 
 ### 2. Limits on Thoughty
 
-- **Choice:** You can set every limit in the app. At first, Thoughty sends at most 5 reminders a day and none from 22:00 to 8:00. It takes 16 steps for each request and gets about 60,000 characters of the chat.
+- **Choice:** You can set every limit in the app. At first, Thoughty sends at most 5 reminders a day and none from 22:00 to 8:00. It takes 16 steps for each request. Decisions 90 and 91 cover how much text it gets.
 - **Why:** You asked to set all of the limits yourself.
 - **To change it later:** Easy
 - **Status:** Changed as you asked
@@ -389,7 +389,7 @@ Your changes to the first 39 led to these choices.
 
 ### 47. The range of Thoughty's limits
 
-- **Choice:** You can set 4 to 50 steps and 10,000 to 500,000 characters.
+- **Choice:** You can set 4 to 50 steps. Decision 91 has the limits in tokens, which replace the one in characters.
 - **Why:** Lower values break most requests. Higher ones are more than most models accept.
 - **Other option:** Any number.
 - **To change it later:** Easy
@@ -730,5 +730,29 @@ These come from your notes on versions 1.2.0 and 1.3.0.
 - **Choice:** If you ask Thoughty to remind you "in 20 minutes", the reminder comes then, even in quiet hours. Other reminders still wait until quiet hours end.
 - **Why:** You chose that exact time a moment ago.
 - **Other option:** Moving these to the end of quiet hours too.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 89. The time comes with each message
+
+- **Choice:** Each message you send brings the date and time with it. Before, they stood at the top of Thoughty's instructions.
+- **Why:** You asked for this. A model server keeps its work on the start of a request, and must redo everything after the first change. The clock changed that start every minute, so a home model had to read the whole chat again.
+- **Other option:** Only the date in the instructions, which would still change once a day.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 90. A full chat loses its oldest half at once
+
+- **Choice:** When a chat fills the model's context, Thoughty forgets the oldest turns until half of the space is free. It then forgets nothing until the chat is full again.
+- **Why:** Before, a long chat lost its oldest message each time, so the server had to read the rest again on every turn.
+- **Other option:** Forgetting as little as possible, which keeps more of the chat but makes every turn slow.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 91. Limits in tokens, for the whole chat and for each turn
+
+- **Choice:** There are two limits, and you type both. The overall limit is the model's context length, 32,768 tokens at first. ReOrgz keeps a quarter of it free for the answer, up to 8,192 tokens. The limit for each turn is 16,384 tokens at first, and covers your message and all that Thoughty reads and writes to answer it. At that limit, Thoughty stops, as it does after its last step. ReOrgz uses the server's own count of tokens to correct its estimate. The old limit in characters is gone, and its value doesn't carry over.
+- **Why:** You asked for limits that fit how models work, and for one limit for each turn and one for the whole chat.
+- **Other option:** Reading the context length from the server. Many servers don't give it, or give the most that the model supports instead of what you set.
 - **To change it later:** Easy
 - **Status:** Approved
