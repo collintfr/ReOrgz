@@ -8,7 +8,7 @@ They approved 1 to 39, some with changes, and then approved
 [51 to 55](#releases-and-updates) cover releases and updates, and they approved those too.
 They later approved [56](#56-a-merge-doesnt-repeat-checks), which makes releases faster.
 
-**58 to 70 are new and wait for a review.** They're under
+They then approved 58 to 70, which came from their first days with the app. They're under
 [Changes after your first days with the app](#changes-after-your-first-days-with-the-app).
 
 ## The ones that affect you most
@@ -481,7 +481,7 @@ You asked for releases through semantic-release and for update checks in the app
 - **Why:** You asked for this. It replaces decision 4.
 - **Other option:** Keeping a copy in the inbox each time.
 - **To change it later:** Easy
-- **Status:** To review
+- **Status:** Approved
 
 ### 59. Some colors never follow your phone
 
@@ -489,7 +489,7 @@ You asked for releases through semantic-release and for update checks in the app
 - **Why:** You asked for colors that stand out and keep their meaning. This adds to decision 13.
 - **Other option:** All colors from the phone.
 - **To change it later:** Easy
-- **Status:** To review
+- **Status:** Approved
 
 ### 60. A task under "Coming up" also shows on its own day
 
@@ -497,7 +497,7 @@ You asked for releases through semantic-release and for update checks in the app
 - **Why:** Each later day stays complete, and daily tasks don't fill the top.
 - **Other option:** Showing it only at the top.
 - **To change it later:** Easy
-- **Status:** To review
+- **Status:** Approved
 
 ### 61. A late task that repeats stays under "Repeating"
 
@@ -505,7 +505,7 @@ You asked for releases through semantic-release and for update checks in the app
 - **Why:** One missed daily task would otherwise fill that section each morning.
 - **Other option:** Every late task in the red section.
 - **To change it later:** Easy
-- **Status:** To review
+- **Status:** Approved
 
 ### 62. Approving a card keeps your own changes
 
@@ -513,7 +513,7 @@ You asked for releases through semantic-release and for update checks in the app
 - **Why:** Cards often failed because one word was different.
 - **Other option:** Expiring after any change.
 - **To change it later:** Easy
-- **Status:** To review
+- **Status:** Approved
 
 ### 63. Your next message cancels open cards and questions
 
@@ -521,7 +521,7 @@ You asked for releases through semantic-release and for update checks in the app
 - **Why:** You asked for this. A question counts too, because your message is usually the answer.
 - **Other option:** Leaving questions open.
 - **To change it later:** Easy
-- **Status:** To review
+- **Status:** Approved
 
 ### 64. Chats stay on the phone until you delete them
 
@@ -529,7 +529,7 @@ You asked for releases through semantic-release and for update checks in the app
 - **Why:** Chats can hold private notes.
 - **Other option:** Deleting chats after some time, or saving them as org files.
 - **To change it later:** Easy
-- **Status:** To review
+- **Status:** Approved
 
 ### 65. "Reject" sends no reason unless you ask for it
 
@@ -537,7 +537,7 @@ You asked for releases through semantic-release and for update checks in the app
 - **Why:** Two buttons keep the card simple.
 - **Other option:** Asking for a reason each time.
 - **To change it later:** Easy
-- **Status:** To review
+- **Status:** Approved
 
 ### 66. Thoughty can't drop an alarm by accident
 
@@ -545,7 +545,7 @@ You asked for releases through semantic-release and for update checks in the app
 - **Why:** Models often send a new list of tags and forget the old ones.
 - **Other option:** Letting the new tags replace everything.
 - **To change it later:** Easy
-- **Status:** To review
+- **Status:** Approved
 
 ### 67. A notebook's color and icon go into its org file
 
@@ -553,7 +553,7 @@ You asked for releases through semantic-release and for update checks in the app
 - **Why:** Your other devices then show the same look.
 - **Other option:** Saving them only on the phone.
 - **To change it later:** Easy
-- **Status:** To review
+- **Status:** Approved
 
 ### 68. What counts as new or changed
 
@@ -561,7 +561,7 @@ You asked for releases through semantic-release and for update checks in the app
 - **Why:** Your own changes need no mark, and a new notebook would light up completely.
 - **Other option:** Keeping marks until you open each note.
 - **To change it later:** Easy
-- **Status:** To review
+- **Status:** Approved
 
 ### 69. While you drag in the calendar, the month covers the list
 
@@ -569,7 +569,7 @@ You asked for releases through semantic-release and for update checks in the app
 - **Why:** The day you want may be far up the page. A small shake must not change a date.
 - **Other option:** Dragging only while the month is on the screen.
 - **To change it later:** Easy
-- **Status:** To review
+- **Status:** Approved
 
 ### 70. Thoughty sees notes that match your message, and picks the notebook
 
@@ -577,4 +577,4 @@ You asked for releases through semantic-release and for update checks in the app
 - **Why:** Small models forget to search. They then add the same task twice or ask about things your notes already say.
 - **Other option:** Letting the model search on its own.
 - **To change it later:** Easy
-- **Status:** To review
+- **Status:** Approved
