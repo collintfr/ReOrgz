@@ -13,7 +13,7 @@ They then approved 58 to 70, which came from their first days with the app. They
 
 They approved 71 to 75 for version 1.2.0. Those are at the end of that section.
 
-**76 is new and waits for a review.** It comes last in that section.
+They then approved 76, which comes last in that section.
 
 ## The ones that affect you most
 
@@ -629,4 +629,4 @@ You asked for releases through semantic-release and for update checks in the app
 - **Why:** You asked for this. Without your archives, Thoughty misses much of what happened before.
 - **Other option:** Looking in archives only when your message names them.
 - **To change it later:** Easy
-- **Status:** To review
+- **Status:** Approved
