@@ -12,7 +12,8 @@ Tests exist to find real problems. If a test never catches anything, delete it.
 | Emulator, once a week | An alarm, a restart, and another alarm | 2 tests, 8 minutes |
 
 Every push skips Android's code check (lint) and the slow alarm tests. Run them before you change how
-alarms work: open **Actions > Check** on GitHub and press **Run workflow**.
+alarms work. To start both, open **Actions > Check** on GitHub and press **Run workflow**. To start
+only the alarm tests, push a commit with `[slow tests]` in its message.
 
 Going over a limit isn't allowed without a reason in `docs/DECISIONS.md`. First look for a
 test to remove or join with another.
