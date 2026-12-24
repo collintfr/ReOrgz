@@ -321,7 +321,8 @@ fun ColumnScope.ThoughtyParts(all: Boolean) {
     Heading(R.string.limits)
     Hint(R.string.limits_hint)
     Stepper(s.maxSteps, 4..50, pluralStringResource(R.plurals.steps, s.maxSteps, s.maxSteps), 2) { change(s.copy(maxSteps = it)) }
-    Stepper(s.maxCharacters, 10_000..500_000, pluralStringResource(R.plurals.characters, s.maxCharacters, s.maxCharacters), 10_000) { change(s.copy(maxCharacters = it)) }
+    TokenField(R.string.context_tokens, R.string.context_tokens_hint, s.contextTokens, ThoughtySettings.CONTEXT) { change(s.copy(contextTokens = it)) }
+    TokenField(R.string.turn_tokens, R.string.turn_tokens_hint, s.turnTokens, ThoughtySettings.TURN) { change(s.copy(turnTokens = it)) }
 
     if (all) {
         Heading(R.string.voice_notes)
@@ -356,5 +357,15 @@ fun StopWaysScreen() {
         Heading(R.string.items)
         data.items.forEach { i -> ListItem({ Text(i.name) }, supportingContent = { Text(i.words.joinToString(" "), maxLines = 1) }, trailingContent = { Press(Icons.Default.Delete, R.string.delete) { ui.graph.alarms.deleteItem(i.name) } }) }
         OutlinedButton({ ui.go(Place.Learn(code = false)) }) { Text(stringResource(R.string.add_item)) }
+    }
+}
+
+/** Saves a number only while it is in [range], so half of a number does no harm. */
+@Composable
+private fun TokenField(label: Int, hint: Int, value: Int, range: IntRange, onChange: (Int) -> Unit) {
+    var typed by remember { mutableStateOf(value.toString()) }
+    Field(label, typed, hint, number = true) { text ->
+        typed = text.filter { it.isDigit() }
+        typed.toIntOrNull()?.takeIf { it in range }?.let(onChange)
     }
 }

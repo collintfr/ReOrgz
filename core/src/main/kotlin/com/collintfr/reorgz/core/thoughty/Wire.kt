@@ -28,9 +28,12 @@ data class Message(
     val role: Role, val text: String, val calls: List<ToolCall> = emptyList(), val callId: String? = null, val hidden: Boolean = false,
     /** What the model thought before it answered. It goes to the screen, never back to the model. */
     val reasoning: String = "",
+    /** The first message of a turn. Long chats get cut only here. */
+    val starts: Boolean = false,
 )
 
-data class Reply(val text: String, val calls: List<ToolCall>, val reasoning: String = "")
+/** [tokens] is the size of the request, as the server counts it, or 0 if it doesn't say. */
+data class Reply(val text: String, val calls: List<ToolCall>, val reasoning: String = "", val tokens: Int = 0)
 
 /** Turns messages into the OpenAI chat format and back. Most services and local servers accept it. */
 object Wire {
@@ -38,11 +41,12 @@ object Wire {
 
     /**
      * [nativeTools] is false for models that can't call tools. Those get the tool list in the
-     * instructions and answer with a JSON block.
+     * instructions and answer with a JSON block. [count] asks a streaming server for the number of tokens.
      */
-    fun request(model: String, system: String, messages: List<Message>, nativeTools: Boolean, stream: Boolean): String = buildJsonObject {
+    fun request(model: String, system: String, messages: List<Message>, nativeTools: Boolean, stream: Boolean, count: Boolean = stream): String = buildJsonObject {
         put("model", model)
         if (stream) put("stream", true)
+        if (stream && count) putJsonObject("stream_options") { put("include_usage", true) }
         putJsonArray("messages") {
             addJsonObject {
                 put("role", "system")
@@ -123,6 +127,7 @@ object Wire {
         val reasoning: String get() = (thoughts.toString() + THINK.findAll(text).joinToString("\n") { it.groupValues[1] }).trim()
         private class Partial(var id: String = "", var name: String = "", val arguments: StringBuilder = StringBuilder())
         private val calls = sortedMapOf<Int, Partial>()
+        private var tokens = 0
         var error: String? = null
             private set
 
@@ -132,6 +137,8 @@ object Wire {
             if (data.isEmpty() || data == "[DONE]" || !data.startsWith("{")) return ""
             val o = runCatching { json.parseToJsonElement(data) as JsonObject }.getOrNull() ?: return ""
             errorIn(o)?.let { error = it }
+            // This often comes last, in a line with no text.
+            ((o["usage"] as? JsonObject)?.get("prompt_tokens") as? JsonPrimitive)?.intOrNull?.let { tokens = it }
             val choice = (o["choices"] as? JsonArray)?.firstOrNull() as? JsonObject ?: return ""
             errorIn(choice)?.let { error = it }
             val part = choice["delta"] as? JsonObject ?: choice["message"] as? JsonObject ?: return ""
@@ -158,7 +165,7 @@ object Wire {
                 ToolCall(c.id.ifEmpty { "call-${firstId + i}" }, c.name, c.arguments.toString().ifBlank { "{}" })
             }
             val said = visible(text.toString())
-            return (if (native.isNotEmpty()) Reply(said, native) else readTextCalls(said, firstId)).copy(reasoning = reasoning)
+            return (if (native.isNotEmpty()) Reply(said, native) else readTextCalls(said, firstId)).copy(reasoning = reasoning, tokens = tokens)
         }
     }
 

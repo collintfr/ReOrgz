@@ -60,9 +60,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
@@ -253,10 +255,11 @@ fun Toggle(label: Int, on: Boolean, hint: Int? = null, enabled: Boolean = true, 
 }
 
 @Composable
-fun Field(label: Int, value: String, hint: Int? = null, secret: Boolean = false, lines: Int = 1, mono: Boolean = false, onChange: (String) -> Unit) = OutlinedTextField(
+fun Field(label: Int, value: String, hint: Int? = null, secret: Boolean = false, lines: Int = 1, mono: Boolean = false, number: Boolean = false, onChange: (String) -> Unit) = OutlinedTextField(
     value, onChange, Modifier.fillMaxWidth().padding(vertical = 4.dp), label = { Text(stringResource(label)) }, singleLine = lines == 1, minLines = lines, maxLines = if (lines == 1) 1 else 12,
     supportingText = hint?.let { { Text(stringResource(it)) } }, visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
     textStyle = if (mono) MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace) else MaterialTheme.typography.bodyLarge,
+    keyboardOptions = if (number) KeyboardOptions(keyboardType = KeyboardType.Number) else KeyboardOptions.Default,
 )
 
 /** Asks before an action that is hard to take back. */

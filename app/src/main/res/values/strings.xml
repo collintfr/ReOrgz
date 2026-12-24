@@ -399,7 +399,10 @@
     <string name="limits">Limits</string>
     <string name="limits_hint">Higher limits help with big requests, but they can cost more and take longer.</string>
     <plurals name="steps"><item quantity="one">Up to %1$d step for each request</item><item quantity="other">Up to %1$d steps for each request</item></plurals>
-    <plurals name="characters"><item quantity="one">Send up to %1$,d character of the chat</item><item quantity="other">Send up to %1$,d characters of the chat</item></plurals>
+    <string name="context_tokens">Overall limit: context length in tokens</string>
+    <string name="context_tokens_hint">Use the context length that your model runs with, 16000 or more. A token is a short piece of text, often part of a word. When a chat is full, Thoughty forgets the oldest half.</string>
+    <string name="turn_tokens">Limit for each turn, in tokens</string>
+    <string name="turn_tokens_hint">A turn is your message and all that Thoughty reads and writes to answer it. Thoughty stops when it reaches this limit. Use 2000 or more.</string>
     <string name="voice_notes">Voice notes</string>
     <string name="voice_hint">To speak, use the microphone on your keyboard. To use your own Whisper service, add its address. The chat then shows a microphone button.</string>
     <string name="voice_address">Speech service address (optional)</string>

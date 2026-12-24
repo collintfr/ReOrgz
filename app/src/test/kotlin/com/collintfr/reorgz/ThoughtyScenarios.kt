@@ -59,12 +59,16 @@ class ThoughtyScenarios : Scenario() {
             tap("qwen4-35b-a3b-gsq-rco-iq2_s")
             assertTrue(!sees("HTTP 404"))
             picture("model-home")
+            // Some servers don't know how to count tokens, so the app asks again without that.
+            server.enqueue(MockResponse.Builder().code(400).body("""{"error":{"message":"Unknown field: stream_options"}}""").build())
             server.enqueue(stream("""{"choices":[{"delta":{"content":"Hello from home."}}]}"""))
             screen.runOnIdle { ui.root(Place.Thoughty) }
             type("Ask Thoughty", "Hi")
             tapIcon("Send")
             see("Hello from home.")
-            repeat(4) { assertEquals(null, server.takeRequest().headers["Authorization"]) }
+            val sent = List(5) { server.takeRequest() }
+            assertTrue(sent.all { it.headers["Authorization"] == null })
+            assertEquals(listOf(true, false), sent.takeLast(2).map { "stream_options" in it.body!!.utf8() })
 
             server.close()
             screen.runOnIdle { ui.root(Place.ThoughtySetup) }
