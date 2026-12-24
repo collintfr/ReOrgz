@@ -170,6 +170,17 @@ class PlanningScenarios : Scenario() {
         picture("sweep")
         tap("Undo")
         until("Undo didn't work") { file() == start && file("home.org_archive").isEmpty() }
+
+        // The notebook also gets a new icon, found by name.
+        screen.runOnIdle { ui.root(Place.Notebooks) }
+        tapIcon("More actions")
+        tap("Color and icon")
+        see("Find an icon")
+        picture("sheet-icons", sheet = true)
+        type("Find an icon", "piz")
+        tapIcon("Pizza")
+        tap("Save color and icon")
+        until("The icon isn't in the file") { file().startsWith("#+REORGZ_ICON: pizza\n") }
     }
 
     @Test

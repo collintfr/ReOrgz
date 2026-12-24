@@ -11,7 +11,7 @@ They later approved [56](#56-a-merge-doesnt-repeat-checks), which makes releases
 They then approved 58 to 70, which came from their first days with the app. They're under
 [Changes after your first days with the app](#changes-after-your-first-days-with-the-app).
 
-**71 to 75 are new and wait for a review.** They're at the end of that section.
+They approved 71 to 75 for version 1.2.0. Those are at the end of that section.
 
 ## The ones that affect you most
 
@@ -587,7 +587,7 @@ You asked for releases through semantic-release and for update checks in the app
 - **Why:** You asked for this. The calendar used to show every done task, and I never listed that for you to review.
 - **Other option:** One tick box for all of these places.
 - **To change it later:** Easy
-- **Status:** To review
+- **Status:** Approved
 
 ### 72. A swipe in a notebook acts at once, and you can undo it
 
@@ -595,7 +595,7 @@ You asked for releases through semantic-release and for update checks in the app
 - **Why:** Email apps work this way, and Undo is quicker than a question each time.
 - **Other option:** Asking before each delete.
 - **To change it later:** Easy
-- **Status:** To review
+- **Status:** Approved
 
 ### 73. The sweep leaves done tasks that hold open ones
 
@@ -603,7 +603,7 @@ You asked for releases through semantic-release and for update checks in the app
 - **Why:** An open task in the archive would leave the agenda, and its alarm would stop.
 - **Other option:** Moving the open tasks too.
 - **To change it later:** Easy
-- **Status:** To review
+- **Status:** Approved
 
 ### 74. Large requests to Thoughty
 
@@ -611,7 +611,7 @@ You asked for releases through semantic-release and for update checks in the app
 - **Why:** You asked for the first part. The step limit was a second cause: a model that suggests one change at a time had to stop after about 15.
 - **Other option:** A higher step limit in Thoughty's settings.
 - **To change it later:** Easy
-- **Status:** To review
+- **Status:** Approved
 
 ### 75. Reviews and reminders get their own chats
 
@@ -619,4 +619,4 @@ You asked for releases through semantic-release and for update checks in the app
 - **Why:** You asked for this. Reviews used to land in whatever chat was open. Reviews from before this change stay where they are.
 - **Other option:** One chat for all reviews and one for all reminders.
 - **To change it later:** Easy
-- **Status:** To review
+- **Status:** Approved

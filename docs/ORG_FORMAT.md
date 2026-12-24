@@ -48,7 +48,7 @@ Codes and items stay on the phone. The file holds only their names.
 | Line | What it holds | Examples |
 |---|---|---|
 | `#+REORGZ_COLOR:` | The notebook's color | `red`, `orange`, `yellow`, `lime`, `green`, `teal`, `blue`, `violet`, `pink`, `gray` |
-| `#+REORGZ_ICON:` | The notebook's icon | `home`, `work`, `garden`, `money` |
+| `#+REORGZ_ICON:` | The notebook's icon. If ReOrgz doesn't know the name, it shows a book. | `home`, `work`, `garden`, `pizza` |
 
 ReOrgz adds them only when you pick a color or an icon.
 

@@ -9,7 +9,7 @@ data class Notebook(val name: String, val doc: Document) {
     val isArchive: Boolean get() = name.endsWith(ARCHIVE_ENDING)
     /** The color and the icon that the user picked, or null. */
     val color: String? get() = doc.setting(COLOR)?.lowercase()?.takeIf { it in Palette.notebooks }
-    val icon: String? get() = doc.setting(ICON)?.lowercase()?.takeIf { it in NotebookIcons.all }
+    val icon: String? get() = doc.setting(ICON)?.lowercase()
     val label: String get() = doc.title ?: name.removeSuffix(".org")
 
     companion object {

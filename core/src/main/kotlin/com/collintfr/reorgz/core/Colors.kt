@@ -54,14 +54,6 @@ object Palette {
     private fun parts(c: Int) = listOf(c shr 16 and 255, c shr 8 and 255, c and 255).map { it / 255.0 }
 }
 
-/** The names of the icons that a notebook can have. The names go into the org file. */
-object NotebookIcons {
-    val all = listOf(
-        "book", "home", "work", "school", "health", "fitness", "food", "shopping", "money", "travel", "car", "flight", "garden", "pet", "family",
-        "friends", "music", "movie", "game", "art", "code", "science", "idea", "star", "heart", "calendar", "mail", "phone", "tools", "inbox",
-    )
-}
-
 /** Finds the notes that are new or different after another app or Thoughty changed a notebook. */
 object Fresh {
     fun between(old: Notebook, new: Notebook): Set<EntryRef> {

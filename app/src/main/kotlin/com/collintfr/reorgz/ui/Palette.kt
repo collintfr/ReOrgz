@@ -1,5 +1,11 @@
 package com.collintfr.reorgz.ui
 
+import androidx.compose.ui.semantics.selected
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,37 +18,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.filled.AttachMoney
-import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Code
-import androidx.compose.material.icons.filled.DirectionsCar
-import androidx.compose.material.icons.filled.Email
-import androidx.compose.material.icons.filled.FamilyRestroom
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FitnessCenter
-import androidx.compose.material.icons.filled.Flight
-import androidx.compose.material.icons.filled.Group
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Inbox
-import androidx.compose.material.icons.filled.Lightbulb
-import androidx.compose.material.icons.filled.LocalFlorist
-import androidx.compose.material.icons.filled.LocalHospital
-import androidx.compose.material.icons.filled.Luggage
-import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.Pets
-import androidx.compose.material.icons.filled.Phone
-import androidx.compose.material.icons.filled.Restaurant
-import androidx.compose.material.icons.filled.School
-import androidx.compose.material.icons.filled.Science
-import androidx.compose.material.icons.filled.ShoppingCart
-import androidx.compose.material.icons.filled.SportsEsports
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.Work
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -58,7 +34,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -66,7 +41,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.collintfr.reorgz.R
 import com.collintfr.reorgz.core.Notebook
-import com.collintfr.reorgz.core.NotebookIcons
 import com.collintfr.reorgz.core.Palette as Fixed
 import com.collintfr.reorgz.core.Shade
 
@@ -90,34 +64,13 @@ fun marks(dark: Boolean, phone: Color): Marks = with(Fixed) {
 @Composable
 fun notebookColor(name: String?): Color? = name?.let { Fixed.notebooks[it] }?.color(LocalMarks.current.dark)
 
-fun notebookIcon(name: String?): ImageVector = when (name) {
-    "home" -> Icons.Default.Home; "work" -> Icons.Default.Work; "school" -> Icons.Default.School; "health" -> Icons.Default.LocalHospital
-    "fitness" -> Icons.Default.FitnessCenter; "food" -> Icons.Default.Restaurant; "shopping" -> Icons.Default.ShoppingCart; "money" -> Icons.Default.AttachMoney
-    "travel" -> Icons.Default.Luggage; "car" -> Icons.Default.DirectionsCar; "flight" -> Icons.Default.Flight; "garden" -> Icons.Default.LocalFlorist
-    "pet" -> Icons.Default.Pets; "family" -> Icons.Default.FamilyRestroom; "friends" -> Icons.Default.Group; "music" -> Icons.Default.MusicNote
-    "movie" -> Icons.Default.Movie; "game" -> Icons.Default.SportsEsports; "art" -> Icons.Default.Palette; "code" -> Icons.Default.Code
-    "science" -> Icons.Default.Science; "idea" -> Icons.Default.Lightbulb; "star" -> Icons.Default.Star; "heart" -> Icons.Default.Favorite
-    "calendar" -> Icons.Default.CalendarMonth; "mail" -> Icons.Default.Email; "phone" -> Icons.Default.Phone; "tools" -> Icons.Default.Build
-    "inbox" -> Icons.Default.Inbox; else -> Icons.AutoMirrored.Filled.MenuBook
-}
-
 @Composable
-fun NotebookIcon(n: Notebook, size: Dp = 24.dp) = Icon(notebookIcon(n.icon), null, Modifier.size(size), notebookColor(n.color) ?: MaterialTheme.colorScheme.onSurfaceVariant)
+fun NotebookIcon(n: Notebook, size: Dp = 24.dp) = Icon(NotebookPictures.of(n.icon).icon, null, Modifier.size(size), notebookColor(n.color) ?: MaterialTheme.colorScheme.onSurfaceVariant)
 
 @Composable
 fun colorName(id: String): String = stringResource(when (id) {
     "red" -> R.string.color_red; "orange" -> R.string.color_orange; "yellow" -> R.string.color_yellow; "lime" -> R.string.color_lime; "green" -> R.string.color_green
     "teal" -> R.string.color_teal; "blue" -> R.string.color_blue; "violet" -> R.string.color_violet; "pink" -> R.string.color_pink; else -> R.string.color_gray
-})
-
-@Composable
-private fun iconName(id: String): String = stringResource(when (id) {
-    "home" -> R.string.icon_home; "work" -> R.string.icon_work; "school" -> R.string.icon_school; "health" -> R.string.icon_health; "fitness" -> R.string.icon_fitness
-    "food" -> R.string.icon_food; "shopping" -> R.string.icon_shopping; "money" -> R.string.icon_money; "travel" -> R.string.icon_travel; "car" -> R.string.icon_car
-    "flight" -> R.string.icon_flight; "garden" -> R.string.icon_garden; "pet" -> R.string.icon_pet; "family" -> R.string.icon_family; "friends" -> R.string.icon_friends
-    "music" -> R.string.icon_music; "movie" -> R.string.icon_movie; "game" -> R.string.icon_game; "art" -> R.string.icon_art; "code" -> R.string.icon_code
-    "science" -> R.string.icon_science; "idea" -> R.string.icon_idea; "star" -> R.string.icon_star; "heart" -> R.string.icon_heart; "calendar" -> R.string.icon_calendar
-    "mail" -> R.string.icon_mail; "phone" -> R.string.icon_phone; "tools" -> R.string.icon_tools; "inbox" -> R.string.icon_inbox; else -> R.string.icon_book
 })
 
 /** Picks how a notebook looks. The choice goes into the org file, so it syncs. */
@@ -138,16 +91,24 @@ fun LookSheet(n: Notebook, onClose: () -> Unit) {
                 }
             }
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            NotebookIcons.all.forEach { id ->
-                val name = iconName(id)
-                val on = (icon ?: "book") == id
-                Box(Modifier.size(48.dp).background(if (on) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent, RoundedCornerShape(12.dp)).clickable { icon = id }.semantics { contentDescription = name }.padding(12.dp), Alignment.Center) {
-                    Icon(notebookIcon(id), null, tint = notebookColor(color) ?: MaterialTheme.colorScheme.onSurfaceVariant)
+        var find by remember { mutableStateOf("") }
+        Field(R.string.find_icon, find) { find = it }
+        val groups = NotebookPictures.groups.mapValues { (_, all) -> all.map { it to stringResource(it.name) }.filter { (_, name) -> name.contains(find.trim(), ignoreCase = true) } }.filterValues { it.isNotEmpty() }
+        // The icons scroll on their own, so the button below them stays in view.
+        LazyVerticalGrid(GridCells.Adaptive(48.dp), Modifier.fillMaxWidth().height(300.dp)) {
+            if (groups.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Hint(R.string.no_icon) }
+            groups.forEach { (group, all) ->
+                item(span = { GridItemSpan(maxLineSpan) }) { Text(stringResource(group), Modifier.padding(top = 10.dp, bottom = 4.dp), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge) }
+                items(all.size, { all[it].first.id }) { i ->
+                    val (picture, name) = all[i]
+                    val on = NotebookPictures.of(icon).id == picture.id
+                    Box(Modifier.size(48.dp).background(if (on) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent, RoundedCornerShape(12.dp)).clickable { icon = picture.id }.semantics { contentDescription = name; selected = on }.padding(12.dp), Alignment.Center) {
+                        Icon(picture.icon, null, tint = notebookColor(color) ?: MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
         }
         Hint(R.string.look_hint)
-        Button({ onClose(); ui.run { ui.graph.actions.setLook(n.name, color, icon.takeIf { it != "book" }) } }) { Text(stringResource(R.string.save_look)) }
+        Button({ onClose(); ui.run { ui.graph.actions.setLook(n.name, color, icon.takeIf { it != NotebookPictures.USUAL }) } }) { Text(stringResource(R.string.save_look)) }
     }
 }
