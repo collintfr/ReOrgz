@@ -77,4 +77,6 @@
     <string name="widget_agenda_about">Your tasks and events for the days you choose</string>
     <string name="widget_calendar_about">A month with your tasks and events</string>
     <string name="widget_capture_about">Add a note or a voice note</string>
+    <string name="task_done">Your scheduled task is done.</string>
+    <string name="task_failed">This scheduled task didn\'t work. Open the chat to try again.</string>
 </resources>

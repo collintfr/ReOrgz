@@ -1,5 +1,6 @@
 package com.collintfr.reorgz.ui
 
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -115,7 +116,7 @@ fun ClosedCard(c: Card) {
     }
     Row(Modifier.padding(vertical = 2.dp), Arrangement.spacedBy(8.dp)) {
         Icon(icon, null, Modifier.size(18.dp), color)
-        Hint(stringResource(word) + ": " + (c.question ?: c.change?.let { titleOf(it) }.orEmpty()) + if (c.answer.isBlank()) "" else " (${c.answer})")
+        Hint(stringResource(word) + ": " + (c.question ?: c.task?.task?.name ?: c.change?.let { titleOf(it) }.orEmpty()) + if (c.answer.isBlank()) "" else " (${c.answer})")
     }
 }
 
@@ -127,6 +128,24 @@ fun QuestionCard(card: Card, isNew: Boolean, onAnswer: (String) -> Unit) = CardF
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { card.choices.forEach { c -> OutlinedButton({ onAnswer(c) }) { Text(c) } } }
     OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.your_answer)) }, shape = RoundedCornerShape(16.dp))
     Button({ onAnswer(text) }, enabled = text.isNotBlank()) { Text(stringResource(R.string.send_answer)) }
+}
+
+/** A scheduled task that Thoughty suggests. It starts to run only after the user approves it. */
+@Composable
+fun TaskCard(card: Card, isNew: Boolean, send: (ChatEvent) -> Unit) = CardFrame(isNew) {
+    val change = card.task!!
+    val color = if (change.removes) MaterialTheme.colorScheme.error else LocalMarks.current.thoughty
+    Text(stringResource(if (change.removes) R.string.task_remove else if (change.replaces) R.string.task_change else R.string.task_new), color = color, style = MaterialTheme.typography.titleSmall)
+    Text(change.task.name, style = MaterialTheme.typography.titleMedium)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Icon(Icons.Default.Schedule, null, Modifier.size(20.dp), color)
+        Text(taskTimes(change.task), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+    }
+    if (!change.removes) Text(change.task.prompt, style = MaterialTheme.typography.bodyMedium)
+    Row2 {
+        Button({ send(ChatEvent.Approve(card.id)) }) { Text(stringResource(R.string.approve)) }
+        OutlinedButton({ send(ChatEvent.Reject(card.id)) }) { Text(stringResource(R.string.reject)) }
+    }
 }
 
 /** Every suggestion from one turn. Nothing changes until the user approves it. */

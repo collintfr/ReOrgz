@@ -1,5 +1,19 @@
 package com.collintfr.reorgz.ui
 
+import com.collintfr.reorgz.core.AlarmPlan
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Check
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.lazy.rememberLazyListState
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.Mutex
+import com.collintfr.orgzly.Way
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -164,7 +178,12 @@ fun OutlineScreen(name: String, capture: (Capture) -> Unit) {
     val books by ui.graph.notes.notebooks.collectAsState()
     val n = books.firstOrNull { it.name == name }
     var closed by rememberSaveable { mutableStateOf(emptyList<String>()) }
-    var ordering by rememberSaveable { mutableStateOf(false) }
+    var chosen by remember { mutableStateOf(emptySet<EntryRef>()) }
+    var moving by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
+    val arrows = remember { Mutex() }
+    val list = rememberLazyListState()
     var ready by rememberSaveable { mutableStateOf(false) }
     val doc = n?.doc
     LaunchedEffect(doc != null) {
@@ -173,43 +192,105 @@ fun OutlineScreen(name: String, capture: (Capture) -> Unit) {
     }
     val archive = books.firstOrNull { it.name == name + Notebook.ARCHIVE_ENDING }
     val title = n?.let { if (it.isArchive) stringResource(R.string.archive_of, it.label.removeSuffix(Notebook.ARCHIVE_ENDING).removeSuffix(".org")) else it.label } ?: name
+    val refs = remember(doc) { doc?.entries?.indices?.map { n.ref(it) }.orEmpty() }
+    // Another app can delete a chosen note.
+    val picked = remember(refs, chosen) { refs.filter { it in chosen } }
+    fun leave() { chosen = emptySet(); moving = false }
+    fun move(way: Way) = ui.run {
+        // Fast taps wait for each other, because each move can change the references.
+        arrows.withLock {
+            val next = ui.graph.actions.arrange(name, chosen, way) ?: return@withLock
+            closed = closed.toSet().let { old -> next.filterKeys { it.handle in old }.values.map { it.handle } }
+            chosen = chosen.mapNotNull { next[it] }.toSet()
+            // A note that moves into a closed heading must stay in view.
+            if (way == Way.IN) closed = closed - chosen.map { r -> ui.graph.notes.notebooks.value.find(r)?.let { f -> f.notebook.doc.parentOf(f.index)?.let { p -> f.notebook.ref(p).handle } }.orEmpty() }.toSet()
+        }
+    }
+    // Forget chosen notes that are gone. The lock waits for a move to finish, because the notes change before the selection does.
+    LaunchedEffect(refs) {
+        arrows.withLock {
+            val live = ui.graph.notes.notebooks.value.firstOrNull { it.name == name }
+            chosen = chosen.filter { live?.find(it) != null }.toSet()
+            if (chosen.isEmpty()) moving = false
+        }
+    }
+    val selecting = chosen.isNotEmpty()
+    BackHandler(selecting) { if (moving) moving = false else leave() }
+    picked.singleOrNull()?.let { r -> if (menu) EntryMenu(doc!!.entries[refs.indexOf(r)], r) { menu = false; leave() } }
+    if (deleting && picked.isNotEmpty()) Ask(pluralStringResource(R.plurals.delete_selected_title, picked.size, picked.size), stringResource(R.string.delete_selected_text), R.string.delete, { deleting = false }) {
+        ui.run { val count = ui.graph.actions.clear(name, picked, deletes = true); leave(); ui.offerUndo(ui.context.resources.getQuantityString(R.plurals.deleted_notes, count, count)) }
+    }
     Page(
-        title, fab = { if (n?.isArchive == false) AddButton { capture(Capture(notebook = name)) } },
+        if (!selecting) title else pluralStringResource(R.plurals.selected, chosen.size, chosen.size),
+        lead = if (!selecting) null else ({ if (moving) Press(Icons.Default.Check, R.string.finish_moving) { moving = false } else Press(Icons.Default.Close, R.string.stop_selecting) { leave() } }),
+        fab = { if (n?.isArchive == false && !selecting) AddButton { capture(Capture(notebook = name)) } },
         actions = {
-            Press(Icons.Default.SwapVert, if (ordering) R.string.stop_ordering else R.string.change_order, if (ordering) MaterialTheme.colorScheme.primary else Color.Unspecified) { ordering = !ordering }
-            if (n?.isArchive == false) Press(Icons.Default.CleaningServices, R.string.archive_done) { ui.run { sweep(ui, name) } }
-            if (archive != null) Press(Icons.Default.Archive, R.string.open_archive) { ui.go(Place.Outline(archive.name)) }
-            Press(Icons.Default.Code, R.string.edit_org_text) { ui.go(Place.Editor(name)) }
+            if (moving && selecting) {
+                Press(Icons.Default.ArrowUpward, R.string.move_up) { move(Way.UP) }
+                Press(Icons.Default.ArrowDownward, R.string.move_down) { move(Way.DOWN) }
+                Press(Icons.AutoMirrored.Filled.ArrowBack, R.string.level_up) { move(Way.OUT) }
+                Press(Icons.AutoMirrored.Filled.ArrowForward, R.string.level_down) { move(Way.IN) }
+            } else if (selecting) {
+                Press(Icons.Default.SwapVert, R.string.move_selected) { moving = true }
+                if (n?.isArchive == false) Press(Icons.Default.Archive, R.string.archive) {
+                    ui.run { val count = ui.graph.actions.clear(name, picked, deletes = false); leave(); ui.offerUndo(ui.context.resources.getQuantityString(R.plurals.archived_notes, count, count)) }
+                }
+                Press(Icons.Default.Delete, R.string.delete) { deleting = true }
+                if (chosen.size == 1) Press(Icons.Default.MoreVert, R.string.more_actions) { menu = true }
+            } else {
+                if (n?.isArchive == false) Press(Icons.Default.CleaningServices, R.string.archive_done) { ui.run { sweep(ui, name) } }
+                if (archive != null) Press(Icons.Default.Archive, R.string.open_archive) { ui.go(Place.Outline(archive.name)) }
+                Press(Icons.Default.Code, R.string.edit_org_text) { ui.go(Place.Editor(name)) }
+            }
         },
     ) { space ->
         if (doc == null) return@Page Text(stringResource(R.string.note_gone), Modifier.padding(space).padding(16.dp))
-        val refs = remember(doc) { doc.entries.indices.map { n.ref(it) } }
         val shown = remember(doc, closed) { buildList { var i = 0; while (i < doc.entries.size) { add(i); i = if (refs[i].handle in closed) doc.subtree(i).last + 1 else i + 1 } } }
-        LazyColumn(Modifier.fillMaxSize().padding(space)) {
-            val intro = doc.preamble.lines().filter { !it.startsWith("#") && it.isNotBlank() }.joinToString("\n")
+        val alongside = remember(refs, picked) { picked.flatMap { doc.subtree(refs.indexOf(it)).drop(1) }.toSet() }
+        val intro = doc.preamble.lines().filter { !it.startsWith("#") && it.isNotBlank() }.joinToString("\n")
+        val marks = LocalMarks.current
+        // Keep the moving notes on the screen.
+        LaunchedEffect(shown, refs) {
+            if (!moving || picked.isEmpty()) return@LaunchedEffect
+            withFrameNanos { }
+            val row = shown.indexOf(refs.indexOf(picked.first())) + if (intro.isEmpty()) 0 else 1
+            val view = list.layoutInfo
+            val seen = view.visibleItemsInfo.firstOrNull { it.index == row }
+            if (row >= 0 && (seen == null || seen.offset < 0 || seen.offset + seen.size > view.viewportEndOffset)) list.animateScrollToItem(row, -view.viewportSize.height / 3)
+        }
+        LazyColumn(Modifier.fillMaxSize().padding(space), list) {
             if (intro.isNotEmpty()) item { Text(rich(intro, name), Modifier.padding(16.dp)) }
             if (doc.entries.isEmpty()) item { Text(stringResource(R.string.empty_notebook), Modifier.padding(16.dp)) }
             items(shown.size, { refs[shown[it]].handle }) { row ->
                 val i = shown[row]
                 val e = doc.entries[i]
                 val ref = refs[i]
-                SwipeRow(n, i, ref) { EntryRow(e, ref, entryNote(e), lines = 6, canOpen = true, modifier = Modifier.padding(start = ((e.level - 1).coerceAtMost(6) * 18).dp), lead = {
-                    if (doc.subtree(i).count() > 1) {
-                        val open = ref.handle !in closed
-                        Press(if (open) Icons.Default.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight, if (open) R.string.close_heading else R.string.open_heading) { closed = if (open) closed + ref.handle else closed - ref.handle }
-                    } else Spacer(Modifier.width(if (e.state == null) 48.dp else 12.dp))
-                }) }
-                if (ordering) Row(Modifier.fillMaxWidth().padding(end = 8.dp), Arrangement.End) {
-                    Press(Icons.Default.ArrowUpward, R.string.move_up) { ui.run { ui.graph.actions.shift(ref, false) } }
-                    Press(Icons.Default.ArrowDownward, R.string.move_down) { ui.run { ui.graph.actions.shift(ref, true) } }
-                    TextButton({ ui.run { ui.graph.actions.indent(ref, -1) } }, enabled = e.level > 1) { Text(stringResource(R.string.level_up)) }
-                    TextButton({ ui.run { ui.graph.actions.indent(ref, 1) } }) { Text(stringResource(R.string.level_down)) }
+                val on = ref in chosen
+                val back = if (on) marks.selected else if (i in alongside) marks.alongside else MaterialTheme.colorScheme.background
+                fun pick() { chosen = if (on) chosen - ref else chosen + ref; if (chosen.isEmpty()) moving = false }
+                Box(Modifier.animateItem()) {
+                    SwipeRow(n, i, ref, back, enabled = !selecting) {
+                        EntryRow(
+                            e, ref, entryNote(e), lines = 6, canOpen = true, modifier = Modifier.semantics { selected = on }.padding(start = ((e.level - 1).coerceAtMost(6) * 18).dp),
+                            dense = true, onHold = ::pick, onTap = if (!selecting) null else ::pick,
+                            lead = {
+                                if (doc.subtree(i).count() > 1) {
+                                    val open = ref.handle !in closed
+                                    SmallMark(if (open) Icons.Default.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight, if (open) R.string.close_heading else R.string.open_heading, MaterialTheme.colorScheme.onSurfaceVariant, ARROW) { closed = if (open) closed + ref.handle else closed - ref.handle }
+                                } else Spacer(Modifier.width(ARROW))
+                            },
+                        )
+                    }
                 }
             }
+            if (doc.entries.isNotEmpty()) item { Hint(R.string.hold_hint, Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) }
             item { Spacer(Modifier.height(96.dp)) }
         }
     }
 }
+
+/** The room for the arrow of a heading. Notes with no arrow keep it, so each level lines up. */
+private val ARROW = 30.dp
 
 private suspend fun sweep(ui: Ui, name: String) {
     val (moved, stayed) = ui.graph.actions.sweep(name)
@@ -223,7 +304,7 @@ private suspend fun sweep(ui: Ui, name: String) {
  * Android's own swipe box also counts a short, fast flick. This one counts only the distance.
  */
 @Composable
-private fun SwipeRow(n: Notebook, index: Int, ref: EntryRef, content: @Composable () -> Unit) {
+private fun SwipeRow(n: Notebook, index: Int, ref: EntryRef, color: Color, enabled: Boolean, content: @Composable () -> Unit) {
     val ui = LocalUi.current
     var at by remember(ref) { mutableFloatStateOf(0f) }
     var width by remember { mutableIntStateOf(0) }
@@ -236,7 +317,7 @@ private fun SwipeRow(n: Notebook, index: Int, ref: EntryRef, content: @Composabl
     // The part that moves can't also measure the drag, so the whole row does.
     Box(
         Modifier.fillMaxWidth().clipToBounds().onSizeChanged { width = it.width }
-            .draggable(rememberDraggableState { move -> at += move }, Orientation.Horizontal, onDragStopped = {
+            .draggable(rememberDraggableState { move -> at += move }, Orientation.Horizontal, enabled, onDragStopped = {
                 val end = at
                 if (width > 0 && abs(end) > width / 3f) { animate(end, if (end > 0) width.toFloat() else -width.toFloat(), animationSpec = tween(120)) { x, _ -> at = x }; act(end > 0) }
                 // The row goes back in place, in case the file can't be saved.
@@ -245,16 +326,18 @@ private fun SwipeRow(n: Notebook, index: Int, ref: EntryRef, content: @Composabl
     ) {
         if (at != 0f) {
             val deletes = at > 0
-            // The color gets strong when letting go would act.
+            // Yellow archives and red deletes. The color is full when letting go would act.
             val ready = abs(at) > width / 3f
-            val back = if (!ready) MaterialTheme.colorScheme.surfaceContainerHighest else if (deletes) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer
-            val front = if (!ready) MaterialTheme.colorScheme.onSurfaceVariant else if (deletes) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSecondaryContainer
+            val page = MaterialTheme.colorScheme.background
+            val full = if (deletes) LocalMarks.current.delete else LocalMarks.current.archive
+            val back = if (ready) full else lerp(page, full, 0.45f)
+            val front = if (!ready) MaterialTheme.colorScheme.onSurface else if (deletes) LocalMarks.current.onDelete else LocalMarks.current.onArchive
             Row(Modifier.matchParentSize().background(back).padding(horizontal = 20.dp), Arrangement.spacedBy(8.dp, if (deletes) Alignment.Start else Alignment.End), Alignment.CenterVertically) {
                 Icon(if (deletes) Icons.Default.Delete else if (n.isArchive) Icons.Default.Unarchive else Icons.Default.Archive, null, tint = front)
                 Text(stringResource(if (deletes) R.string.delete else if (n.isArchive) R.string.restore else R.string.archive), color = front)
             }
         }
-        Box(Modifier.fillMaxWidth().offset { IntOffset(at.roundToInt(), 0) }.background(MaterialTheme.colorScheme.background)) { content() }
+        Box(Modifier.fillMaxWidth().offset { IntOffset(at.roundToInt(), 0) }.background(color)) { content() }
     }
 }
 
@@ -408,12 +491,12 @@ fun CaptureSheet(start: Capture, onClose: () -> Unit) {
     var notebook by rememberSaveable { mutableStateOf(start.notebook ?: settings.inbox) }
     var parent by remember { mutableStateOf<EntryRef?>(null) }
     // The dates, tags and alarm of the new entry, before it goes into a notebook.
-    var draft by remember { mutableStateOf(Entry.create(1, "x").let { e -> if (start.day == null) e else e.withPlan("SCHEDULED", Timestamp(start.day)) }) }
-    var panel by remember { mutableStateOf<Panel?>(null) }
+    var draft by remember { mutableStateOf(Entry.create(1, "x", tags = if (start.alarm) listOf(AppTags.ALARM) else emptyList()).let { e -> if (start.day == null) e else e.withPlan("SCHEDULED", Timestamp(start.day)) }) }
+    var panel by remember { mutableStateOf(if (start.alarm) Panel.WHEN else null) }
     val focus = remember { FocusRequester() }
 
     when (panel) {
-        Panel.WHEN -> return WhenSheet(draft, { panel = null }) { draft = it(draft); panel = null }
+        Panel.WHEN -> return WhenSheet(draft, { panel = null }) { draft = it(draft); panel = if (start.alarm && AlarmPlan.isPlain(draft)) Panel.ALARM else null }
         Panel.TAGS -> return TagSheet(draft.tags, { panel = null }) { tags -> val ask = AppTags.ALARM in tags && AppTags.ALARM !in draft.tags; draft = draft.withHeadline(tags = tags); panel = if (ask) Panel.ALARM else null }
         Panel.ALARM -> return AlarmSheet(draft, { panel = null }) { draft = it(draft); panel = null }
         Panel.MOVE -> return MoveSheet(null, { panel = null }) { n, p -> notebook = n; parent = p; panel = null }

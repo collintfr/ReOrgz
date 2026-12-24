@@ -33,6 +33,7 @@ in settings.
 | `ALARM_SOUND` | The sound | `gentle_guitar`, `kalimba`, `classic_alarm`, `alarm_clock`, `air_horn`, `rooster` |
 | `ALARM_SNOOZE` | Minutes to snooze. 0 turns snooze off. | `10` |
 | `ALARM_DAYS` | The only weekdays on which it rings | `mon tue wed thu fri` |
+| `ALARM_OFF` | The alarm is off for now and keeps its settings | `t` |
 
 Codes and items stay on the phone. The file holds only their names.
 

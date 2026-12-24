@@ -56,13 +56,32 @@ class DocumentTest {
     }
 
     @Test
-    fun `moving entries never loses one`() = forAll(gen { Triple(Document.parse(orgText()), nextInt(100), chance(50)) }) { (doc, n, down) ->
-        val i = n % doc.entries.size
-        fun lines(d: Document) = d.entries.map { it.terminated().raw.trimStart('*') }.sorted()
-        assertEquals(lines(doc), lines(doc.move(i, down)))
-        assertEquals(lines(doc), lines(doc.changeLevel(i, if (down) 1 else -1)))
-        val shifted = doc.changeLevel(i, 1)
-        assertEquals(doc.subtree(i), shifted.subtree(i))
+    fun `moving entries keeps every one, their order and what is under them`() = forAll(gen { Triple(Document.parse(orgText()), List(nextInt(1, 5)) { nextInt(100) }, of(*Way.entries.toTypedArray())) }) { (doc, some, way) ->
+        val chosen = some.map { it % doc.entries.size }.toSet()
+        val (after, order) = doc.arrange(chosen, way)
+        assertEquals(doc.entries.indices.toList(), order.sorted())
+        order.forEachIndexed { i, old -> assertEquals(doc.entries[old].terminated().raw.trimStart('*'), after.entries[i].terminated().raw.trimStart('*')) }
+        for (old in doc.tops(chosen)) assertEquals(doc.subtree(old).toList(), after.subtree(order.indexOf(old)).map { order[it] })
+        // Chosen entries with the same parent stay in order, and so do all the others.
+        val inside = doc.tops(chosen).flatMap { doc.subtree(it) }.toSet()
+        doc.tops(chosen).groupBy { doc.parentOf(it) }.values.forEach { group -> assertEquals(group, order.filter { it in group }) }
+        assertEquals(doc.entries.indices - inside, order.filter { it !in inside })
+        // Nothing else changes its level or its parent.
+        if (way == Way.UP || way == Way.DOWN) assertEquals(doc.entries.indices.map { doc.parentOf(it) }, doc.entries.indices.map { old -> after.parentOf(order.indexOf(old))?.let { order[it] } })
+        else for (old in doc.entries.indices - inside) assertEquals(doc.parentOf(old), after.parentOf(order.indexOf(old))?.let { order[it] })
+    }
+
+    @Test
+    fun `the arrows move chosen entries together`() {
+        fun move(way: Way, vararg chosen: Int, text: String = "* A\n** B\n** C\n* D\n* E\n") = Document.parse(text).arrange(chosen.toList(), way).doc.text.replace("\n", " ").trim()
+        assertEquals("* A ** C ** B * D * E", move(Way.UP, 2))
+        assertEquals("* D * E * A ** B ** C", move(Way.UP, 3, 4))
+        assertEquals("* D * A ** B ** C * E", move(Way.DOWN, 0, 1))
+        assertEquals("* A ** B ** C * D * E", move(Way.DOWN, 3, 4))
+        assertEquals("* A ** C * B * D * E", move(Way.OUT, 1))
+        assertEquals("* A * B * C * D * E", move(Way.OUT, 1, 2))
+        assertEquals("* A ** B ** C ** D ** E", move(Way.IN, 3, 4))
+        assertEquals("* A ** B ** C * D * E", move(Way.IN, 0, 1))
     }
 
     @Test

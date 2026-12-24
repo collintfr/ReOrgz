@@ -1,5 +1,6 @@
 package com.collintfr.reorgz
 
+import com.collintfr.reorgz.core.thoughty.with
 import android.app.Application
 import android.content.Context
 import android.net.ConnectivityManager
@@ -123,9 +124,9 @@ class Graph(private val app: ReOrgzApp, box: Box) {
     val updater = Updater(http, Store(File(app.filesDir, "update.json"), UpdateData.serializer(), UpdateData()), File(app.cacheDir, "update.apk"), app.packageManager.getPackageInfo(app.packageName, 0).versionName.orEmpty())
     val client = ModelClient(http)
     val thoughty = ThoughtyRunner(
-        ChatFiles(File(app.filesDir, "chats")), { Setup(alarms.flow.value.codes.map { it.name }, alarms.flow.value.items.map { it.name }, settings.value.reminders) },
+        ChatFiles(File(app.filesDir, "chats")), { Setup(alarms.flow.value.codes.map { it.name }, alarms.flow.value.items.map { it.name }, settings.value.reminders, settings.value.tasks) },
         Store(File(app.filesDir, "chat.json"), Chat.serializer(), Chat()), notes, client, scope, { settings.value.thoughty }, { secrets[Secrets.MODEL] },
-        { LocalDateTime.now() }, { timers.remind(it) }, ::explain,
+        { LocalDateTime.now() }, { timers.remind(it) }, { change -> settings.update { it.copy(tasks = it.tasks.with(change)) }; timers.arm() }, ::explain,
     )
     val timers = Timers(app, this)
     private val diskChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 1)

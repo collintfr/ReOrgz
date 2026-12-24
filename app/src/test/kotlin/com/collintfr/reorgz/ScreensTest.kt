@@ -49,7 +49,7 @@ class ScreensTest : Scenario() {
             "agenda" to Place.Agenda, "calendar" to Place.Calendar(), "notebooks" to Place.Notebooks, "outline" to Place.Outline("home.org"), "note" to Place.Note(rent),
             "editor" to Place.Editor("home.org"), "search" to Place.Search("it.todo"), "thoughty" to Place.Thoughty, "sync" to Place.Sync, "webdav" to Place.WebDavSetup,
             "git" to Place.GitSetup, "syncthing" to Place.SyncthingSetup, "settings" to Place.Settings, "reminders" to Place.ReminderSetup, "thoughty-settings" to Place.ThoughtySetup,
-            "stop-ways" to Place.StopWays, "folder" to Place.PickFolder, "setup" to Place.Setup, "updates" to Place.Updates, "encoding" to Place.Encoding("home.org"), "history" to Place.History("home.org"), "conflict" to Place.Conflict("gone"), "learn" to Place.Learn(true),
+            "stop-ways" to Place.StopWays, "folder" to Place.PickFolder, "setup" to Place.Setup, "updates" to Place.Updates, "encoding" to Place.Encoding("home.org"), "history" to Place.History("home.org"), "conflict" to Place.Conflict("gone"), "learn" to Place.Learn(true), "alarms" to Place.Alarms, "tasks" to Place.Tasks,
         ).forEach { (id, place) ->
             screen.runOnIdle { ui.root(place) }
             screen.waitForIdle()

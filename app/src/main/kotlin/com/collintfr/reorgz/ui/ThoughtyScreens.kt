@@ -1,5 +1,6 @@
 package com.collintfr.reorgz.ui
 
+import androidx.compose.material.icons.filled.Schedule
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -167,9 +168,9 @@ fun ThoughtyScreen() {
     LaunchedEffect(ui.typeNow) { if (ui.typeNow) { ui.typeNow = false; if (ready) type() } }
     BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
 
-    ModalNavigationDrawer({ PastChats(chat.id, ::newChat) { id -> editing = false; follow = true; ui.run { ui.graph.thoughty.open(id) }; scope.launch { drawer.close() } } }, drawerState = drawer) {
+    ModalNavigationDrawer({ PastChats(chat.id, ::newChat, { scope.launch { drawer.snapTo(DrawerValue.Closed); ui.go(Place.Tasks) } }) { id -> editing = false; follow = true; ui.run { ui.graph.thoughty.open(id) }; scope.launch { drawer.close() } } }, drawerState = drawer) {
         Page(
-            stringResource(when (chat.kind) { ChatKind.USER -> R.string.thoughty; ChatKind.REVIEW -> R.string.review_chat; ChatKind.SCHEDULED -> R.string.reminder_chat }), lead = { Press(Icons.Default.Menu, R.string.past_chats) { keyboard?.hide(); scope.launch { drawer.open() } } },
+            if (chat.kind == ChatKind.TASK) chat.name else stringResource(when (chat.kind) { ChatKind.USER -> R.string.thoughty; ChatKind.REVIEW -> R.string.review_chat; else -> R.string.reminder_chat }), lead = { Press(Icons.Default.Menu, R.string.past_chats) { keyboard?.hide(); scope.launch { drawer.open() } } },
             actions = {
                 if (turns.isNotEmpty()) Press(Icons.Default.EditNote, R.string.new_chat) { newChat() }
                 Press(Icons.Default.Settings, R.string.thoughty_settings) { ui.go(Place.ThoughtySetup) }
@@ -280,6 +281,7 @@ private fun TurnView(turn: Turn, live: Boolean, typing: String, isNew: (Int) -> 
     if (live) Live(turn.steps.lastOrNull())
     turn.cards.filter { it.status != CardStatus.OPEN }.forEach { ClosedCard(it) }
     turn.cards.filter { it.status == CardStatus.OPEN && it.change != null }.let { open -> if (open.isNotEmpty()) BatchCard(open, isNewCard(open[0].id), send) }
+    turn.cards.filter { it.status == CardStatus.OPEN && it.task != null }.forEach { TaskCard(it, isNewCard(it.id), send) }
     turn.cards.filter { it.status == CardStatus.OPEN && it.question != null }.forEach { c -> QuestionCard(c, isNewCard(c.id)) { send(ChatEvent.Answer(c.id, it)) } }
     if (!live && texts.isNotEmpty()) Row {
         SmallPress(Icons.Default.ContentCopy, R.string.copy) { copy(ui, texts.joinToString("\n\n") { it.text }) }
@@ -374,7 +376,7 @@ private fun stepText(s: Step, done: Boolean): String = when (s.look) {
 
 /** The panel with every chat on this phone. */
 @Composable
-private fun PastChats(now: String, onNew: () -> Unit, onOpen: (String) -> Unit) = ModalDrawerSheet(Modifier.width(310.dp), drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+private fun PastChats(now: String, onNew: () -> Unit, onTasks: () -> Unit, onOpen: (String) -> Unit) = ModalDrawerSheet(Modifier.width(310.dp), drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
     val ui = LocalUi.current
     val chats by ui.graph.thoughty.past.collectAsState()
     val settings by ui.graph.settings.flow.collectAsState()
@@ -386,7 +388,7 @@ private fun PastChats(now: String, onNew: () -> Unit, onOpen: (String) -> Unit) 
     val coming = settings.coming.sortedBy { it.at }
     val groups = chats.groupBy { c ->
         when (c.kind) {
-            ChatKind.SCHEDULED -> R.string.scheduled_chats
+            ChatKind.SCHEDULED, ChatKind.TASK -> R.string.scheduled_chats
             ChatKind.REVIEW -> R.string.review_chats
             ChatKind.USER -> c.last?.toLocalDate().let { d -> if (d == today) R.string.today else if (d != null && d > today.minusDays(7)) R.string.this_week else R.string.older }
         }
@@ -395,6 +397,7 @@ private fun PastChats(now: String, onNew: () -> Unit, onOpen: (String) -> Unit) 
     var all by remember { mutableStateOf(emptySet<Int>()) }
     LazyColumn(Modifier.padding(horizontal = 12.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
         item { NavigationDrawerItem({ Text(stringResource(R.string.new_chat)) }, false, onNew, icon = { Icon(Icons.Default.EditNote, null, tint = LocalMarks.current.thoughty) }) }
+        item { NavigationDrawerItem({ Text(stringResource(R.string.scheduled_tasks)) }, false, onTasks, icon = { Icon(Icons.Default.Schedule, null) }) }
         if (chats.isEmpty() && coming.isEmpty()) item { Hint(R.string.no_chats, Modifier.padding(16.dp)) }
         listOf(R.string.scheduled_chats, R.string.review_chats, R.string.today, R.string.this_week, R.string.older).forEach { g ->
             val every = groups[g].orEmpty()
@@ -417,8 +420,8 @@ private fun PastChats(now: String, onNew: () -> Unit, onOpen: (String) -> Unit) 
                     {
                         Column {
                             Text(if (c.kind == ChatKind.REVIEW && c.last != null) chatTime(c.last) else c.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (c.kind == ChatKind.REVIEW) { if (c.waiting > 0) Hint(pluralStringResource(R.plurals.review_waiting, c.waiting, c.waiting)) }
-                            else if (g != R.string.today) c.last?.let { Hint(if (c.kind == ChatKind.USER) shortDay(it.toLocalDate()) else chatTime(it)) }
+                            if (c.kind != ChatKind.USER && c.waiting > 0) Hint(pluralStringResource(R.plurals.review_waiting, c.waiting, c.waiting))
+                            if (c.kind != ChatKind.REVIEW && g != R.string.today) c.last?.let { Hint(if (c.kind == ChatKind.USER) shortDay(it.toLocalDate()) else chatTime(it)) }
                         }
                     }, c.id == now, { onOpen(c.id) },
                     badge = { SmallPress(Icons.Default.Delete, R.string.delete_chat) { deleting = c } },
@@ -429,7 +432,7 @@ private fun PastChats(now: String, onNew: () -> Unit, onOpen: (String) -> Unit) 
     }
 }
 
-private fun chatTime(at: LocalDateTime) = shortDay(at.toLocalDate()) + ", " + Notifications.clock(at)
+private fun chatTime(at: LocalDateTime) = shortTime(at)
 
 /** Records speech and turns it into text with the user's own speech service. */
 @Composable

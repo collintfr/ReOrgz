@@ -1,5 +1,6 @@
 package com.collintfr.reorgz.ui
 
+import kotlinx.coroutines.withTimeoutOrNull
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -104,6 +105,8 @@ sealed interface Place {
     data class Learn(val code: Boolean) : Place
     data object PickFolder : Place
     data object Setup : Place
+    data object Alarms : Place
+    data object Tasks : Place
     data object Updates : Place
     data class Encoding(val notebook: String) : Place
 }
@@ -138,17 +141,22 @@ class Ui(val graph: Graph, val context: Context, val scope: CoroutineScope) {
     private fun view(intent: Intent) = try { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: ActivityNotFoundException) { say(R.string.link_no_app) }
 
     fun text(id: Int, vararg values: Any): String = context.getString(id, *values)
-    fun say(id: Int, vararg values: Any) { scope.launch { snack.showSnackbar(text(id, *values)) } }
+    fun say(id: Int, vararg values: Any) { scope.launch { show(text(id, *values), null) } }
+
+    /** Shows a message for three seconds. A new one takes its place at once. Returns true if the user pressed the button. */
+    private suspend fun show(message: String, button: String?): Boolean {
+        snack.currentSnackbarData?.dismiss()
+        return withTimeoutOrNull(SHOW_MILLIS) { snack.showSnackbar(message, button, duration = SnackbarDuration.Indefinite) } == SnackbarResult.ActionPerformed
+    }
 
     /** Tells the user what happened and offers to undo it. */
     fun sayWithUndo(id: Int, vararg values: Any) = offerUndo(text(id, *values))
 
     fun offerUndo(message: String) {
-        scope.launch {
-            snack.currentSnackbarData?.dismiss()
-            if (snack.showSnackbar(message, text(R.string.undo), withDismissAction = true, duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) graph.notes.undo()
-        }
+        scope.launch { if (show(message, text(R.string.undo))) graph.notes.undo() }
     }
+
+    companion object { const val SHOW_MILLIS = 3000L }
 }
 
 val LocalUi = compositionLocalOf<Ui> { error("No Ui") }

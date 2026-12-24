@@ -38,7 +38,7 @@ enum class CardStatus { OPEN, APPROVED, REJECTED, EXPIRED, CANCELED }
 /** A suggestion or a question that waits for the user. */
 @Serializable
 data class Card(
-    val id: Int, val callId: String, val change: Change? = null, val question: String? = null, val choices: List<String> = emptyList(),
+    val id: Int, val callId: String, val change: Change? = null, val task: TaskChange? = null, val question: String? = null, val choices: List<String> = emptyList(),
     val status: CardStatus = CardStatus.OPEN, val answer: String = "", val created: Moment,
     /** Suggestions from one request share a number, so the user can approve them together. */
     val request: Int = 0,
@@ -49,8 +49,8 @@ enum class Phase { READY, THINKING, FAILED }
 @Serializable
 data class SentReminder(val text: String, val at: Moment)
 
-/** Who started a chat: the user, a regular review, or a reminder that came due. */
-enum class ChatKind { USER, REVIEW, SCHEDULED }
+/** Who started a chat: the user, a regular review, a reminder that came due, or a scheduled task. */
+enum class ChatKind { USER, REVIEW, SCHEDULED, TASK }
 
 @Serializable
 data class Chat(
@@ -61,9 +61,11 @@ data class Chat(
     val id: String = "", val last: Moment? = null,
     val ids: List<KnownId> = emptyList(),
     val kind: ChatKind = ChatKind.USER,
+    /** The name of the scheduled task that made this chat. */
+    val name: String = "",
 ) {
     /** The first thing the user said, or the reminder that started the chat. */
-    val title: String get() = messages.firstOrNull { it.role == (if (kind == ChatKind.SCHEDULED) Role.ASSISTANT else Role.USER) && !it.hidden }?.text.orEmpty()
+    val title: String get() = name.ifEmpty { null } ?: messages.firstOrNull { it.role == (if (kind == ChatKind.SCHEDULED) Role.ASSISTANT else Role.USER) && !it.hidden }?.text.orEmpty()
     val openCards: List<Card> get() = cards.filter { it.status == CardStatus.OPEN }
 }
 
@@ -95,6 +97,7 @@ sealed interface ChatEffect {
     /** The only effect that writes notes. It comes only after the user approves. */
     data class Write(val applied: Applied.Done) : ChatEffect
     data class Remind(val reminder: SentReminder) : ChatEffect
+    data class Schedule(val change: TaskChange) : ChatEffect
 }
 
 /**
@@ -163,7 +166,8 @@ object Thoughty {
                 else if (chat.nativeTools) ask(chat.copy(nativeTools = false))
                 else chat.copy(phase = Phase.FAILED) to emptyList()
             is ChatEvent.Approve -> {
-                val card = chat.openCards.firstOrNull { it.id == event.card && it.change != null } ?: return chat to emptyList()
+                val card = chat.openCards.firstOrNull { it.id == event.card && it.question == null } ?: return chat to emptyList()
+                card.task?.let { return chat.close(card, CardStatus.APPROVED, note = "The user approved suggestion ${card.id}.") to listOf(ChatEffect.Schedule(it)) }
                 val change = card.change!!.let { c -> if (event.edited == null) c else c.copy(after = event.edited) }
                 when (val applied = change.apply(notebooks, now)) {
                     is Applied.Done -> {
@@ -178,27 +182,29 @@ object Thoughty {
                 var next = chat
                 val documents = LinkedHashMap<String, Document>()
                 var last: Applied.Done? = null
+                val tasks = mutableListOf<ChatEffect>()
                 for ((id, edited) in event.approve) {
                     val books = notebooks.map { n -> documents[n.name]?.let { Notebook(n.name, it) } ?: n } + documents.filterKeys { d -> notebooks.none { it.name == d } }.map { Notebook(it.key, it.value) }
                     val (after, effects) = act(next, ChatEvent.Approve(id, edited), books, settings, now, setup)
                     next = after
+                    tasks += effects.filterIsInstance<ChatEffect.Schedule>()
                     effects.filterIsInstance<ChatEffect.Write>().forEach { documents.putAll(it.applied.documents); last = it.applied }
                 }
                 for (id in event.reject) next = act(next, ChatEvent.Reject(id), notebooks, settings, now, setup).first
-                next to listOfNotNull(last?.let { ChatEffect.Write(it.copy(documents = documents)) })
+                next to listOfNotNull(last?.let { ChatEffect.Write(it.copy(documents = documents)) }) + tasks
             }
             is ChatEvent.Reject -> {
                 val card = chat.openCards.firstOrNull { it.id == event.card } ?: return chat to emptyList()
                 val why = event.reason.trim()
                 val closed = chat.close(card, CardStatus.REJECTED, why, "The user rejected suggestion ${card.id}." + if (why.isEmpty()) "" else " Reason: $why")
                 // A reason is a request for something better, so ask the model again.
-                if (why.isEmpty() || chat.phase == Phase.THINKING) closed to emptyList() else ask(closed.copy(steps = 0))
+                if (why.isEmpty() || chat.phase == Phase.THINKING) closed to emptyList() else ask(closed.copy(steps = 0, last = now))
             }
             is ChatEvent.Answer -> {
                 val card = chat.openCards.firstOrNull { it.id == event.card && it.question != null } ?: return chat to emptyList()
                 if (event.text.isBlank()) return chat to emptyList()
                 val closed = chat.close(card, CardStatus.APPROVED, event.text.trim(), "The user answered \"${card.question}\": ${event.text.trim()}")
-                if (chat.phase == Phase.THINKING) closed to emptyList() else ask(closed.copy(steps = 0))
+                if (chat.phase == Phase.THINKING) closed to emptyList() else ask(closed.copy(steps = 0, last = now))
             }
             ChatEvent.Stop -> chat.copy(phase = Phase.READY) to emptyList()
             ChatEvent.Retry -> if (chat.phase == Phase.FAILED && chat.messages.isNotEmpty()) ask(chat) else chat to emptyList()
@@ -245,7 +251,7 @@ object Thoughty {
         val effects = mutableListOf<ChatEffect>()
         val ids = IdBook(chat.ids, notebooks)
         for (call in reply.calls) {
-            val answer = Tools.split(call).map { one -> when (val result = Tools.run(one, notebooks, now, setup, ids)) {
+            val answer = Tools.split(call).map { one -> when (val result = Tools.run(one, notebooks, now, setup, ids, asked = chat.last ?: now)) {
                 is ToolResult.Info -> result.text
                 is ToolResult.Propose -> {
                     val same = c.openCards.firstOrNull { it.change == result.change }
@@ -254,12 +260,16 @@ object Thoughty {
                         "Suggestion ${c.nextId - 1} is on the user's screen. The notes don't change until the user approves it. Carry on with any other suggestions."
                     }
                 }
+                is ToolResult.Schedule -> {
+                    c = c.copy(cards = c.cards + Card(c.nextId, call.id, task = result.change, created = now, request = c.request), nextId = c.nextId + 1)
+                    "Suggestion ${c.nextId - 1} is on the user's screen. Nothing is scheduled until the user approves it."
+                }
                 is ToolResult.Ask -> {
                     c = c.copy(cards = c.cards + Card(c.nextId, call.id, question = result.question, choices = result.choices, created = now, request = c.request), nextId = c.nextId + 1)
                     "The question is on the user's screen. The answer comes later."
                 }
                 is ToolResult.Remind -> {
-                    val at = placeReminder(result.at, now, c.reminders, settings)
+                    val at = placeReminder(result.at, now, c.reminders, if (result.exact) settings.copy(quietFromHour = 0, quietToHour = 0) else settings)
                     if (at == null) "Not sent. The user allows ${settings.remindersPerDay} reminders a day." else {
                         val sent = SentReminder(result.text, at)
                         c = c.copy(reminders = c.reminders.filter { it.at > now.minusDays(2) } + sent)
@@ -333,6 +343,16 @@ object Thoughty {
         listOf(Message(Role.USER, "You set a reminder earlier, and it's due now. This is what you told the user:", hidden = true), Message(Role.ASSISTANT, r.text)),
         id = "reminder-" + stamp(r.at) + "-" + Integer.toHexString(r.text.hashCode()), last = r.at, kind = ChatKind.SCHEDULED,
     )
+
+    /** Each run of a scheduled task gets its own chat, and the task's own words start it. */
+    fun taskChat(task: ScheduledTask, open: Chat, now: LocalDateTime) = Chat(id = "task-" + stamp(now) + "-" + Integer.toHexString(task.id.hashCode()), kind = ChatKind.TASK, name = task.name, reminders = open.reminders, nativeTools = open.nativeTools)
+    fun runTask(task: ScheduledTask) = ChatEvent.Said(
+        task.prompt,
+        "This is your scheduled task \"${task.name}\". It runs now, and the user isn't in the app. Do it with the tools. Then write the result as one message for the user, who gets a notification with its first line. The user can answer later.", review = true,
+    )
+
+    /** One line for the notification about a chat that ran on its own. */
+    fun lastWords(chat: Chat): String = chat.messages.lastOrNull { it.role == Role.ASSISTANT && it.text.isNotBlank() }?.text?.lineSequence()?.map { it.trim(' ', '#', '*', '-') }?.firstOrNull { it.isNotEmpty() }.orEmpty()
 
     private fun stamp(at: LocalDateTime) = at.toString().filter { it.isLetterOrDigit() || it == '-' }
 

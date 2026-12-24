@@ -297,6 +297,11 @@ fun ColumnScope.ThoughtyParts(all: Boolean) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { books.filterNot { it.isArchive }.forEach { n -> FilterChip(n.name in s.hiddenNotebooks, { change(s.copy(hiddenNotebooks = if (n.name in s.hiddenNotebooks) s.hiddenNotebooks - n.name else s.hiddenNotebooks + n.name)) }, { Text(n.label) }) } }
     }
 
+    if (all) {
+        Heading(R.string.scheduled_tasks)
+        Hint(R.string.scheduled_tasks_hint)
+        OutlinedButton({ ui.go(Place.Tasks) }) { Text(stringResource(R.string.open_tasks)) }
+    }
     Heading(R.string.reviews)
     Hint(R.string.reviews_hint)
     Stepper(s.reviewEveryDays, 0..30, if (s.reviewEveryDays == 0) stringResource(R.string.reviews_off) else stringResource(R.string.every_n, unitName(TimeUnit.DAY, s.reviewEveryDays))) { change(s.copy(reviewEveryDays = it)) }

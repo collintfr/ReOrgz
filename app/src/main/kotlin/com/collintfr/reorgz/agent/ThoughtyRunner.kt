@@ -1,5 +1,7 @@
 package com.collintfr.reorgz.agent
 
+import com.collintfr.reorgz.core.thoughty.TaskChange
+import com.collintfr.reorgz.core.thoughty.ScheduledTask
 import com.collintfr.reorgz.core.thoughty.Chat
 import com.collintfr.reorgz.core.thoughty.ChatEffect
 import com.collintfr.reorgz.core.thoughty.ChatEvent
@@ -30,7 +32,7 @@ class ThoughtyRunner(
     private val files: ChatFiles, private val setup: () -> Setup,
     private val chat: Store<Chat>, private val notes: Notes, private val client: ModelClient, private val scope: CoroutineScope,
     private val settings: () -> ThoughtySettings, private val key: () -> String, private val clock: () -> LocalDateTime,
-    private val remind: (SentReminder) -> Unit, private val explain: (Answer.Bad) -> String,
+    private val remind: (SentReminder) -> Unit, private val schedule: (TaskChange) -> Unit, private val explain: (Answer.Bad) -> String,
 ) {
     private val lock = Mutex()
     private val history = MutableStateFlow(emptyList<PastChat>())
@@ -99,6 +101,7 @@ class ThoughtyRunner(
             when (e) {
                 is ChatEffect.CallModel -> call(e)
                 is ChatEffect.Remind -> remind(e.reminder)
+                is ChatEffect.Schedule -> schedule(e.change)
                 is ChatEffect.Write -> Unit
             }
         }
@@ -123,10 +126,15 @@ class ThoughtyRunner(
     }
 
     /** Runs a review in its own chat, away from the open one. Returns that chat, or null if there is no model. */
-    suspend fun review(): Chat? {
+    suspend fun review(): Chat? = alone(Thoughty.reviewChat(chat.value, clock()), Thoughty.review(settings(), notes.notebooks.value, clock()))
+
+    /** Runs a scheduled task in a chat of its own. */
+    suspend fun run(task: ScheduledTask): Chat? = alone(Thoughty.taskChat(task, chat.value, clock()), Thoughty.runTask(task))
+
+    private suspend fun alone(start: Chat, first: ChatEvent): Chat? {
         if (settings().model.isBlank()) return null
-        var c = Thoughty.reviewChat(chat.value, clock())
-        var event: ChatEvent? = Thoughty.review(settings(), notes.notebooks.value, clock())
+        var c = start
+        var event: ChatEvent? = first
         while (event != null) {
             val (next, effects) = Thoughty.step(c, event, notes.notebooks.value, settings(), clock(), setup())
             c = next

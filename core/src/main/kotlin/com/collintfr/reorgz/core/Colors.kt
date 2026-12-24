@@ -24,6 +24,14 @@ object Palette {
     /** Behind the whole "Late" group, and behind each note in it. */
     val lateBack = Shade(0x3A1717, 0xFFDAD6)
     val lateRow = Shade(0x4A2020, 0xFFEDEA)
+    /** Behind a note that slides away, and the words on top. */
+    val delete = 0xC62828
+    val onDelete = 0xFFFFFF
+    val archive = 0xFACC15
+    val onArchive = 0x241A00
+    /** Behind a selected note, and behind the notes under it, which move along. */
+    val selected = Shade(0x333333, 0xE4E4E4)
+    val alongside = Shade(0x1D1D1D, 0xF2F2F2)
 
     /** The colors that a notebook can have. The names go into the org file. */
     val notebooks: Map<String, Shade> = linkedMapOf(

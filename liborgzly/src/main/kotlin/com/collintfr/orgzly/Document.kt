@@ -101,23 +101,38 @@ class Document private constructor(val preamble: String, val entries: List<Entry
 
     fun subtreeEntries(index: Int): List<Entry> = entries.slice(subtree(index))
 
-    /** Moves an entry past its previous or next sibling. */
-    fun move(index: Int, down: Boolean): Document {
-        val mine = subtree(index)
-        val siblings = siblingsOf(index)
-        val position = siblings.indexOf(index)
-        val other = siblings.getOrNull(if (down) position + 1 else position - 1) ?: return this
-        val theirs = subtree(other)
-        val (first, second) = if (down) mine to theirs else theirs to mine
-        return splice(first.first..second.last, entries.slice(second) + entries.slice(first))
-    }
+    /** Only the entries that aren't inside another one in [indices], in order. */
+    fun tops(indices: Collection<Int>): List<Int> = indices.toSortedSet().filter { i -> ancestorsOf(i).none { it in indices } }
 
-    /** Moves an entry and its children one level in or out. */
-    fun changeLevel(index: Int, by: Int): Document {
-        val level = entries[index].level + by
-        if (level < 1) return this
-        val range = subtree(index)
-        return splice(range, entries.slice(range).relevel(level))
+    /**
+     * Moves several entries together, each with everything under it. An entry at the edge of its
+     * list stays, and so do the chosen ones that stand against it.
+     */
+    fun arrange(indices: Collection<Int>, way: Way): Arranged {
+        val chosen = tops(indices).toSet()
+        var doc = this
+        var order = entries.indices.toList()
+        // Start at the side that the entries move to, so they never jump over each other.
+        for (old in if (way == Way.UP || way == Way.IN) chosen.sorted() else chosen.sortedDescending()) {
+            val i = order.indexOf(old)
+            val mine = doc.subtree(i)
+            val siblings = doc.siblingsOf(i)
+            val at = siblings.indexOf(i)
+            fun free(j: Int?) = j?.takeIf { order[it] !in chosen }
+            fun <T> List<T>.cut(r: IntRange, to: Int) = (take(r.first) + drop(r.last + 1)).let { it.take(to) + slice(r) + it.drop(to) }
+            val (to, level) = when (way) {
+                Way.UP -> (free(siblings.getOrNull(at - 1)) ?: continue) to doc.entries[i].level
+                Way.DOWN -> ((free(siblings.getOrNull(at + 1)) ?: continue).let { doc.subtree(it).count() } + i) to doc.entries[i].level
+                Way.IN -> i to doc.entries[free(siblings.getOrNull(at - 1)) ?: continue].level + 1
+                // Out means next to the old parent, so the notes that come after don't end up under this one.
+                Way.OUT -> (doc.parentOf(i) ?: continue).let { p -> doc.subtree(p).last + 1 - mine.count() to doc.entries[p].level }
+            }
+            doc = doc.splice(doc.entries.indices, doc.entries.cut(mine, to).let { all ->
+                all.take(to) + all.slice(to until to + mine.count()).relevel(level) + all.drop(to + mine.count())
+            })
+            order = order.cut(mine, to)
+        }
+        return Arranged(doc, order)
     }
 
     private fun siblingsOf(index: Int): List<Int> =
@@ -139,6 +154,12 @@ class Document private constructor(val preamble: String, val entries: List<Entry
         }
     }
 }
+
+/** Past the entry before or after, under the entry before, or out to the parent's level. */
+enum class Way { UP, DOWN, IN, OUT }
+
+/** A document after a move. [order] holds the old place of each entry. */
+data class Arranged(val doc: Document, val order: List<Int>)
 
 /** Shifts a subtree so that its first entry has [level]. */
 fun List<Entry>.relevel(level: Int): List<Entry> {

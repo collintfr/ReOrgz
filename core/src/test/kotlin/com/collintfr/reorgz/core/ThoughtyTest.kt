@@ -2,6 +2,7 @@ package com.collintfr.reorgz.core
 
 import com.collintfr.orgzly.Document
 import com.collintfr.orgzly.Side
+import com.collintfr.orgzly.Way
 import com.collintfr.reorgz.core.thoughty.CardStatus
 import com.collintfr.reorgz.core.thoughty.Change
 import com.collintfr.reorgz.core.thoughty.ChangeKind
@@ -15,7 +16,9 @@ import com.collintfr.reorgz.core.thoughty.Phase
 import com.collintfr.reorgz.core.thoughty.Preview
 import com.collintfr.reorgz.core.thoughty.Reply
 import com.collintfr.reorgz.core.thoughty.Role
+import com.collintfr.reorgz.core.thoughty.ScheduledTask
 import com.collintfr.reorgz.core.thoughty.SentReminder
+import com.collintfr.reorgz.core.thoughty.with
 import com.collintfr.reorgz.core.thoughty.Setup
 import com.collintfr.reorgz.core.thoughty.Block
 import com.collintfr.reorgz.core.thoughty.Prose
@@ -32,6 +35,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import java.time.LocalDate
+import java.time.LocalDateTime
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -45,15 +49,18 @@ class ThoughtyTest {
     /** Plays the part of the app: keeps the notebooks and carries out effects. */
     private inner class App(var books: List<Notebook>, val s: ThoughtySettings = settings, val setup: Setup = Setup(listOf("Kitchen"), listOf("Pills"))) {
         var chat = Chat()
+        var now: LocalDateTime = NOW
+        var tasks = emptyList<ScheduledTask>()
         val calls = mutableListOf<ChatEffect.CallModel>()
         val reminders = mutableListOf<SentReminder>()
         fun send(event: ChatEvent): List<ChatEffect> {
-            val (next, effects) = Thoughty.step(chat, event, books, s, NOW, setup)
+            val (next, effects) = Thoughty.step(chat, event, books, s, now, setup.copy(tasks = tasks))
             chat = Json.decodeFromString(Json.encodeToString(Chat.serializer(), next))
             effects.forEach { e ->
                 when (e) {
                     is ChatEffect.CallModel -> calls += e
                     is ChatEffect.Remind -> reminders += e.reminder
+                    is ChatEffect.Schedule -> tasks = tasks.with(e.change)
                     is ChatEffect.Write -> e.applied.documents.forEach { (name, doc) -> books = books.filter { it.name != name } + Notebook(name, doc) }
                 }
             }
@@ -80,6 +87,7 @@ class ThoughtyTest {
             of(*Tools.all.map { it.name }.toTypedArray(), "no_such_tool"), "id" to of(*ids.toTypedArray()), "notebook" to of("home", "work.org", "none"),
             "parent_id" to of("", "", *ids.toTypedArray()), "title" to of("New", ""), "state" to of("TODO", "done", "HMM", ""),
             "deadline" to of("2026-12-30", "", "soon"), "body" to "text\n* line", "query" to of("it.todo", "Pay"), "text" to "Hello", "question" to "Why?",
+            "name" to of("Plan", "Review"), "prompt" to "Plan", "at" to of("in 5 min", "2027-01-01 08:00 ++1d", "soon"),
         )
     }
 
@@ -115,10 +123,10 @@ class ThoughtyTest {
         app.say("Hi")
         app.model(*Array(5) { random.anyCall(app) })
         val start = app.chat to app.books
-        val cards = app.chat.openCards.filter { it.change != null }.map { it.id }
+        val cards = app.chat.openCards.filter { it.question == null }.map { it.id }
         val (yes, no) = cards.shuffled(random).partition { random.chance(70) }
         val effects = app.send(ChatEvent.ApproveMany(yes.associateWith { null }, no))
-        assertTrue(effects.size <= 1)
+        assertTrue(effects.count { it is ChatEffect.Write } <= 1)
         val together = app.books.associate { it.name to it.doc.text } to app.chat.cards
         app.chat = start.first; app.books = start.second
         yes.forEach { app.send(ChatEvent.Approve(it)) }
@@ -325,7 +333,7 @@ class ThoughtyTest {
         // Another app renames and moves notes while the cards wait.
         app.outside { n ->
             val i = random.nextInt(n.doc.entries.size)
-            if (random.chance(50)) n.doc.replace(i, n.doc.entries[i].withHeadline(title = "Outside ${n.name}")) else n.doc.move(i, down = random.chance(50))
+            if (random.chance(50)) n.doc.replace(i, n.doc.entries[i].withHeadline(title = "Outside ${n.name}")) else n.doc.arrange(listOf(i), random.of(Way.UP, Way.DOWN)).doc
         }
         for (card in app.chat.openCards.map { it.id }.shuffled(random)) {
             val before = notes().size
@@ -382,6 +390,31 @@ class ThoughtyTest {
         app.send(ChatEvent.Stop); app.say("x")
         app.model(call("create_entry", "notebook" to "home", "title" to "Pills", "scheduled" to "2026-12-24", "repeat_until" to "2027-01-31"))
         assertTrue("date that repeats" in app.toolAnswer())
+        // An alarm in the past would never ring, so the model hears what time it is.
+        assertTrue("would never ring" in answer("deadline" to "${TODAY} 00:01", "reminder" to "alarm").also { assertTrue(NOW.toLocalTime().toString().take(5) in it, it) })
+        // The camera knows common things by their everyday names, whatever the model writes in front.
+        fun stop(text: String): String? { answer("deadline" to "${TODAY.plusDays(1)} 07:00", "alarm_stop" to text); return app.chat.openCards.singleOrNull()?.change?.let { Document.parse(it.after).entries[0].property("ALARM_DISMISS") } }
+        assertEquals(listOf("object:toothbrush", "object:toothbrush", "object:cup", "object:refrigerator", "item:Pills", null), listOf("object:toothbrush", "a toothbrush", "item:mug", "photo:Fridge", "object:pills", "object:unicorn").map(::stop))
+        assertTrue("toothbrush" in app.toolAnswer())
+    }
+
+    @Test
+    fun `a time from now counts from your message, and rings even if you approve late`() {
+        val app = App(listOf(book("* Alarms\n")))
+        app.now = NOW.plusSeconds(20)
+        app.say("Wake me in 5 minutes and remind me to drink")
+        app.now = app.now.plusSeconds(90)
+        app.model(call("create_entry", "notebook" to "home", "title" to "Wake", "scheduled" to "in 5 min", "reminder" to "alarm"), call("send_reminder", "text" to "Drink", "at" to "in 5 min"))
+        // Org dates have no seconds, so it rounds up and never rings early.
+        assertEquals(NOW.plusMinutes(6), app.reminders.single().at)
+        fun rings() = AlarmPlan.build(app.books, app.now.minusMinutes(1), app.setup.reminders).single().at
+        val waiting = app.chat to app.books
+        app.send(ChatEvent.Approve(1))
+        assertEquals(NOW.plusMinutes(6), rings())
+        app.chat = waiting.first; app.books = waiting.second
+        app.now = NOW.plusMinutes(9).plusSeconds(5)
+        app.send(ChatEvent.Approve(1))
+        assertEquals(NOW.plusMinutes(10), rings())
     }
 
     @Test
@@ -425,12 +458,53 @@ class ThoughtyTest {
     }
 
     @Test
+    fun `Thoughty schedules a task only when you approve, and it runs once for each time`() {
+        val app = App(listOf(book(home)))
+        fun plan(at: String, prompt: String = "Plan my day") = call("schedule_task", "name" to "Morning plan", "prompt" to prompt, "at" to at, "days" to "mon tue wed thu fri")
+        app.say("Plan my day each morning")
+        app.model(plan("$TODAY 07:00 ++1d"))
+        assertTrue(app.tasks.isEmpty())
+        app.send(ChatEvent.Approve(1))
+        var task = app.tasks.single()
+        // Follow it for a month, with the phone off at times.
+        val ran = mutableListOf<LocalDateTime>()
+        var now = NOW
+        while (now < NOW.plusDays(30)) {
+            task.next?.takeIf { it <= now }?.let { ran += it; task = task.copy(last = now) }
+            now = now.plusHours(if (now.dayOfMonth % 9 == 0) 60 else 5)
+        }
+        assertEquals(ran, ran.distinct().sorted())
+        assertTrue(ran.size > 10 && ran.all { it.dayOfWeek.value <= 5 && it.hour == 7 && it > NOW }, "$ran")
+        assertNull(task.copy(at = "$TODAY 07:00").next)
+        assertNull(task.turn(false, now).next)
+        assertTrue(task.turn(true, now).next!! > now)
+
+        // The same name changes the task, and the model knows which tasks there are.
+        app.send(ChatEvent.Stop); app.say("Make it 8")
+        assertTrue("\"Morning plan\"" in app.calls.last().system)
+        app.model(plan("$TODAY 08:00 ++1d", "Plan it well"))
+        app.send(ChatEvent.Approve(2))
+        assertEquals("Plan it well", app.tasks.single().prompt)
+        val chat = Thoughty.step(Thoughty.taskChat(app.tasks[0], app.chat, NOW), Thoughty.runTask(app.tasks[0]), app.books, settings, NOW).first
+        assertEquals("Morning plan", chat.title)
+        app.send(ChatEvent.Stop); app.say("Stop it")
+        app.model(call("remove_task", "name" to "morning plan"))
+        app.send(ChatEvent.ApproveMany(mapOf(3 to null)))
+        assertTrue(app.tasks.isEmpty())
+    }
+
+    @Test
     fun `dates from the model parse in common forms`() {
         fun parse(t: String) = Tools.parseWhen(t)?.toString()
         assertEquals("<2026-12-24 Thu>", parse("2026-12-24"))
         assertEquals("<2026-12-24 Thu 10:00 +1w>", parse("<2026-12-24 Thu 10:00 +1w>"))
         assertEquals("<2026-12-24 Thu 10:00>", parse("2026-12-24T10:00:00Z"))
         assertNull(parse("next week"))
+        fun fromNow(t: String) = Tools.parseWhen(t, NOW)?.start
+        for (t in listOf("in 90 min", "+90m", "in 1h 30min", "1 hour and 30 minutes from now", "In 1.5 hours", "in 5400 seconds")) assertEquals(NOW.plusMinutes(90), fromNow(t), t)
+        assertEquals(TODAY.plusDays(3).toString(), Tools.parseWhen("in 3 days", NOW)!!.let { assertNull(it.time); it.date.toString() })
+        assertEquals("++1d", Tools.parseWhen("in 5 min ++1d", NOW)!!.repeater.toString())
+        for (t in listOf("in a while", "5", "in", "in 5 min or so", "in 5 months")) assertNull(fromNow(t), t)
     }
 
     @Test

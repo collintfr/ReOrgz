@@ -62,6 +62,14 @@ class LiveThoughtyTest : Scenario() {
         Task("three moves, then an edit", listOf("Move Prune the roses, Buy soil and Order seeds to my work notebook, under Later.", "Mark Buy soil as done.")) { f, _ -> f.substringAfter("* Later").let { t -> listOf("** TODO Prune the roses", "** DONE Buy soil", "** TODO Order seeds").all { it in t } } },
         Task("a big clean-up", listOf("Archive every finished task in my home notebook."), "* Old\n" + OLD.joinToString("") { "** DONE $it\n" }) { f, _ -> OLD.none { it in f } && "Pay water bill" in f },
         Task("remembers from the archive", listOf("When did I have the boiler fixed, and what did it cost?")) { _, said -> "240" in said && ("March 4" in said || "4 March" in said || "2025-03-04" in said) },
+        Task("a timer", listOf("Set an alarm for 3 minutes from now, to take the pizza out.")) { f, _ ->
+            val rings = com.collintfr.reorgz.core.AlarmPlan.list(graph.notes.notebooks.value, chat.last!!, graph.settings.value.reminders).mapNotNull { it.next?.at }
+            println("TIMER asked ${chat.last}, rings $rings"); rings.any { it >= chat.last!!.plusMinutes(3) && it <= chat.last!!.plusMinutes(4) }
+        },
+        Task("a common object", listOf("Wake me tomorrow at 6:30 and make me show my toothbrush to the camera to stop it.")) { f, _ -> ":alarm:" in f && "ALARM_DISMISS: object:toothbrush" in f && "06:30" in f },
+        Task("a scheduled task", listOf("Every weekday at 7 in the morning, look at my tasks and send me a short plan for the day.")) { _, _ ->
+            graph.settings.value.tasks.also { println("TASKS $it") }.any { t -> t.next?.hour == 7 && t.stamp?.repeater != null && t.days.size == 5 }
+        },
         Task("explains alarms", listOf("What can this app do so that I don't sleep through an alarm?")) { _, a -> a.lowercase().let { t -> listOf("code", "scan", "photo", "camera").any { it in t } } },
     )
     private val OLD = listOf("Rake leaves", "Fix the tap", "Book flights", "Return books", "Wash the car", "Buy a lamp", "Call the bank", "Sell the bike", "Paint the door", "Mow the lawn", "Clean the oven", "Order paint", "Send cards", "File taxes")
@@ -84,13 +92,14 @@ class LiveThoughtyTest : Scenario() {
                 File(temp.root, "home.org_archive").writeText("* DONE Fix the boiler\nCLOSED: [2025-03-04 Tue 16:00]\n:PROPERTIES:\n:ARCHIVE_TIME: 2025-04-01 Tue 09:00\n:END:\nThe repair cost 240 euros.\n* DONE Paint the shed\nCLOSED: [2025-06-10 Tue]\n")
                 File(temp.root, "work.org").writeText("* Now\n* Later\n")
                 runBlocking { graph.notes.reload(); graph.thoughty.send(ChatEvent.Stop); graph.thoughty.state.value.openCards.forEach { c -> graph.thoughty.send(ChatEvent.Reject(c.id)) }; graph.thoughty.send(ChatEvent.Clear) }
+                graph.settings.update { it.copy(tasks = emptyList()) }
                 val steps = chat.messages.size
                 val fine = runCatching {
                     t.says.forEach { text ->
                         runBlocking {
                             withTimeout(240_000) { graph.thoughty.send(ChatEvent.Said(text)); graph.thoughty.state.first { it.phase != Phase.THINKING } }
                             check(chat.phase == Phase.READY) { "no answer: ${chat.error}" }
-                            graph.thoughty.send(ChatEvent.ApproveMany(chat.openCards.filter { it.change != null }.associate { it.id to null }))
+                            graph.thoughty.send(ChatEvent.ApproveMany(chat.openCards.filter { it.question == null }.associate { it.id to null }))
                         }
                     }
                 }.onFailure { println("JOB ${t.name}: ${it.message}") }.isSuccess

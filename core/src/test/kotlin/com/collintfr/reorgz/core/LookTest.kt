@@ -17,6 +17,8 @@ class LookTest {
             for (back in light) assertTrue(Palette.contrast(s.light, back) >= 4.5, "%06x on %06x".format(s.light, back))
         }
         for (s in listOf(Palette.todo, Palette.otherState, Palette.fresh)) for (b in late) assertTrue(Palette.contrast(s.dark, b.dark) >= 4.5 && Palette.contrast(s.light, b.light) >= 4.5)
+        for (s in listOf(Palette.todo, Palette.otherState, Palette.done, Palette.fresh)) assertTrue(Palette.contrast(s.dark, Palette.selected.dark) >= 4.5 && Palette.contrast(s.light, Palette.selected.light) >= 4.5, "$s")
+        assertTrue(Palette.contrast(Palette.delete, Palette.onDelete) >= 4.5 && Palette.contrast(Palette.archive, Palette.onArchive) >= 4.5)
         // A violet phone gets a Thoughty that still stands out.
         assertEquals(listOf(Palette.thoughtySpare, Palette.thoughtySpare, Palette.thoughty, Palette.thoughty), listOf(0xD0BCFF, 0x6750A4, 0x4ADE80, 0x808080).map(Palette::thoughtyBeside))
     }

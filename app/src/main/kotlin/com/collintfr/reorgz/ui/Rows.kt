@@ -1,5 +1,7 @@
 package com.collintfr.reorgz.ui
 
+import androidx.compose.ui.unit.Dp
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -83,12 +85,17 @@ fun Tag(name: String) {
 }
 
 @Composable
-fun StateMark(entry: Entry, onClick: () -> Unit) {
-    if (entry.state == null) return Spacer(Modifier.width(12.dp))
-    Press(
-        if (entry.isDone) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked, if (entry.isDone) R.string.mark_open else R.string.mark_done,
-        tint = stateColor(entry), onClick = onClick,
-    )
+fun StateMark(entry: Entry, small: Boolean = false, onClick: () -> Unit) {
+    if (entry.state == null) return Spacer(Modifier.width(if (small) 4.dp else 12.dp))
+    val icon = if (entry.isDone) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked
+    val label = if (entry.isDone) R.string.mark_open else R.string.mark_done
+    if (small) SmallMark(icon, label, stateColor(entry), onClick = onClick) else Press(icon, label, tint = stateColor(entry), onClick = onClick)
+}
+
+/** A small button for a full list. It is as tall as one line of text. */
+@Composable
+fun SmallMark(icon: ImageVector, label: Int, tint: Color, width: Dp = 36.dp, onClick: () -> Unit) = Box(Modifier.size(width, 34.dp).clip(CircleShape).clickable(onClick = onClick), Alignment.Center) {
+    Icon(icon, stringResource(label), Modifier.size(22.dp), tint)
 }
 
 @Composable
@@ -120,17 +127,22 @@ fun EntryRow(
     lines: Int = 0, canOpen: Boolean = false,
     /** Fills a rounded box behind the row. */
     box: Color? = null, notebook: Notebook? = null,
+    /** Puts the rows close together. */
+    dense: Boolean = false,
+    /** These take the place of opening the note and of showing its actions. */
+    onTap: (() -> Unit)? = null, onHold: (() -> Unit)? = null,
 ) {
     val ui = LocalUi.current
     var menu by remember { mutableStateOf(false) }
-    val click = if (longPress) Modifier.combinedClickable(onLongClick = { menu = true }) { ui.go(Place.Note(ref)) } else Modifier.clickable { ui.go(Place.Note(ref)) }
+    fun tap() = if (onTap != null) onTap() else ui.go(Place.Note(ref))
+    val click = if (longPress) Modifier.combinedClickable(onLongClick = { if (onHold != null) onHold() else menu = true }, onClick = ::tap) else Modifier.clickable(onClick = ::tap)
     val fresh by ui.graph.notes.fresh.collectAsState()
     val settings by ui.graph.settings.flow.collectAsState()
     val shape = RoundedCornerShape(14.dp)
-    Row(modifier.fillMaxWidth().then(if (box == null) Modifier else Modifier.clip(shape).background(box)).then(click).padding(end = 12.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth().then(if (box == null) Modifier else Modifier.clip(shape).background(box)).then(click).padding(end = 12.dp, top = if (dense) 0.dp else 2.dp, bottom = if (dense) 0.dp else 2.dp), verticalAlignment = if (dense) Alignment.Top else Alignment.CenterVertically) {
         lead()
-        StateMark(entry) { toggle(ui, ref, entry) }
-        Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+        StateMark(entry, dense) { toggle(ui, ref, entry) }
+        Column(Modifier.weight(1f).padding(vertical = if (dense) 5.dp else 6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 entry.priority?.let { Text("$it  ", color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.labelLarge) }
                 Text(
@@ -198,7 +210,7 @@ enum class Panel { WHEN, TAGS, ALARM, MOVE }
 
 /** Everything the user can do to one entry. */
 @Composable
-fun EntryMenu(entry: Entry, ref: EntryRef, onClose: () -> Unit) {
+fun EntryMenu(entry: Entry, ref: EntryRef, canOpen: Boolean = false, onClose: () -> Unit) {
     val ui = LocalUi.current
     var panel by remember { mutableStateOf<Panel?>(null) }
     var deleting by remember { mutableStateOf(false) }
@@ -207,6 +219,7 @@ fun EntryMenu(entry: Entry, ref: EntryRef, onClose: () -> Unit) {
     Sheet(plain(entry.title), onClose) {
         States(entry) { s -> ui.run { ui.graph.actions.setState(ref, s) }; onClose() }
         Column {
+            if (canOpen) Action(Icons.AutoMirrored.Filled.OpenInNew, R.string.open_note) { onClose(); ui.go(Place.Note(ref)) }
             Action(Icons.Default.Event, R.string.set_dates) { panel = Panel.WHEN }
             Action(Icons.AutoMirrored.Filled.Label, R.string.set_tags) { panel = Panel.TAGS }
             Action(Icons.Default.Alarm, R.string.set_alarm) { panel = Panel.ALARM }

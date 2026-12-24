@@ -57,8 +57,6 @@
     <string name="archive_of">Archive of %1$s</string>
     <string name="history">History</string>
     <string name="empty_notebook">This notebook is empty. Add your first note.</string>
-    <string name="change_order">Change order</string>
-    <string name="stop_ordering">Stop changing order</string>
     <string name="move_up">Move up</string>
     <string name="move_down">Move down</string>
     <string name="level_up">Move out</string>
@@ -180,7 +178,7 @@
     <string name="how_to_stop">How to stop the alarm</string>
     <string name="stop_button">Press a button</string>
     <string name="stop_code">Scan a code</string>
-    <string name="stop_object">Show an object</string>
+    <string name="stop_object">Show a common object</string>
     <string name="stop_items">Show your items</string>
     <string name="stop_slider">Match a slider</string>
     <string name="stop_numbers">Tap numbers in order</string>
@@ -189,7 +187,7 @@
     <string name="add_item">Add an item</string>
     <string name="choose_code">Choose a code, or add one.</string>
     <string name="choose_item">Choose at least one item, or add one.</string>
-    <string name="stop_object_hint">You show this kind of object to the camera. Any one works.</string>
+    <string name="stop_object_hint">You show this kind of object to the camera, and any one works. ReOrgz knows these objects without any setup.</string>
     <string name="stop_items_hint">You show each item you choose to the camera. ReOrgz knows an item by the words on its label.</string>
     <string name="sound">Sound</string>
     <string name="sound_guitar">Gentle guitar</string>
@@ -945,4 +943,60 @@
     <plurals name="notes"><item quantity="one">%1$d note</item><item quantity="other">%1$d notes</item></plurals>
     <plurals name="looked_at_notes"><item quantity="one">Looked at %1$d note</item><item quantity="other">Looked at %1$d notes</item></plurals>
     <plurals name="looked_at_places"><item quantity="one">Looked in %1$d place</item><item quantity="other">Looked in %1$d places</item></plurals>
+    <!-- Choosing and moving notes -->
+    <plurals name="selected"><item quantity="one">%1$d selected</item><item quantity="other">%1$d selected</item></plurals>
+    <string name="stop_selecting">Stop selecting</string>
+    <string name="move_selected">Move notes up or down</string>
+    <string name="finish_moving">Finish moving</string>
+    <string name="hold_hint">Hold a note to select it. Then tap other notes to add them, and move them all together.</string>
+    <plurals name="delete_selected_title"><item quantity="one">Delete %1$d note?</item><item quantity="other">Delete %1$d notes?</item></plurals>
+    <string name="delete_selected_text">This also deletes the notes inside.</string>
+    <plurals name="deleted_notes"><item quantity="one">Deleted %1$d note</item><item quantity="other">Deleted %1$d notes</item></plurals>
+    <plurals name="archived_notes"><item quantity="one">Archived %1$d note</item><item quantity="other">Archived %1$d notes</item></plurals>
+    <string name="open_note">Open note</string>
+
+    <!-- All alarms -->
+    <string name="all_alarms">All alarms</string>
+    <string name="new_alarm">New alarm</string>
+    <string name="alarms_hint">These are the alarms from all your notebooks. Tap one to change it, or use its switch to turn it off for now.</string>
+    <string name="no_alarms">You have no alarms yet. An alarm is a note with a date and the alarm tag. It can be in any notebook.</string>
+    <string name="alarms_quiet">These won\'t ring</string>
+    <string name="alarm_no_date">No date yet</string>
+    <string name="alarm_past">Its time has passed: %1$s</string>
+    <string name="turn_alarm">Alarm for %1$s</string>
+    <string name="stops_with_code">Scan the code \"%1$s\"</string>
+    <string name="stops_with_photo">Show: %1$s</string>
+    <string name="weekdays">Weekdays</string>
+
+    <!-- Scheduled tasks -->
+    <string name="scheduled_tasks">Scheduled tasks</string>
+    <string name="scheduled_task">Scheduled task</string>
+    <string name="scheduled_tasks_hint">Thoughty does these at the times you choose. Each run opens a new chat and sends you a notification. You still approve every change to your notes.</string>
+    <string name="open_tasks">Open scheduled tasks</string>
+    <string name="new_task">New scheduled task</string>
+    <string name="task_prompt">What Thoughty does</string>
+    <string name="task_prompt_hint">Write it as you would in a chat.</string>
+    <string name="how_often">How often</string>
+    <string name="once">Once</string>
+    <string name="from_day">From %1$s</string>
+    <string name="next_run">Next: %1$s</string>
+    <string name="last_run">Last: %1$s</string>
+    <string name="task_off">Off</string>
+    <string name="turn_task">Run %1$s</string>
+    <string name="task_past">This time has passed. Choose a later one.</string>
+    <string name="save_task">Save</string>
+    <string name="run_now">Run now</string>
+    <string name="task_started">Thoughty started. You get a notification when it\'s done.</string>
+    <string name="delete_task_title">Delete this scheduled task?</string>
+    <string name="delete_task_text">It won\'t run again. Its past chats stay.</string>
+    <string name="task_new">New scheduled task</string>
+    <string name="task_change">Change to a scheduled task</string>
+    <string name="task_remove">Remove a scheduled task</string>
+    <string name="task_ideas">Ideas to start with</string>
+    <string name="idea_morning">Morning plan</string>
+    <string name="idea_morning_text">Look at my tasks for today and my late tasks. Suggest an order for the day, and keep it short.</string>
+    <string name="idea_week">Week ahead</string>
+    <string name="idea_week_text">Show me what is due in the next seven days. Point out days that look too full, and suggest what to move.</string>
+    <string name="idea_inbox">Tidy my inbox</string>
+    <string name="idea_inbox_text">Read the notes in my inbox. Suggest the best notebook and heading for each one, and a date if the note names one.</string>
 </resources>

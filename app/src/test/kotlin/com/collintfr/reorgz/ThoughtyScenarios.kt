@@ -147,6 +147,52 @@ class ThoughtyScenarios : Scenario() {
     }
 
     @Test
+    fun `Thoughty schedules a task that you approve, and each run gets its own chat`() {
+        MockWebServer().use { server ->
+            server.start()
+            graph.settings.update { it.copy(thoughty = ThoughtySettings(url = server.url("/v1").toString(), model = "test")) }
+            open("home.org" to "* TODO Call Ana\n")
+            screen.runOnIdle { ui.root(Place.Thoughty) }
+            server.enqueue(stream("""{"choices":[{"delta":{"tool_calls":[${call("s", "schedule_task", """{"name":"Morning plan","prompt":"Plan my day","at":"${today.plusDays(1)} 07:00 ++1d"}""")}]}}]}"""))
+            server.enqueue(stream("""{"choices":[{"delta":{"content":"Here it is."}}]}"""))
+            type("Ask Thoughty", "Plan my day each morning")
+            tapIcon("Send")
+            see("New scheduled task")
+            until("No answer") { sees("Here it is.") }
+            picture("task-card")
+            assertTrue(graph.settings.value.tasks.isEmpty())
+            tap("Approve")
+            until("The task isn't saved") { graph.settings.value.tasks.singleOrNull()?.name == "Morning plan" }
+            repeat(2) { server.takeRequest() }
+
+            tapIcon("Past chats")
+            tap("Scheduled tasks")
+            see("Every day at")
+            picture("tasks")
+            tap("Morning plan")
+            picture("task-sheet", sheet = true)
+            tap("Weekdays")
+            retype("Plan my day", "Plan my day well")
+            tap("Save")
+            until("The task didn't change") { graph.settings.value.tasks.single().let { it.days.size == 5 && it.prompt == "Plan my day well" } }
+
+            // It runs on its own, away from the open chat.
+            val open = graph.thoughty.state.value
+            server.enqueue(stream("""{"choices":[{"delta":{"content":"Call Ana first."}}]}"""))
+            val chat = runBlocking { graph.thoughty.run(graph.settings.value.tasks.single())!! }
+            assertEquals(open.messages, graph.thoughty.state.value.messages)
+            assertTrue("Plan my day well" in server.takeRequest().body!!.utf8())
+            graph.timers.tick(graph.settings.value.tasks.single().next!!.plusMinutes(1))
+            assertTrue(graph.settings.value.tasks.single().let { it.last != null && it.next!! > it.last!! })
+            screen.runOnIdle { ui.root(Place.Thoughty) }
+            tapIcon("Past chats")
+            see("Scheduled")
+            runBlocking { graph.thoughty.open(chat.id) }
+            see("Call Ana first.")
+        }
+    }
+
+    @Test
     fun `you approve part of a batch, Thoughty hears why you reject one, and one undo takes it all back`() {
         MockWebServer().use { server ->
             server.start()

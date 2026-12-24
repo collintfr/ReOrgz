@@ -1,5 +1,6 @@
 package com.collintfr.reorgz.data
 
+import com.collintfr.reorgz.core.thoughty.ScheduledTask
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import com.collintfr.reorgz.core.Moment
@@ -58,6 +59,7 @@ data class AppSettings(
     val lastSummary: Moment? = null, val lastReview: Moment? = null,
     /** Reminders from Thoughty that are still to come. */
     val coming: List<SentReminder> = emptyList(),
+    val tasks: List<ScheduledTask> = emptyList(),
 )
 
 /** Locks and unlocks small pieces of data. */

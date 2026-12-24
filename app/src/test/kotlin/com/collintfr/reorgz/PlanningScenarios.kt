@@ -1,5 +1,6 @@
 package com.collintfr.reorgz
 
+import androidx.compose.ui.test.longClick
 import android.app.AlarmManager
 import com.collintfr.orgzly.Document
 import com.collintfr.reorgz.core.AlarmEvent
@@ -97,6 +98,93 @@ class PlanningScenarios : Scenario() {
             up()
         }
         until("The date didn't change") { "SCHEDULED: ${stamp(to, " 10:00 +1y")}" in file() }
+
+        // The next month slides in beside this one and follows the finger.
+        fun month(n: Long) = java.time.YearMonth.from(today).plusMonths(n).format(java.time.format.DateTimeFormatter.ofPattern("MMMM yyyy"))
+        val grid = screen.onAllNodesWithText("15", useUnmergedTree = true).onFirst()
+        grid.performTouchInput { down(center); repeat(8) { moveBy(Offset(-40f, 0f)) } }
+        see(month(0))
+        picture("calendar-slide")
+        val places = screen.onAllNodesWithText("15", useUnmergedTree = true).fetchSemanticsNodes().map { it.boundsInRoot.left }
+        assertTrue(places.size >= 2, "Only one month shows during the swipe: $places")
+        grid.performTouchInput { repeat(8) { moveBy(Offset(-40f, 0f)) }; up() }
+        see(month(1))
+        tapIcon("Earlier")
+        see(month(0))
+        tapIcon("Earlier")
+        see(month(-1))
+        tap("Today")
+        see(month(0))
+    }
+
+    @Test
+    fun `you select notes and move them together with the arrows`() {
+        open("home.org" to "* Bills\n** TODO Rent\n** TODO Water\n* Garden\n** Dig\n* TODO Call Ana\n* TODO Buy paint\n")
+        screen.runOnIdle { ui.go(Place.Outline("home.org")) }
+        see("Call Ana")
+        picture("outline-dense")
+        screen.onAllNodesWithText("Call Ana").onFirst().performTouchInput { longClick() }
+        see("1 selected")
+        tap("Buy paint")
+        see("2 selected")
+        picture("select")
+        tapIcon("Move notes up or down")
+        tapIcon("Move up")
+        until("The notes didn't move up") { file() == "* Bills\n** TODO Rent\n** TODO Water\n* TODO Call Ana\n* TODO Buy paint\n* Garden\n** Dig\n" }
+        // Two quick taps count as two moves, and the notes stay selected with their new place.
+        tapIcon("Move in")
+        until("The notes didn't move in") { "** TODO Water\n** TODO Call Ana\n** TODO Buy paint\n" in file() }
+        tapIcon("Move up")
+        tapIcon("Move up")
+        until("The notes didn't move up") { file().startsWith("* Bills\n** TODO Call Ana\n** TODO Buy paint\n** TODO Rent\n") }
+        see("2 selected")
+        picture("select-move")
+        tapIcon("Finish moving")
+        tapIcon("Archive")
+        until("The notes aren't in the archive") { "Call Ana" !in file() && "Buy paint" !in file() && "Call Ana" in file("home.org_archive") }
+        see("Archived 2 notes")
+        tap("Undo")
+        until("Undo didn't bring them back") { "Buy paint" in file() }
+        see("Garden")
+        screen.onAllNodesWithText("Garden").onFirst().performTouchInput { longClick() }
+        picture("select-inside")
+        tapIcon("Delete")
+        see("Delete 1 note?")
+        tap("Delete")
+        until("The note is still there") { "Garden" !in file() && "Dig" !in file() }
+        // The message goes away by itself after three seconds.
+        see("Undo")
+        screen.mainClock.advanceTimeBy(3_500)
+        screen.waitForIdle()
+        assertFalse(sees("Undo"))
+    }
+
+    @Test
+    fun `you see every alarm in one place, and turn one off and on`() {
+        val soon = LocalDateTime.now().plusHours(30)
+        val at = " %02d:%02d".format(soon.hour, soon.minute)
+        open(
+            "home.org" to "* TODO Wake up :alarm:\nSCHEDULED: ${stamp(soon.toLocalDate(), "$at ++1d")}\n:PROPERTIES:\n:ALARM_DISMISS: object:toothbrush\n:END:\n* TODO No alarm\nSCHEDULED: ${stamp(today)}\n",
+            "work.org" to "* TODO Old meeting :alarm:\nDEADLINE: ${stamp(today.minusDays(3), " 09:00")}\n* TODO Leave for the train :alarm:\nDEADLINE: ${stamp(soon.toLocalDate().plusDays(3), " 06:15")}\n",
+        )
+        tapIcon("All alarms")
+        listOf("Wake up", "Show: Toothbrush", "Leave for the train", "These won't ring", "Its time has passed").forEach { see(it) }
+        assertFalse(sees("No alarm"))
+        val manager = context.getSystemService(AlarmManager::class.java)
+        until("Android has no alarm") { manager.nextAlarmClock != null }
+        val first = manager.nextAlarmClock.triggerTime
+        picture("alarms")
+        tapIcon("Alarm for Wake up")
+        until("The file doesn't say that it's off") { ":ALARM_OFF: t" in file() && "object:toothbrush" in file() }
+        until("The alarm still rings") { manager.nextAlarmClock.triggerTime > first }
+        tapIcon("Alarm for Wake up")
+        until("The alarm is still off") { "ALARM_OFF" !in file() && manager.nextAlarmClock.triggerTime == first }
+        tap("Wake up")
+        see("Open note")
+        picture("alarm-menu", sheet = true)
+        tap("Set alarm")
+        see("Show a common object")
+        picture("alarm-objects", sheet = true)
     }
 
     @Test

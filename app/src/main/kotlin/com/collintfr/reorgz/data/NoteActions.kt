@@ -1,5 +1,7 @@
 package com.collintfr.reorgz.data
 
+import com.collintfr.reorgz.core.AppTags
+import com.collintfr.orgzly.Way
 import com.collintfr.orgzly.Document
 import com.collintfr.orgzly.Entry
 import com.collintfr.orgzly.Timestamp
@@ -128,8 +130,46 @@ class NoteActions(private val notes: Notes, private val settings: Store<AppSetti
     }
 
     suspend fun delete(ref: EntryRef) { at(ref) { f, _ -> mapOf(f.notebook.name to f.notebook.doc.remove(f.index)) to null } }
-    suspend fun shift(ref: EntryRef, down: Boolean) { at(ref) { f, _ -> mapOf(f.notebook.name to f.notebook.doc.move(f.index, down)) to null } }
-    suspend fun indent(ref: EntryRef, by: Int): EntryRef? = at(ref) { f, _ -> f.with(f.notebook.doc.changeLevel(f.index, by)) }
+
+    /** Moves several notes together. Returns the new reference of every note in the notebook, or null if nothing moved. */
+    suspend fun arrange(name: String, refs: Collection<EntryRef>, way: Way): Map<EntryRef, EntryRef>? {
+        var result: Map<EntryRef, EntryRef>? = null
+        notes.edit(name) { n ->
+            val done = n.doc.arrange(refs.mapNotNull { n.find(it) }, way)
+            if (done.doc == n.doc) null else done.doc.also { doc ->
+                val next = Notebook(name, doc)
+                result = done.order.indices.associate { n.ref(done.order[it]) to next.ref(it) }
+            }
+        }
+        return result
+    }
+
+    /** Archives or deletes several notes in one step. Returns how many. */
+    suspend fun clear(name: String, refs: Collection<EntryRef>, deletes: Boolean): Int {
+        var count = 0
+        notes.edit { all ->
+            val home = all.firstOrNull { it.name == name } ?: return@edit emptyMap()
+            val changed = LinkedHashMap<String, Document?>()
+            var doc = home.doc
+            var gone = 0
+            for (i in home.doc.tops(refs.mapNotNull { home.find(it) })) {
+                val at = i - gone
+                gone += doc.subtree(at).count()
+                count++
+                if (deletes) doc = doc.remove(at) else {
+                    val target = doc.archiveTarget(at, name).fileName
+                    val done = doc.archive(at, name, changed[target] ?: all.firstOrNull { it.name == target }?.doc, clock())
+                    changed[target] = done.archive
+                    doc = done.source
+                }
+            }
+            if (count == 0) emptyMap() else changed + (name to doc)
+        }
+        return count
+    }
+
+    /** Turns an alarm on or off, and keeps its settings. */
+    suspend fun turnAlarm(ref: EntryRef, on: Boolean) = change(ref) { it.withProperty(AppTags.ALARM_OFF, if (on) null else "t") }
 
     /** Adds an entry and returns its reference. Creates the notebook if it doesn't exist. */
     suspend fun add(notebook: String, parent: EntryRef?, make: (com.collintfr.orgzly.Keywords) -> Entry): EntryRef? {

@@ -1,5 +1,9 @@
 package com.collintfr.reorgz.work
 
+import com.collintfr.reorgz.core.thoughty.Phase
+import com.collintfr.reorgz.core.thoughty.ScheduledTask
+import androidx.work.NetworkType
+import androidx.work.Constraints
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
@@ -67,6 +71,35 @@ class ReviewWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
     }
 }
 
+/** Runs one of Thoughty's scheduled tasks in a chat of its own. */
+class TaskWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
+    override suspend fun doWork(): Result {
+        applicationContext.app.whenUnlocked { graph ->
+            graph.notes.reload()
+            val task = graph.settings.value.tasks.firstOrNull { it.id == inputData.getString(TASK) } ?: return@whenUnlocked
+            val chat = graph.thoughty.run(task) ?: return@whenUnlocked
+            val words = if (chat.phase == Phase.FAILED) applicationContext.getString(R.string.task_failed) else Thoughty.lastWords(chat).ifEmpty { applicationContext.getString(R.string.task_done) }
+            Notifications.thoughty(applicationContext, words, chat.id, id = chat.id.hashCode(), title = task.name)
+        }
+        return Result.success()
+    }
+
+    companion object {
+        private const val TASK = "task"
+
+        /** Waits for a network, unless the model runs on this phone. */
+        fun start(context: Context, task: ScheduledTask) {
+            val url = context.app.graph.settings.value.thoughty.url
+            val isHere = "//localhost" in url || "//127.0.0.1" in url
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                task.id, ExistingWorkPolicy.KEEP,
+                OneTimeWorkRequestBuilder<TaskWorker>().setInputData(workDataOf(TASK to task.id))
+                    .setConstraints(Constraints(requiredNetworkType = if (isHere) NetworkType.NOT_REQUIRED else NetworkType.CONNECTED)).build(),
+            )
+        }
+    }
+}
+
 /** The morning summary, Thoughty's reminders and reviews, and the start of a new day. */
 class Timers(private val context: Context, private val graph: Graph) {
     private val settings get() = graph.settings.value
@@ -90,7 +123,7 @@ class Timers(private val context: Context, private val graph: Graph) {
             )
         }
         val next = listOfNotNull(
-            s.lastSummary?.let(::summaryAfter), Thoughty.nextReview(s.thoughty, s.lastReview, now), s.coming.minOfOrNull { it.at },
+            s.lastSummary?.let(::summaryAfter), Thoughty.nextReview(s.thoughty, s.lastReview, now), s.coming.minOfOrNull { it.at }, s.tasks.mapNotNull { it.next }.minOrNull(),
             now.toLocalDate().plusDays(1).atStartOfDay(),
         ).min()
         val intent = PendingIntent.getBroadcast(context, 3, Intent(context, TimerReceiver::class.java), PendingIntent.FLAG_IMMUTABLE)
@@ -106,8 +139,11 @@ class Timers(private val context: Context, private val graph: Graph) {
         if (summary != null) showSummary(now)
         val review = Thoughty.nextReview(s.thoughty, s.lastReview, now)?.takeIf { s.lastReview != null && it <= now }
         if (review != null) WorkManager.getInstance(context).enqueueUniqueWork("review", ExistingWorkPolicy.KEEP, OneTimeWorkRequestBuilder<ReviewWorker>().build())
+        val tasks = s.tasks.filter { t -> t.next.let { it != null && it <= now } }
+        tasks.forEach { TaskWorker.start(context, it) }
+        val ran = tasks.map { it.id }.toSet()
         graph.settings.update {
-            it.copy(coming = it.coming - due.toSet(), lastSummary = if (summary != null) now else it.lastSummary, lastReview = if (review != null) now else it.lastReview)
+            it.copy(tasks = it.tasks.map { t -> if (t.id in ran) t.copy(last = now) else t }, coming = it.coming - due.toSet(), lastSummary = if (summary != null) now else it.lastSummary, lastReview = if (review != null) now else it.lastReview)
         }
         Widgets.update(context)
         arm(now)

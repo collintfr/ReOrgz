@@ -17,7 +17,7 @@ class MergeTest {
             4 -> doc.replace(i, e.withProperty("P${nextInt(3)}", "v${nextInt(1000)}"))
             5 -> doc.insert(i, listOf(Entry.create(e.level, "Added ${nextInt(1000)}", text = "new ${nextInt(1000)}")))
             6 -> if (doc.entries.size > doc.subtree(i).count()) doc.remove(i) else doc
-            else -> doc.move(i, chance(50))
+            else -> doc.arrange(listOf(i), of(Way.UP, Way.DOWN)).doc
         }
     }
 

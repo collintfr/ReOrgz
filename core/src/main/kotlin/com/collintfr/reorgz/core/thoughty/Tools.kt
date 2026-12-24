@@ -1,5 +1,7 @@
 package com.collintfr.reorgz.core.thoughty
 
+import java.time.temporal.ChronoUnit
+import com.collintfr.reorgz.core.recognition.ObjectCategories
 import com.collintfr.orgzly.Document
 import com.collintfr.orgzly.Entry
 import com.collintfr.orgzly.Merger
@@ -63,19 +65,23 @@ enum class ChangeKind { CREATE, UPDATE, MOVE, ARCHIVE, DELETE }
 data class Change(
     val kind: ChangeKind, val notebook: String, val target: EntryRef? = null, val parent: EntryRef? = null,
     val before: String = "", val after: String = "",
+    /** The date counts from the user's message, such as "in 5 min". It must still ring if the approval comes late. */
+    val isTimer: Boolean = false,
 )
 
 sealed interface ToolResult {
     /** Text for the model. */
     data class Info(val text: String) : ToolResult
     data class Propose(val change: Change) : ToolResult
-    data class Remind(val text: String, val at: LocalDateTime) : ToolResult
+    /** [exact] means that the user counted from now, so quiet hours don't apply. */
+    data class Remind(val text: String, val at: LocalDateTime, val exact: Boolean = false) : ToolResult
+    data class Schedule(val change: TaskChange) : ToolResult
     data class Ask(val question: String, val choices: List<String>) : ToolResult
 }
 
 object Tools {
     private const val MAX_RESULT = 12_000
-    private const val WHEN = "A date such as '2026-12-24' or '2026-12-24 10:00'. Add a repeat with ' +1w', ' ++1m' or ' .+3d'. "
+    private const val WHEN = "A date such as '2026-12-24' or '2026-12-24 10:00', or a time from now such as 'in 5 min' or 'in 2h'. Add a repeat with ' +1w', ' ++1m' or ' .+3d'. "
     private val FIELDS = listOf(
         Param("title", "The title."),
         Param("state", "A task word such as TODO or DONE. Use an empty string for a plain note."),
@@ -88,7 +94,7 @@ object Tools {
         Param("reminder", "How to remind the user: ${Guide.REMINDERS.keys.joinToString()}. An alarm rings at the deadline, or else at the scheduled time."),
         Param("remind_before", "How early to remind, such as '10min', '1h' or '1d 1h'. Use '0' for on time."),
         Param("remind_days", "The only weekdays to remind on, such as 'mon tue wed thu fri'. Use an empty string for every day."),
-        Param("alarm_stop", "What the user must do to stop the alarm: ${Guide.STOPS}."),
+        Param("alarm_stop", "What the user must do to stop the alarm: ${Guide.STOPS}. For example object:toothbrush makes the user take a photo of a toothbrush."),
         Param("alarm_sound", "One of: ${Guide.SOUNDS.joinToString()}."),
         Param("alarm_snooze", "Minutes to snooze, from 0 to 120. 0 turns snooze off.", type = "integer"),
         Param("alarm_at", "Which date rings: deadline, scheduled, event or all."),
@@ -119,7 +125,16 @@ object Tools {
         ),
         Tool("archive_entry", "Suggest moving one or more entries to their notebook's archive.", listOf(Param("ids", "The ids of all the entries, in one call.", true, type = "array"))),
         Tool("delete_entry", "Suggest deleting one or more entries for good. Prefer archive_entry.", listOf(Param("ids", "The ids of all the entries, in one call.", true, type = "array"))),
-        Tool("send_reminder", "Send the user a notification.", listOf(Param("text", "The message.", true), Param("at", "When, such as '2026-12-24 10:00'. The default is now."))),
+        Tool("send_reminder", "Send the user a notification.", listOf(Param("text", "The message.", true), Param("at", "When, such as '2026-12-24 10:00' or 'in 20 min'. The default is now."))),
+        Tool(
+            "schedule_task", "Suggest something for you to do at set times, each time in a new chat. The same name changes an old one.",
+            listOf(
+                Param("name", "A short name, such as Morning plan.", true), Param("prompt", "What to do each time, in words that make sense on their own.", true),
+                Param("at", "The first time, and a repeat if there is one: '2026-12-25 07:00 ++1d' for every day, ' ++1w' for every week.", true),
+                Param("days", "The only weekdays to run on, such as 'mon tue wed thu fri'."),
+            ),
+        ),
+        Tool("remove_task", "Suggest removing a scheduled task.", listOf(Param("name", "Its name.", true))),
         Tool("ask_user", "Ask the user one question that you need answered. Never use it to get approval, because every suggestion already waits for that.", listOf(Param("question", "The question.", true), Param("choices", "Up to four short answers to pick from.", type = "array"))),
     )
 
@@ -132,7 +147,7 @@ object Tools {
     }
 
     /** Runs a tool. [notebooks] must not include any that the user hides from the agent. */
-    fun run(call: ToolCall, notebooks: List<Notebook>, now: LocalDateTime, setup: Setup = Setup(), ids: IdBook = IdBook(emptyList(), notebooks)): ToolResult {
+    fun run(call: ToolCall, notebooks: List<Notebook>, now: LocalDateTime, setup: Setup = Setup(), ids: IdBook = IdBook(emptyList(), notebooks), asked: LocalDateTime = now): ToolResult {
         val a = runCatching { Wire.json.parseToJsonElement(call.arguments) as JsonObject }.getOrNull()
             ?: return ToolResult.Info("Error: the arguments aren't valid JSON.")
         fun problem(text: String) = ToolResult.Info("Error: $text")
@@ -189,14 +204,14 @@ object Tools {
                 val n = notebook() ?: return noNotebook
                 val parent = parent().getOrElse { return noEntry }
                 if (parent != null && parent.notebook != n.name) return problem("the parent is in ${parent.notebook}, not in ${n.name}.")
-                edit(Entry.create(1, "", keywords = n.doc.keywords), a, now, setup)
-                    .fold({ ToolResult.Propose(Change(ChangeKind.CREATE, n.name, parent = parent, after = it.raw)) }, { problem(it.message.orEmpty()) })
+                edit(Entry.create(1, "", keywords = n.doc.keywords), a, now, setup, asked)
+                    .fold({ ToolResult.Propose(Change(ChangeKind.CREATE, n.name, parent = parent, after = it.raw, isTimer = a.isTimer())) }, { problem(it.message.orEmpty()) })
             }
             "update_entry" -> {
                 val f = entry("id") ?: return noEntry
-                edit(f.entry, a, now, setup).fold({
+                edit(f.entry, a, now, setup, asked).fold({
                     if (it.raw == f.entry.raw) problem("this changes nothing.")
-                    else ToolResult.Propose(Change(ChangeKind.UPDATE, f.notebook.name, f.notebook.ref(f.index), before = f.entry.raw, after = it.raw))
+                    else ToolResult.Propose(Change(ChangeKind.UPDATE, f.notebook.name, f.notebook.ref(f.index), before = f.entry.raw, after = it.raw, isTimer = a.isTimer()))
                 }, { problem(it.message.orEmpty()) })
             }
             "move_entry" -> {
@@ -217,9 +232,19 @@ object Tools {
                 ToolResult.Propose(Change(kind, f.notebook.name, f.notebook.ref(f.index), before = f.subtreeText()))
             }
             "send_reminder" -> {
-                val at = arg("at")?.takeIf { it.isNotBlank() }?.let { parseWhen(it) ?: return problem("'at' isn't a time.") }
-                ToolResult.Remind(arg("text").orEmpty().trim(), at?.let { it.date.atTime(it.time ?: LocalTime.of(9, 0)) } ?: now)
+                val at = arg("at")?.takeIf { it.isNotBlank() }?.let { parseWhen(it, asked) ?: return problem("'at' isn't a time.") }
+                ToolResult.Remind(arg("text").orEmpty().trim(), at?.let { it.date.atTime(it.time ?: LocalTime.of(9, 0)) } ?: now, exact = arg("at").orEmpty().isFromNow())
             }
+            "schedule_task" -> {
+                val old = setup.tasks.firstOrNull { it.name.equals(arg("name")!!.trim(), true) }
+                val at = parseWhen(arg("at")!!, asked) ?: return problem("'at' isn't a time. Use a form such as '2026-12-25 07:00 ++1d'.")
+                val days = AlarmPlan.parseDays(arg("days"))
+                if (days.isEmpty() && !arg("days").isNullOrBlank()) return problem("'days' must look like 'mon tue wed thu fri'.")
+                val task = ScheduledTask(old?.id ?: "task-" + now.toString().filter { it.isLetterOrDigit() } + "-" + Integer.toHexString(arg("name").hashCode()), arg("name")!!.trim(), arg("prompt")!!.trim(), at.toString().trim('<', '>'), days, made = now)
+                if (task.next == null) problem("this time has passed. It's $now now.") else ToolResult.Schedule(TaskChange(task, replaces = old != null))
+            }
+            "remove_task" -> setup.tasks.firstOrNull { it.name.equals(arg("name")!!.trim(), true) }?.let { ToolResult.Schedule(TaskChange(it, removes = true)) }
+                ?: problem("no scheduled task has this name. The tasks are: ${setup.tasks.joinToString { it.name }.ifEmpty { "none" }}.")
             "ask_user" -> ToolResult.Ask(arg("question").orEmpty().trim(), a.list("choices").take(4))
             else -> problem("there is no tool named '${call.name}'.")
         }
@@ -249,17 +274,38 @@ object Tools {
         else -> emptyList()
     }.filter { it.isNotBlank() }
 
-    /** Accepts dates with or without org brackets and weekday names. */
-    fun parseWhen(text: String): Timestamp? {
+    private val PART = Regex("""(\d+(?:\.\d+)?)\s*(s|sec|secs|seconds?|m|min|mins|minutes?|h|hr|hrs|hours?|d|days?|w|weeks?)(?![a-z])""")
+    private val FROM_NOW = Regex("""(?:in\s+|\+\s*)?((?:(?:,|and)?\s*${PART.pattern}\s*)+)(?:from now|later)?(\s(?:\+\+|\.\+|\+)\d+[hdwmy])?""")
+    private fun fromNow(text: String) = FROM_NOW.matchEntire(text.trim().trim('<', '>').lowercase())
+    private fun String.isFromNow() = fromNow(this) != null
+    private fun JsonObject.isTimer() = listOf("scheduled", "deadline").any { this[it].text().orEmpty().isFromNow() }
+
+    /** The next whole minute, because org dates have no seconds. */
+    fun wholeMinute(at: LocalDateTime): LocalDateTime = at.truncatedTo(ChronoUnit.MINUTES).let { if (it == at) it else it.plusMinutes(1) }
+
+    /**
+     * Accepts dates with or without org brackets and weekday names. With [asked], the time of the
+     * user's message, it also accepts times such as "in 5 min", "+2h" and "in 3 days".
+     */
+    fun parseWhen(text: String, asked: LocalDateTime? = null): Timestamp? {
+        if (asked != null) fromNow(text)?.let { m ->
+            val parts = PART.findAll(m.groupValues[1]).map { it.groupValues[1].toDouble() to it.groupValues[2] }.toList()
+            val seconds = parts.sumOf { (n, unit) -> n * when (unit[0]) { 's' -> 1; 'm' -> 60; 'h' -> 3600; 'd' -> 86_400; else -> 604_800 } }
+            if (seconds > 3.2e9) return null
+            val at = wholeMinute(asked.plusSeconds(seconds.toLong()))
+            val whole = parts.all { (n, unit) -> unit[0] in "dw" && n % 1 == 0.0 }
+            val plain = Timestamp(at.toLocalDate(), if (whole) null else at.toLocalTime())
+            return m.groupValues.last().trim().ifEmpty { return plain }.let { Timestamp.parse(plain.toString().dropLast(1) + " $it>") }
+        }
         val plain = text.trim().trim('<', '>', '[', ']').replace(Regex("""^(\d{4}-\d{2}-\d{2})T"""), "$1 ")
             .replace(Regex("""(\d{1,2}:\d{2}):\d{2}(?:\.\d+)?Z?"""), "$1")
         return Timestamp.parse("<$plain>")
     }
 
-    private fun edit(entry: Entry, a: JsonObject, now: LocalDateTime, setup: Setup): Result<Entry> = runCatching {
+    private fun edit(entry: Entry, a: JsonObject, now: LocalDateTime, setup: Setup, asked: LocalDateTime): Result<Entry> = runCatching {
         fun arg(name: String) = a[name].text()
         fun date(name: String): Timestamp? = arg(name)?.takeIf { it.isNotBlank() }?.let {
-            requireNotNull(parseWhen(it)) { "'$name' isn't a date. Use a form such as '2026-12-24 10:00 +1w'." }
+            requireNotNull(parseWhen(it, asked)) { "'$name' isn't a date. Use a form such as '2026-12-24 10:00 +1w', or 'in 5 min'." }
         }
         var e = entry
         arg("title")?.let { require(it.isNotBlank()) { "'title' is empty." }; e = e.withHeadline(title = it) }
@@ -281,7 +327,29 @@ object Tools {
             require(s.isEmpty() || word != null) { "'state' must be one of: ${e.keywords.all.joinToString()}." }
             e = if (entry.title.isEmpty()) e.withHeadline(state = word) else e.changeState(word, now).entry
         }
-        reminder(e, setup, entry.title.isEmpty()) { arg(it)?.trim() }
+        e = reminder(e, setup, entry.title.isEmpty()) { arg(it)?.trim() }
+        // A small model often gets the clock wrong, and an alarm in the past would never ring.
+        val setsAlarm = AppTags.ALARM in e.tags && !e.isDone && listOf("scheduled", "deadline", "reminder", "remind_before", "alarm_at").any { !arg(it).isNullOrBlank() }
+        val due = listOfNotNull(e.scheduled, e.deadline).filter { it.repeater == null }
+        if (setsAlarm && !a.isTimer() && due.isNotEmpty() && AlarmPlan.build(listOf(Notebook("x.org", Document.parse(e.raw))), now, setup.reminders, ahead = 1).isEmpty()) {
+            error("this alarm would never ring, because its time has passed. It's ${now.toLocalDate()} ${Timestamp.clock(now.toLocalTime())} now. For a time from now, write 'in 5 min'.")
+        }
+        e
+    }
+
+    /** Models mix up saved items and common things, and leave the first word out. The name says which one it is. */
+    private fun stopFrom(text: String, setup: Setup): StopMethod? {
+        if (text.equals("button", true)) return StopMethod.Button
+        val kind = text.substringBefore(':').trim().lowercase()
+        val name = text.substringAfter(':').trim()
+        val item = setup.items.firstOrNull { it.equals(name, true) }
+        val thing = ObjectCategories.find(name)
+        return when {
+            kind == "code" -> StopMethod.parse(text)
+            kind == "object" && thing == null && item != null -> StopMethod.Items(listOf(item))
+            kind == "item" && item == null && thing != null -> StopMethod.Thing(thing)
+            else -> if (kind != "item" && thing != null) StopMethod.Thing(thing) else StopMethod.parse(text)
+        }
     }
 
     /** Sets the tags and properties that make ReOrgz remind the user. */
@@ -294,6 +362,7 @@ object Tools {
             require(style.isEmpty() || style in Guide.REMINDERS) { "'reminder' must be one of: ${Guide.REMINDERS.keys.joinToString()}." }
             val tag = Guide.REMINDERS[style]
             e = e.withHeadline(tags = e.tags.filter { it !in AppTags.all } + listOfNotNull(tag))
+            set(AppTags.ALARM_OFF, null)
             if (tag == null) listOf(AppTags.ALARM_AT, AppTags.ALARM_LEAD, AppTags.ALARM_DISMISS, AppTags.ALARM_SOUND, AppTags.ALARM_SNOOZE, AppTags.ALARM_DAYS).forEach { set(it, null) }
         }
         arg("remind_before")?.let { v ->
@@ -308,8 +377,8 @@ object Tools {
             set(AppTags.ALARM_DAYS, AlarmPlan.formatDays(days))
         }
         arg("alarm_stop")?.let { v ->
-            val stop = StopMethod.parse(if (v.equals("button", true)) "none" else v)
-            requireNotNull(stop) { "'alarm_stop' must be one of: ${Guide.STOPS}. Call app_help with the topic 'alarms' to see the things and names." }
+            val stop = stopFrom(v, setup)
+            requireNotNull(stop) { "'alarm_stop' must be one of: ${Guide.STOPS}. The things for 'object:' are ${ObjectCategories.ids.joinToString()}." }
             val missing = when (stop) {
                 is StopMethod.Code -> listOf(stop.name).filter { n -> setup.codes.none { it.equals(n, true) } }
                 is StopMethod.Items -> stop.names.filter { n -> setup.items.none { it.equals(n, true) } }
@@ -384,8 +453,22 @@ private fun List<Entry>.sameAs(text: String): Boolean {
     return old.isNotEmpty() && plain(old) == plain(this)
 }
 
+/** A timer that ran out before the user approved it rings at the next minute. */
+private fun Change.onTime(now: LocalDateTime): Change {
+    if (!isTimer) return this
+    val e = Document.parse(after).entries.singleOrNull() ?: return this
+    val soon = Tools.wholeMinute(now.plusSeconds(1))
+    var next = e
+    fun late(t: Timestamp?) = t?.takeIf { it.time != null && it.start <= now }?.copy(date = soon.toLocalDate(), time = soon.toLocalTime())
+    late(e.scheduled)?.let { next = next.withPlan("SCHEDULED", it) }
+    late(e.deadline)?.let { next = next.withPlan("DEADLINE", it) }
+    return if (next === e) this else copy(after = next.raw)
+}
+
 /** Makes an approved change. */
-fun Change.apply(notebooks: List<Notebook>, now: LocalDateTime): Applied {
+fun Change.apply(notebooks: List<Notebook>, now: LocalDateTime): Applied = onTime(now).applyNow(notebooks, now)
+
+private fun Change.applyNow(notebooks: List<Notebook>, now: LocalDateTime): Applied {
     val home = notebooks.firstOrNull { it.name == notebook } ?: return Applied.Expired
     if (kind == ChangeKind.CREATE) {
         val added = Document.parse(after, home.doc.keywords)

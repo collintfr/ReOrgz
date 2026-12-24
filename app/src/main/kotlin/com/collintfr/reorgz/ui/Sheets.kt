@@ -387,6 +387,7 @@ fun AlarmSheet(entry: Entry, onClose: () -> Unit, onSave: ((Entry) -> Entry) -> 
             onSave { e ->
                 // Write only what differs from the settings, so the org file stays short.
                 e.withHeadline(tags = if (on) (e.tags + AppTags.ALARM).distinct() else e.tags - AppTags.ALARM)
+                    .withProperty(AppTags.ALARM_OFF, null)
                     .withProperty(AppTags.ALARM_AT, at.takeIf { on && stamps.size > 1 && it != stamps.first().first })
                     .withProperty(AppTags.ALARM_LEAD, AlarmPlan.formatLead(lead).takeIf { on && lead != listOf(0) })
                     .withProperty(AppTags.ALARM_DISMISS, stop.text.takeIf { on && stop != StopMethod.Button })

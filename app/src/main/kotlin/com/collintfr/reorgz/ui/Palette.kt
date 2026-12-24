@@ -47,17 +47,18 @@ import com.collintfr.reorgz.core.Shade
 /** ReOrgz's own colors for the screen now. See [Fixed] for what each one means. */
 data class Marks(
     val dark: Boolean, val todo: Color, val otherState: Color, val done: Color, val late: Color, val thoughty: Color, val fresh: Color,
-    val lateBack: Color, val lateRow: Color,
+    val lateBack: Color, val lateRow: Color, val selected: Color, val alongside: Color, val delete: Color, val onDelete: Color, val archive: Color, val onArchive: Color,
 )
 
 val LocalMarks = staticCompositionLocalOf<Marks> { error("No colors") }
 
+private fun full(color: Int) = Color(0xFF000000L or color.toLong())
 private fun Shade.color(dark: Boolean) = Color(0xFF000000L or on(dark).toLong())
 
 fun marks(dark: Boolean, phone: Color): Marks = with(Fixed) {
     Marks(
         dark, todo.color(dark), otherState.color(dark), done.color(dark), late.color(dark), thoughtyBeside(phone.toArgb() and 0xFFFFFF).color(dark), fresh.color(dark),
-        lateBack.color(dark), lateRow.color(dark),
+        lateBack.color(dark), lateRow.color(dark), selected.color(dark), alongside.color(dark), full(delete), full(onDelete), full(archive), full(onArchive),
     )
 }
 

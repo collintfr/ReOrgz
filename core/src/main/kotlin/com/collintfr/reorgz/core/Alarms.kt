@@ -28,6 +28,8 @@ object AppTags {
     const val ALARM_SOUND = "ALARM_SOUND"
     const val ALARM_SNOOZE = "ALARM_SNOOZE"
     const val ALARM_DAYS = "ALARM_DAYS"
+    /** Turns an alarm off and keeps its settings. */
+    const val ALARM_OFF = "ALARM_OFF"
 }
 
 object MomentSerializer : KSerializer<LocalDateTime> {
@@ -166,6 +168,13 @@ data class Ring(
     val key: String get() = ref.handle + kind.ordinal
 }
 
+val Entry.isAlarmOff: Boolean get() = !property(AppTags.ALARM_OFF).isNullOrBlank()
+
+/** One line in the list of alarms. [next] is null if the alarm is off, or if it has no date ahead. */
+data class AlarmLine(val ref: EntryRef, val entry: Entry, val next: Ring?) {
+    val isOff: Boolean get() = entry.isAlarmOff
+}
+
 object AlarmPlan {
     private val SPAN = Regex("""^(\d+)\s*(m|min|h|d|w)?$""", RegexOption.IGNORE_CASE)
 
@@ -207,6 +216,18 @@ object AlarmPlan {
         }
     }
 
+    /** True if the entry has a date, but still no settings for its alarm. */
+    fun isPlain(e: Entry): Boolean = (e.scheduled ?: e.deadline) != null && e.property(AppTags.ALARM_DISMISS) == null
+
+    /** The alarms of every open note in every notebook: the next to ring first, then the ones that won't ring. */
+    fun list(notebooks: List<Notebook>, now: LocalDateTime, s: ReminderSettings): List<AlarmLine> {
+        val next = build(notebooks, now, s, ahead = 1).filter { it.style == NotifyStyle.ALARM }.groupBy { it.ref }
+        return notebooks.filterNot { it.isArchive }.flatMap { n ->
+            n.doc.entries.indices.filter { i -> n.doc.entries[i].let { AppTags.ALARM in it.tags && !it.isDone } && Entry.ARCHIVE_TAG !in n.doc.allTags(i) }
+                .map { i -> n.ref(i).let { AlarmLine(it, n.doc.entries[i], next[it]?.first()) } }
+        }.sortedWith(compareBy({ it.next == null }, { it.next?.at }, { it.isOff }))
+    }
+
     /**
      * Every ring after [after], in order. Each repeating date gives its next [ahead] rings, so
      * alarms still work after a restart, before the phone unlocks and the app can read notes.
@@ -219,6 +240,7 @@ object AlarmPlan {
             if (Entry.ARCHIVE_TAG in tags) return@forEachIndexed
             // Only the entry's own tag sets an alarm, so tagging a parent never sets off its children.
             val hasAlarm = AppTags.ALARM in e.tags
+            if (hasAlarm && e.isAlarmOff) return@forEachIndexed
             val rule = s.rules.firstOrNull { r ->
                 (r.tag.isEmpty() || tags.any { it.equals(r.tag, true) }) &&
                     (r.notebook.isEmpty() || n.name.removeSuffix(".org").equals(r.notebook.removeSuffix(".org"), true)) &&

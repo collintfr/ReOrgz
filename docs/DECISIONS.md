@@ -15,6 +15,8 @@ They approved 71 to 75 for version 1.2.0. Those are at the end of that section.
 
 They then approved 76, which comes last in that section.
 
+[77 to 88](#changes-after-130) are new and wait for review.
+
 ## The ones that affect you most
 
 ### 1. Every note change by Thoughty needs a card
@@ -630,3 +632,103 @@ You asked for releases through semantic-release and for update checks in the app
 - **Other option:** Looking in archives only when your message names them.
 - **To change it later:** Easy
 - **Status:** Approved
+
+## Changes after 1.3.0
+
+These come from your notes on versions 1.2.0 and 1.3.0.
+
+### 77. Alarms a few minutes from now
+
+- **Choice:** Thoughty passes on "in 5 min", and ReOrgz works out the time from the moment you sent the message. It rounds up to a whole minute. If you approve after that time, the alarm rings at the next minute. An alarm that would never ring now gives Thoughty an error instead of a card.
+- **Why:** You asked for this. Models are bad at reading the clock, and org files store no seconds.
+- **Other option:** Counting from the moment you approve.
+- **To change it later:** Easy
+- **Status:** To review
+
+### 78. Thoughty knows the common objects
+
+- **Choice:** Its instructions now list all 80 objects for alarms. It also understands other names, such as "mug" for cup. In the app, the choice is now called "Show a common object", under **Set alarm > How to stop the alarm**.
+- **Why:** You couldn't find this, and neither could Thoughty. The old name, "Show an object", looked too much like "Show your items".
+- **Other option:** Leaving the list in Thoughty's help. It saves space, but a small model may not look there.
+- **To change it later:** Easy
+- **Status:** To review
+
+### 79. Messages close after three seconds
+
+- **Choice:** Every message at the bottom of the screen closes after three seconds, with or without an Undo button. A new message replaces the old one at once.
+- **Why:** You asked for three seconds or less.
+- **Other option:** Two seconds. That is short for reading the message and pressing Undo.
+- **To change it later:** Easy
+- **Status:** To review
+
+### 80. Hold a note to select it
+
+- **Choice:** In a notebook, hold a note to select it, then tap others to add them. You can move, archive or delete them together. The up and down button changes the top bar into four arrows. Selected notes have a gray background, and the notes inside them a lighter one. The menu that used to open when you hold a note is now under the three dots, when one note is selected. In the agenda, holding a note still opens the menu.
+- **Why:** You asked for this, as in Orgzly Revived. The rows are also closer together all the time, not only while you select.
+- **Other option:** Keeping the old menu, with "Select" in it.
+- **To change it later:** Medium
+- **Status:** To review
+
+### 81. How the arrows move notes
+
+- **Choice:** Up and down move the selected notes past the next note at the same level, along with the notes inside them. The right arrow puts them inside the note above. The left arrow puts them right after the heading they were in. A note that can't go further stays, and the others still move.
+- **Why:** No text is lost, and no level is skipped.
+- **Other option:** Letting up and down move a note into another heading.
+- **To change it later:** Medium
+- **Status:** To review
+
+### 82. Swipe colors
+
+- **Choice:** Archive is yellow and delete is red. The color starts soft and becomes full when letting go would act. Restoring a note from an archive keeps your phone's color.
+- **Why:** You asked for these colors.
+- **Other option:** Full color from the start of the swipe.
+- **To change it later:** Easy
+- **Status:** To review
+
+### 83. The calendar slides
+
+- **Choice:** The next month, week or day slides in and follows your finger. The arrows slide too. "Today" and the month list go straight to a date that is far away.
+- **Why:** You asked for this for months. Weeks and days now work the same way.
+- **Other option:** Sliding only between months.
+- **To change it later:** Easy
+- **Status:** To review
+
+### 84. A list of all alarms
+
+- **Choice:** The alarm clock button at the top of the agenda opens it. It shows the next alarm first, and at the end the alarms that won't ring, with the reason. Each alarm has a switch. Tap an alarm to change it or open its note, and press the add button for a new one.
+- **Why:** You asked for this. Alarms stay in their own notebooks.
+- **Other option:** A fifth button in the bar at the bottom.
+- **To change it later:** Easy
+- **Status:** To review
+
+### 85. Turning an alarm off adds a property
+
+- **Choice:** The switch writes `ALARM_OFF` to the note. The alarm keeps its time and settings, and syncs as off to your other devices. Setting the alarm again turns it on.
+- **Why:** Removing the `alarm` tag would lose the difference between "off for now" and "not an alarm".
+- **Other option:** Keeping the switch on the phone, so another phone would still ring.
+- **To change it later:** Hard, because the property is in your files
+- **Status:** To review
+
+### 86. Scheduled tasks for Thoughty
+
+- **Choice:** You write a request and choose when it runs: once, or every few hours, days, weeks or months. You can also ask Thoughty to set one up, and it shows you a card to approve. Each run gets its own chat under "Scheduled" and sends a notification. It can suggest changes, but you still approve each one. Find the list in the panel of past chats or in Thoughty's settings.
+- **Why:** You asked for this, like the scheduled tasks in Claude.
+- **Other option:** Letting some tasks change notes without approval.
+- **To change it later:** Medium
+- **Status:** To review
+
+### 87. When a scheduled task runs
+
+- **Choice:** A task needs an internet connection, unless the model runs on your phone. If your phone was off or offline, a missed task runs once when it can, not once for each time it missed. Android can delay a task by some minutes to save power. Tasks stay on the phone and don't sync.
+- **Why:** Syncing them would make two phones do the same work twice.
+- **Other option:** Skipping missed runs.
+- **To change it later:** Easy
+- **Status:** To review
+
+### 88. Short reminders ignore quiet hours
+
+- **Choice:** If you ask Thoughty to remind you "in 20 minutes", the reminder comes then, even in quiet hours. Other reminders still wait until quiet hours end.
+- **Why:** You chose that exact time a moment ago.
+- **Other option:** Moving these to the end of quiet hours too.
+- **To change it later:** Easy
+- **Status:** To review

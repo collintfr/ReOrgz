@@ -25,6 +25,14 @@ class AlarmsTest {
             assertEquals("alarm" in e.tags, r.style == NotifyStyle.ALARM)
             if (e.property("ALARM_DAYS") != null) assertTrue(r.due.dayOfWeek in setOf(DayOfWeek.MONDAY, DayOfWeek.FRIDAY))
         }
+        // The list of alarms shows every open note with an alarm, and the time when each one really rings next.
+        val lines = AlarmPlan.list(listOf(n), NOW, settings)
+        assertEquals(n.doc.entries.count { "alarm" in it.tags && !it.isDone }, lines.size)
+        assertEquals(rings.filter { it.style == NotifyStyle.ALARM }.groupBy { it.ref }.mapValues { it.value.first().at }, lines.mapNotNull { l -> l.next?.let { l.ref to it.at } }.toMap())
+        // Turned off, an alarm keeps its settings and stays quiet.
+        val off = Notebook(n.name, com.collintfr.orgzly.Document.parse(n.doc.entries.joinToString("") { it.withProperty("ALARM_OFF", "t").raw }))
+        assertTrue(AlarmPlan.build(listOf(off), NOW, settings).none { it.style == NotifyStyle.ALARM })
+        assertEquals(lines.size, AlarmPlan.list(listOf(off), NOW, settings).count { it.isOff && it.next == null })
     }
 
     @Test

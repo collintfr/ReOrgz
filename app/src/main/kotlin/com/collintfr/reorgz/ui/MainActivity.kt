@@ -93,7 +93,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-data class Capture(val text: String = "", val notebook: String? = null, val day: LocalDate? = null)
+data class Capture(val text: String = "", val notebook: String? = null, val day: LocalDate? = null, val alarm: Boolean = false)
 
 /** The whole app. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -197,6 +197,8 @@ private fun Show(place: Place, capture: (Capture) -> Unit) {
         is Place.Learn -> LearnScreen(place.code)
         Place.PickFolder -> FolderScreen()
         Place.Setup -> SetupScreen()
+        Place.Alarms -> AlarmsScreen(capture)
+        Place.Tasks -> TasksScreen()
         Place.Updates -> UpdateScreen()
         is Place.Encoding -> EncodingScreen(place.notebook)
     }

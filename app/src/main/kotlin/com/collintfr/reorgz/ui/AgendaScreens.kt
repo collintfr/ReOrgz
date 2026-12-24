@@ -1,5 +1,12 @@
 package com.collintfr.reorgz.ui
 
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.key
+import java.time.temporal.ChronoUnit
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -69,7 +76,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.lazy.LazyListScope
@@ -119,7 +125,7 @@ fun SyncButton() {
 }
 
 @Composable
-fun AddButton(onClick: () -> Unit) = FloatingActionButton(onClick) { Icon(Icons.Default.Add, stringResource(R.string.new_note)) }
+fun AddButton(label: Int = R.string.new_note, onClick: () -> Unit) = FloatingActionButton(onClick) { Icon(Icons.Default.Add, stringResource(label)) }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -136,7 +142,7 @@ fun AgendaScreen(capture: (Capture) -> Unit) {
     val names = DayPart.entries.associateWith { stringResource(partName(it)) }
     Page(
         stringResource(R.string.agenda), back = false, fab = { AddButton { capture(Capture()) } },
-        actions = { SyncButton(); Press(Icons.Default.Search, R.string.search) { ui.go(Place.Search()) }; Press(Icons.Default.Settings, R.string.settings) { ui.go(Place.Settings) } },
+        actions = { SyncButton(); Press(Icons.Default.Alarm, R.string.all_alarms) { ui.go(Place.Alarms) }; Press(Icons.Default.Search, R.string.search) { ui.go(Place.Search()) }; Press(Icons.Default.Settings, R.string.settings) { ui.go(Place.Settings) } },
     ) { space ->
         LazyColumn(Modifier.fillMaxSize().padding(space)) {
             if (missing) item { TextButton({ ui.go(Place.PickFolder) }) { Text(stringResource(R.string.check_files), color = MaterialTheme.colorScheme.error) } }
@@ -244,23 +250,36 @@ private class Drag {
 @Composable
 fun CalendarScreen(start: LocalDate?, capture: (Capture) -> Unit) {
     val ui = LocalUi.current
-    val books by ui.graph.notes.notebooks.collectAsState()
     val settings by ui.graph.settings.flow.collectAsState()
     val today = LocalDate.now()
     var span by rememberSaveable { mutableStateOf(Span.MONTH) }
     var dayText by rememberSaveable { mutableStateOf((start ?: today).toString()) }
     val day = LocalDate.parse(dayText)
     val drag = remember { Drag() }
-    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
     var origin by remember { mutableStateOf(Offset.Zero) }
+    val scope = rememberCoroutineScope()
 
     fun weekStart(d: LocalDate) = d.minusDays((if (settings.weekStartsMonday) d.dayOfWeek.value - 1 else d.dayOfWeek.value % 7).toLong())
-    val month = YearMonth.from(day)
-    val first = when (span) { Span.MONTH -> weekStart(month.atDay(1)); Span.WEEK -> weekStart(day); Span.DAY -> day }
-    val weeks = ((month.atEndOfMonth().toEpochDay() - first.toEpochDay()) / 7 + 1).toInt()
-    val count = when (span) { Span.MONTH -> weeks * 7; Span.WEEK -> 7; Span.DAY -> 1 }
-    val days = remember(books, first, count, today, settings.calendarDone) { Agenda.build(books, first, count, today, everyDate = true, showDone = settings.calendarDone) }
-    fun go(step: Long) { drag.days.clear(); dayText = when (span) { Span.MONTH -> day.plusMonths(step); Span.WEEK -> day.plusWeeks(step); Span.DAY -> day.plusDays(step) }.toString() }
+    /** Each month, week or day is one page, counted from a fixed day. */
+    fun pageOf(d: LocalDate): Int = when (span) {
+        Span.MONTH -> ChronoUnit.MONTHS.between(YearMonth.from(FIRST_DAY), YearMonth.from(d)).toInt()
+        Span.WEEK -> (ChronoUnit.DAYS.between(weekStart(FIRST_DAY), weekStart(d)) / 7).toInt()
+        Span.DAY -> ChronoUnit.DAYS.between(FIRST_DAY, d).toInt()
+    }
+    fun dayOn(page: Int): LocalDate = (page - pageOf(day)).toLong().let { when (span) { Span.MONTH -> day.plusMonths(it); Span.WEEK -> day.plusWeeks(it); Span.DAY -> day.plusDays(it) } }
+    val pages = key(span, settings.weekStartsMonday) { rememberPagerState(pageOf(day)) { pageOf(LAST_DAY) } }
+    val settled by rememberUpdatedState { page: Int -> if (page != pageOf(day)) dayText = dayOn(page).toString() }
+    LaunchedEffect(pages) { snapshotFlow { pages.settledPage }.collect { settled(it) } }
+    LaunchedEffect(day, pages) {
+        val to = pageOf(day)
+        // Slide to the page next door, and go straight to one far away.
+        if (to != pages.currentPage) if (abs(to - pages.currentPage) == 1) pages.animateScrollToPage(to) else pages.scrollToPage(to)
+    }
+    fun go(step: Int) { scope.launch { pages.animateScrollToPage(pages.currentPage + step) } }
+    /** The day that the month page must scroll to. */
+    var jumpTo by remember { mutableStateOf<LocalDate?>(null) }
+    fun jump(to: LocalDate) { if (YearMonth.from(to) == YearMonth.from(day)) jumpTo = to; dayText = to.toString() }
+
     val shake = with(LocalDensity.current) { 40.dp.toPx() }
     fun drop() {
         val item = drag.item
@@ -272,39 +291,12 @@ fun CalendarScreen(start: LocalDate?, capture: (Capture) -> Unit) {
         }
     }
 
-    val colors = remember(books) { books.associateBy { it.name } }
-    val list = rememberLazyListState()
-    val scope = rememberCoroutineScope()
+    val seen = dayOn(pages.currentPage)
+    val month = YearMonth.from(seen)
     var picking by remember { mutableStateOf(false) }
     if (picking) MonthPicker(month, { picking = false }) { m -> dayText = (if (m == YearMonth.from(today)) today else m.atDay(1)).toString() }
-    // The month page lists each day that has a task, and the day that the user picked.
-    val listed = if (span != Span.MONTH) emptyList() else (1..month.lengthOfMonth()).map { month.atDay(it) }.filter { days.getValue(it).isNotEmpty() || it == day }
-    fun jump(to: LocalDate) {
-        dayText = to.toString()
-        if (YearMonth.from(to) != month) return
-        val before = (1 until to.dayOfMonth).map { month.atDay(it) }.filter { days.getValue(it).isNotEmpty() }
-        // Every day is one heading and its tasks, after the grid.
-        scope.launch { withFrameNanos { }; list.animateScrollToItem(1 + before.sumOf { 1 + days.getValue(it).size }) }
-    }
-    @Composable fun Task(item: AgendaItem) = Draggable(item, drag, ::drop) {
-        EntryRow(item.entry, item.ref, agendaNote(item), longPress = false, lines = 2, box = MaterialTheme.colorScheme.surfaceContainer, notebook = colors[item.ref.notebook])
-    }
-    @Composable fun Grid(live: Drag?) = Column(Modifier.padding(horizontal = 8.dp)) {
-        Row(Modifier.fillMaxWidth()) {
-            repeat(7) { Text(first.plusDays(it.toLong()).dayOfWeek.getDisplayName(TextStyle.SHORT, locale), Modifier.weight(1f), MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall) }
-        }
-        repeat(weeks) { w ->
-            Row(Modifier.fillMaxWidth()) {
-                repeat(7) { d ->
-                    val date = first.plusDays(w * 7L + d)
-                    MonthCell(date, days.getValue(date), colors, date == day, date == today, YearMonth.from(date) == month, live, Modifier.weight(1f)) { jump(date) }
-                }
-            }
-        }
-    }
-
     Page(
-        when (span) { Span.MONTH -> month.format(DateTimeFormatter.ofPattern("MMMM yyyy")); Span.WEEK -> stringResource(R.string.week_of, shortDay(first)); Span.DAY -> shortDay(day) },
+        when (span) { Span.MONTH -> month.format(DateTimeFormatter.ofPattern("MMMM yyyy")); Span.WEEK -> stringResource(R.string.week_of, shortDay(weekStart(seen))); Span.DAY -> shortDay(seen) },
         back = false, onTitle = { picking = true }, fab = { AddButton { capture(Capture(day = day)) } },
         actions = {
             Press(Icons.AutoMirrored.Filled.KeyboardArrowLeft, R.string.earlier) { go(-1) }
@@ -312,54 +304,25 @@ fun CalendarScreen(start: LocalDate?, capture: (Capture) -> Unit) {
             Press(Icons.AutoMirrored.Filled.KeyboardArrowRight, R.string.later) { go(1) }
         },
     ) { space ->
-        Box(Modifier.fillMaxSize().padding(space).onGloballyPositioned { origin = it.positionInRoot() }.swipe(span to day) { go(it) }) {
+        Box(Modifier.fillMaxSize().padding(space).onGloballyPositioned { origin = it.positionInRoot() }) {
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                     SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
                         listOf(Span.MONTH to R.string.month, Span.WEEK to R.string.week, Span.DAY to R.string.day).forEachIndexed { i, (s, name) ->
-                            SegmentedButton(span == s, { drag.days.clear(); span = s }, SegmentedButtonDefaults.itemShape(i, 3), icon = {}) { Text(stringResource(name), maxLines = 1) }
+                            SegmentedButton(span == s, { span = s }, SegmentedButtonDefaults.itemShape(i, 3), icon = {}) { Text(stringResource(name), maxLines = 1) }
                         }
                     }
-                    ShowDone(settings.calendarDone) { on -> drag.days.clear(); ui.graph.settings.update { it.copy(calendarDone = on) } }
+                    ShowDone(settings.calendarDone) { on -> ui.graph.settings.update { it.copy(calendarDone = on) } }
                 }
-                when (span) {
-                    Span.MONTH -> Box(Modifier.weight(1f)) {
-                        LaunchedEffect(month) { list.scrollToItem(0) }
-                        LazyColumn(Modifier.fillMaxSize(), list) {
-                            item("grid") { Grid(null) }
-                            listed.forEach { date ->
-                                val items = days.getValue(date)
-                                item("day$date") {
-                                    Column(Modifier.fillMaxWidth().padding(start = 16.dp, top = 16.dp, bottom = 6.dp)) {
-                                        Text(dayName(date, today), color = if (date == day) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleSmall)
-                                        if (items.isEmpty()) Hint(R.string.agenda_empty, Modifier.padding(top = 6.dp))
-                                    }
-                                }
-                                items(items.size, { "$date${items[it].ref.handle}${items[it].kind}${items[it].time}" }) { i -> Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp)) { Task(items[i]) } }
-                            }
-                            item { Column { if (listed.any { days.getValue(it).isNotEmpty() }) Hint(R.string.drag_hint, Modifier.padding(16.dp)); Spacer(Modifier.height(80.dp)) } }
-                        }
-                        // While the user drags, the month covers the list, so every day is in reach.
-                        if (drag.item != null) Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceContainerLow, shadowElevation = 8.dp) { Grid(drag) }
+                // The page follows the finger, so the next month slides in beside this one.
+                HorizontalPager(pages, Modifier.weight(1f).fillMaxWidth(), userScrollEnabled = drag.item == null, key = { it }) { page ->
+                    val shown = dayOn(page)
+                    val live = if (page == pages.currentPage) drag else null
+                    when (span) {
+                        Span.MONTH -> MonthPage(shown, weekStart(YearMonth.from(shown).atDay(1)), live, ::drop, jumpTo, { jumpTo = null }, ::jump)
+                        Span.WEEK -> WeekPage(weekStart(shown), live, ::drop) { d -> dayText = d.toString(); span = Span.DAY }
+                        Span.DAY -> Column(Modifier.fillMaxSize()) { DayHours(rememberDays(shown, 1).getValue(shown)) }
                     }
-                    Span.WEEK -> Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                        repeat(7) { d ->
-                            val date = first.plusDays(d.toLong())
-                            DropDay(date, drag) {
-                                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                                    Column(Modifier.width(56.dp).clickable { dayText = date.toString(); span = Span.DAY }.padding(top = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                        val color = if (date == today) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                                        Text(date.dayOfWeek.getDisplayName(TextStyle.SHORT, locale), color = color, style = MaterialTheme.typography.labelMedium)
-                                        Text(date.dayOfMonth.toString(), color = color, style = MaterialTheme.typography.titleLarge)
-                                    }
-                                    Column(Modifier.weight(1f).heightIn(min = 56.dp).padding(end = 12.dp), Arrangement.spacedBy(6.dp)) { days.getValue(date).forEach { Task(it) } }
-                                }
-                            }
-                        }
-                        Hint(R.string.drag_hint, Modifier.padding(16.dp))
-                        Spacer(Modifier.height(80.dp))
-                    }
-                    Span.DAY -> DayHours(days.getValue(day))
                 }
             }
             drag.item?.let { item ->
@@ -371,14 +334,98 @@ fun CalendarScreen(start: LocalDate?, capture: (Capture) -> Unit) {
     }
 }
 
-/** Calls [onSwipe] with 1 for a swipe to the left and -1 for one to the right. */
+private val FIRST_DAY = LocalDate.of(1990, 1, 1)
+private val LAST_DAY = LocalDate.of(2100, 1, 1)
+
 @Composable
-private fun Modifier.swipe(key: Any, onSwipe: (Long) -> Unit): Modifier {
-    val now by rememberUpdatedState(onSwipe)
-    return pointerInput(key) {
-        var sum = 0f
-        detectHorizontalDragGestures(onDragStart = { sum = 0f }, onDragEnd = { if (abs(sum) > 72.dp.toPx()) now(if (sum < 0) 1 else -1) }) { change, x -> change.consume(); sum += x }
+private fun rememberDays(first: LocalDate, count: Int): Map<LocalDate, List<AgendaItem>> {
+    val ui = LocalUi.current
+    val books by ui.graph.notes.notebooks.collectAsState()
+    val settings by ui.graph.settings.flow.collectAsState()
+    val today = LocalDate.now()
+    return remember(books, first, count, today, settings.calendarDone) { Agenda.build(books, first, count, today, everyDate = true, showDone = settings.calendarDone) }
+}
+
+@Composable
+private fun TaskBox(item: AgendaItem, drag: Drag?, onDrop: () -> Unit) {
+    val books by LocalUi.current.graph.notes.notebooks.collectAsState()
+    Draggable(item, drag, onDrop) {
+        EntryRow(item.entry, item.ref, agendaNote(item), longPress = false, lines = 2, box = MaterialTheme.colorScheme.surfaceContainer, notebook = books.firstOrNull { it.name == item.ref.notebook })
     }
+}
+
+/** The month's grid, and then each day that has a task. */
+@Composable
+private fun MonthPage(day: LocalDate, first: LocalDate, drag: Drag?, onDrop: () -> Unit, jumpTo: LocalDate?, onJumped: () -> Unit, onDay: (LocalDate) -> Unit) {
+    val books by LocalUi.current.graph.notes.notebooks.collectAsState()
+    val today = LocalDate.now()
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+    val month = YearMonth.from(day)
+    val weeks = ((month.atEndOfMonth().toEpochDay() - first.toEpochDay()) / 7 + 1).toInt()
+    val days = rememberDays(first, weeks * 7)
+    val colors = remember(books) { books.associateBy { it.name } }
+    val list = remember(month) { LazyListState() }
+    val listed = (1..month.lengthOfMonth()).map { month.atDay(it) }.filter { days.getValue(it).isNotEmpty() || it == day }
+    LaunchedEffect(jumpTo, day) {
+        val to = jumpTo?.takeIf { it == day } ?: return@LaunchedEffect
+        withFrameNanos { }
+        // Every day is one heading and its tasks, after the grid.
+        list.animateScrollToItem(1 + listed.takeWhile { it < to }.sumOf { 1 + days.getValue(it).size })
+        onJumped()
+    }
+    @Composable fun Grid(live: Drag?) = Column(Modifier.padding(horizontal = 8.dp)) {
+        Row(Modifier.fillMaxWidth()) {
+            repeat(7) { Text(first.plusDays(it.toLong()).dayOfWeek.getDisplayName(TextStyle.SHORT, locale), Modifier.weight(1f), MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall) }
+        }
+        repeat(weeks) { w ->
+            Row(Modifier.fillMaxWidth()) {
+                repeat(7) { d ->
+                    val date = first.plusDays(w * 7L + d)
+                    MonthCell(date, days.getValue(date), colors, date == day, date == today, YearMonth.from(date) == month, live, Modifier.weight(1f)) { onDay(date) }
+                }
+            }
+        }
+    }
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), list) {
+            item("grid") { Grid(null) }
+            listed.forEach { date ->
+                val items = days.getValue(date)
+                item("day$date") {
+                    Column(Modifier.fillMaxWidth().padding(start = 16.dp, top = 16.dp, bottom = 6.dp)) {
+                        Text(dayName(date, today), color = if (date == day) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleSmall)
+                        if (items.isEmpty()) Hint(R.string.agenda_empty, Modifier.padding(top = 6.dp))
+                    }
+                }
+                items(items.size, { "$date${items[it].ref.handle}${items[it].kind}${items[it].time}" }) { i -> Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp)) { TaskBox(items[i], drag, onDrop) } }
+            }
+            item { Column { if (listed.any { days.getValue(it).isNotEmpty() }) Hint(R.string.drag_hint, Modifier.padding(16.dp)); Spacer(Modifier.height(80.dp)) } }
+        }
+        // While the user drags, the month covers the list, so every day is in reach.
+        if (drag?.item != null) Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceContainerLow, shadowElevation = 8.dp) { Grid(drag) }
+    }
+}
+
+@Composable
+private fun WeekPage(first: LocalDate, drag: Drag?, onDrop: () -> Unit, onDay: (LocalDate) -> Unit) = Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+    val days = rememberDays(first, 7)
+    val today = LocalDate.now()
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+    repeat(7) { d ->
+        val date = first.plusDays(d.toLong())
+        DropDay(date, drag) {
+            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                Column(Modifier.width(56.dp).clickable { onDay(date) }.padding(top = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    val color = if (date == today) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                    Text(date.dayOfWeek.getDisplayName(TextStyle.SHORT, locale), color = color, style = MaterialTheme.typography.labelMedium)
+                    Text(date.dayOfMonth.toString(), color = color, style = MaterialTheme.typography.titleLarge)
+                }
+                Column(Modifier.weight(1f).heightIn(min = 56.dp).padding(end = 12.dp), Arrangement.spacedBy(6.dp)) { days.getValue(date).forEach { TaskBox(it, drag, onDrop) } }
+            }
+        }
+    }
+    Hint(R.string.drag_hint, Modifier.padding(16.dp))
+    Spacer(Modifier.height(80.dp))
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -405,16 +452,18 @@ private fun MonthPicker(month: YearMonth, onClose: () -> Unit, onPick: (YearMont
 
 @Composable
 private fun DropDay(date: LocalDate, drag: Drag?, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    val over = drag?.target == date
+    val over = drag != null && drag.target == date
+    if (drag != null) DisposableEffect(date) { onDispose { drag.days.remove(date) } }
     Box(modifier.onGloballyPositioned { drag?.days?.set(date, it.boundsInRoot()) }.background(if (over) MaterialTheme.colorScheme.primaryContainer else Color.Transparent, RoundedCornerShape(8.dp))) { content() }
 }
 
 @Composable
-private fun Draggable(item: AgendaItem, drag: Drag, onDrop: () -> Unit, content: @Composable () -> Unit) {
+private fun Draggable(item: AgendaItem, drag: Drag?, onDrop: () -> Unit, content: @Composable () -> Unit) {
     var place by remember { mutableStateOf(Offset.Zero) }
+    val drop by rememberUpdatedState(onDrop)
     Box(
-        Modifier.onGloballyPositioned { place = it.positionInRoot() }.pointerInput(item) {
-            detectDragGesturesAfterLongPress(onDragStart = { drag.item = item; drag.at = place + it; drag.moved = 0f }, onDragEnd = onDrop, onDragCancel = { drag.item = null }) { change, move -> change.consume(); drag.at += move; drag.moved += move.getDistance() }
+        Modifier.onGloballyPositioned { place = it.positionInRoot() }.pointerInput(item, drag) {
+            if (drag != null) detectDragGesturesAfterLongPress(onDragStart = { drag.item = item; drag.at = place + it; drag.moved = 0f }, onDragEnd = { drop() }, onDragCancel = { drag.item = null }) { change, move -> change.consume(); drag.at += move; drag.moved += move.getDistance() }
         },
     ) { content() }
 }
