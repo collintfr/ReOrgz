@@ -1,5 +1,8 @@
 package com.collintfr.reorgz.ui
 
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.material.icons.filled.Alarm
 import android.Manifest
 import android.content.Intent
 import android.os.Build
@@ -131,7 +134,7 @@ fun ReOrgz(graph: Graph, incoming: MutableStateFlow<Intent?> = MutableStateFlow(
                 BackHandler(ui.places.size > 1) { ui.back() }
                 Column(Modifier.fillMaxSize()) {
                     val place = ui.here
-                    val isMain = place is Place.Agenda || place is Place.Calendar || place is Place.Notebooks || place is Place.Thoughty
+                    val isMain = place is Place.Agenda || place is Place.Calendar || place is Place.Alarms || place is Place.Notebooks || place is Place.Thoughty
                     // The keyboard covers the bar's place, so hide the bar while the user types.
                     val showBar = isMain && !WindowInsets.isImeVisible
                     Box(Modifier.weight(1f).then(if (showBar) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier)) {
@@ -159,15 +162,17 @@ private fun Bar(place: Place) {
     val chats by ui.graph.thoughty.past.collectAsState()
     // Reviews run in their own chats, so count what waits there too.
     val waiting = chat.openCards.size + chats.filter { it.kind != ChatKind.USER && it.id != chat.id }.sumOf { it.waiting }
+    // Five names must fit on a narrow phone, so they keep one size. Long names would lose their end with large text.
+    val (size, gap) = with(LocalDensity.current) { 12.dp.toSp() to 0.4.dp.toSp() }
     NavigationBar {
         listOf(
             Triple(Place.Agenda, Icons.Default.Checklist, R.string.agenda), Triple(Place.Calendar(), Icons.Default.CalendarMonth, R.string.calendar),
-            Triple(Place.Notebooks, Icons.AutoMirrored.Filled.MenuBook, R.string.notebooks), Triple(Place.Thoughty, Icons.Default.AutoAwesome, R.string.thoughty),
+            Triple(Place.Alarms, Icons.Default.Alarm, R.string.alarms), Triple(Place.Notebooks, Icons.AutoMirrored.Filled.MenuBook, R.string.notebooks), Triple(Place.Thoughty, Icons.Default.AutoAwesome, R.string.thoughty),
         ).forEach { (to, icon, name) ->
             NavigationBarItem(
                 place::class == to::class, { ui.root(to) },
                 { BadgedBox({ if (to == Place.Thoughty && waiting > 0) Badge { Text(waiting.toString()) } }) { Icon(icon, null, tint = if (to == Place.Thoughty) LocalMarks.current.thoughty else LocalContentColor.current) } },
-                label = { Text(stringResource(name)) },
+                label = { Text(stringResource(name), maxLines = 1, softWrap = false, fontSize = size, letterSpacing = gap) },
             )
         }
     }

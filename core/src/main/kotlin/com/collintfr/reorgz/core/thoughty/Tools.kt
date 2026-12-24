@@ -102,6 +102,10 @@ object Tools {
 
     val all = listOf(
         Tool("app_help", "Learn how a part of ReOrgz works.", listOf(Param("topic", "One of: ${Guide.TOPICS.keys.joinToString()}.", true))),
+        Tool(
+            "find_alarm_stop", "Find what the user can scan or show to the camera to stop an alarm. It searches every common thing, and the saved codes and items.",
+            listOf(Param("query", "Words for the thing, its kind or its place, such as 'mug', 'fruit' or 'something in the kitchen'.", true)),
+        ),
         Tool("list_notebooks", "List the notebooks and archives, and how many entries each one has.", emptyList()),
         Tool(
             "read_notebook", "Show the outline of a notebook or an archive, with the id of each entry.",
@@ -169,6 +173,7 @@ object Tools {
 
         return when (call.name) {
             "app_help" -> ToolResult.Info(Guide.help(arg("topic").orEmpty(), setup) ?: "Error: the topics are: ${Guide.TOPICS.keys.joinToString()}.")
+            "find_alarm_stop" -> ToolResult.Info(findStops(arg("query").orEmpty(), setup))
             "list_notebooks" -> ToolResult.Info(
                 notebooks.sortedBy { it.isArchive }.joinToString("\n") { n -> "${n.name}: ${n.doc.entries.size} entries, " + if (n.isArchive) "archive" else "${n.doc.entries.count { it.isOpen }} open tasks" }
                     .ifEmpty { "There are no notebooks yet." }
@@ -337,6 +342,16 @@ object Tools {
         e
     }
 
+    /** The values for 'alarm_stop' that fit the user's words. If nothing fits, the model gets every value. */
+    private fun findStops(query: String, setup: Setup): String {
+        val words = WORD.findAll(query.lowercase()).map { it.value }.filter { it.length > 2 }.toList()
+        fun fits(name: String) = words.any { it in name.lowercase() } || name.lowercase() in query.lowercase()
+        val saved = setup.codes.filter(::fits).map { "code:$it" } + setup.items.filter(::fits).map { "item:$it" }
+        val things = ObjectCategories.search(query).map { "object:$it" }
+        return if (saved.isEmpty() && things.isEmpty()) "Nothing fits these words. ${setup.saved()} Every common thing: ${ObjectCategories.ids.joinToString { "object:$it" }}."
+        else "Values for 'alarm_stop', the closest first: ${(saved + things).joinToString()}. If the user left the choice to you, choose one that they have at home. Don't ask."
+    }
+
     /** Models mix up saved items and common things, and leave the first word out. The name says which one it is. */
     private fun stopFrom(text: String, setup: Setup): StopMethod? {
         if (text.equals("button", true)) return StopMethod.Button
@@ -378,7 +393,7 @@ object Tools {
         }
         arg("alarm_stop")?.let { v ->
             val stop = stopFrom(v, setup)
-            requireNotNull(stop) { "'alarm_stop' must be one of: ${Guide.STOPS}. The things for 'object:' are ${ObjectCategories.ids.joinToString()}." }
+            requireNotNull(stop) { "'alarm_stop' must be one of: ${Guide.STOPS}. To see which things work, call find_alarm_stop." }
             val missing = when (stop) {
                 is StopMethod.Code -> listOf(stop.name).filter { n -> setup.codes.none { it.equals(n, true) } }
                 is StopMethod.Items -> stop.names.filter { n -> setup.items.none { it.equals(n, true) } }

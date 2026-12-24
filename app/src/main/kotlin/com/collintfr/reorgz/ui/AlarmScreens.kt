@@ -60,7 +60,7 @@ fun AlarmsScreen(capture: (Capture) -> Unit) {
     var open by remember { mutableStateOf<EntryRef?>(null) }
     open?.let { r -> all.firstOrNull { it.ref == r }?.let { EntryMenu(it.entry, r, canOpen = true) { open = null } } }
     val (ahead, quiet) = all.partition { it.next != null }
-    Page(stringResource(R.string.all_alarms), fab = { AddButton(R.string.new_alarm) { capture(Capture(alarm = true)) } }) { space ->
+    Page(stringResource(R.string.alarms), back = false, fab = { AddButton(R.string.new_alarm) { capture(Capture(alarm = true)) } }) { space ->
         LazyColumn(Modifier.fillMaxSize().padding(space).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item { Hint(if (all.isEmpty()) R.string.no_alarms else R.string.alarms_hint, Modifier.padding(vertical = 4.dp)) }
             items(ahead.size, { ahead[it].ref.handle }) { AlarmRow(ahead[it], now) { open = ahead[it].ref } }

@@ -371,6 +371,7 @@ private fun stepText(s: Step, done: Boolean): String = when (s.look) {
     Look.NOTE -> stringResource(if (done) R.string.did_read else R.string.doing_read, plain(s.what).ifEmpty { stringResource(R.string.a_note) })
     Look.SEARCH -> stringResource(if (done) R.string.did_search else R.string.doing_search, s.what)
     Look.AGENDA -> stringResource(if (done) R.string.did_agenda else R.string.doing_agenda)
+    Look.STOPS -> stringResource(if (done) R.string.did_stops else R.string.doing_stops)
     Look.HELP -> stringResource(if (done) R.string.did_help else R.string.doing_help)
 }
 

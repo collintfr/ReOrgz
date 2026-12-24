@@ -15,7 +15,7 @@ They approved 71 to 75 for version 1.2.0. Those are at the end of that section.
 
 They then approved 76, which comes last in that section.
 
-[77 to 88](#changes-after-130) are new and wait for review.
+They approved [77 to 88](#changes-after-130) for version 1.4.0, and changed 78 and 84.
 
 ## The ones that affect you most
 
@@ -643,15 +643,15 @@ These come from your notes on versions 1.2.0 and 1.3.0.
 - **Why:** You asked for this. Models are bad at reading the clock, and org files store no seconds.
 - **Other option:** Counting from the moment you approve.
 - **To change it later:** Easy
-- **Status:** To review
+- **Status:** Approved
 
-### 78. Thoughty knows the common objects
+### 78. Thoughty can search the common objects
 
-- **Choice:** Its instructions now list all 80 objects for alarms. It also understands other names, such as "mug" for cup. In the app, the choice is now called "Show a common object", under **Set alarm > How to stop the alarm**.
-- **Why:** You couldn't find this, and neither could Thoughty. The old name, "Show an object", looked too much like "Show your items".
-- **Other option:** Leaving the list in Thoughty's help. It saves space, but a small model may not look there.
+- **Choice:** Thoughty's instructions name a few objects as examples. A new tool, `find_alarm_stop`, searches all 80 of them and your saved codes and items. It understands other names, such as "mug" for cup, and places or kinds, such as "something in the kitchen". In the app, the choice is now called "Show a common object", under **Set alarm > How to stop the alarm**.
+- **Why:** You couldn't find this, and neither could Thoughty. You asked for a tool instead of the whole list in each request, which also leaves more room for your chat.
+- **Other option:** The whole list in Thoughty's instructions.
 - **To change it later:** Easy
-- **Status:** To review
+- **Status:** Approved, changed by you
 
 ### 79. Messages close after three seconds
 
@@ -659,7 +659,7 @@ These come from your notes on versions 1.2.0 and 1.3.0.
 - **Why:** You asked for three seconds or less.
 - **Other option:** Two seconds. That is short for reading the message and pressing Undo.
 - **To change it later:** Easy
-- **Status:** To review
+- **Status:** Approved
 
 ### 80. Hold a note to select it
 
@@ -667,7 +667,7 @@ These come from your notes on versions 1.2.0 and 1.3.0.
 - **Why:** You asked for this, as in Orgzly Revived. The rows are also closer together all the time, not only while you select.
 - **Other option:** Keeping the old menu, with "Select" in it.
 - **To change it later:** Medium
-- **Status:** To review
+- **Status:** Approved
 
 ### 81. How the arrows move notes
 
@@ -675,7 +675,7 @@ These come from your notes on versions 1.2.0 and 1.3.0.
 - **Why:** No text is lost, and no level is skipped.
 - **Other option:** Letting up and down move a note into another heading.
 - **To change it later:** Medium
-- **Status:** To review
+- **Status:** Approved
 
 ### 82. Swipe colors
 
@@ -683,7 +683,7 @@ These come from your notes on versions 1.2.0 and 1.3.0.
 - **Why:** You asked for these colors.
 - **Other option:** Full color from the start of the swipe.
 - **To change it later:** Easy
-- **Status:** To review
+- **Status:** Approved
 
 ### 83. The calendar slides
 
@@ -691,15 +691,15 @@ These come from your notes on versions 1.2.0 and 1.3.0.
 - **Why:** You asked for this for months. Weeks and days now work the same way.
 - **Other option:** Sliding only between months.
 - **To change it later:** Easy
-- **Status:** To review
+- **Status:** Approved
 
-### 84. A list of all alarms
+### 84. Alarms have their own button in the bottom bar
 
-- **Choice:** The alarm clock button at the top of the agenda opens it. It shows the next alarm first, and at the end the alarms that won't ring, with the reason. Each alarm has a switch. Tap an alarm to change it or open its note, and press the add button for a new one.
+- **Choice:** The bar holds Agenda, Calendar, Alarms, Notebooks and Thoughty. Their names keep one size, so all five fit even with large text. The Alarms screen shows the next alarm first, and at the end the alarms that won't ring, with the reason. Each alarm has a switch. Tap an alarm to change it or open its note, and press the add button for a new one.
 - **Why:** You asked for this. Alarms stay in their own notebooks.
-- **Other option:** A fifth button in the bar at the bottom.
+- **Other option:** A button at the top of the agenda.
 - **To change it later:** Easy
-- **Status:** To review
+- **Status:** Approved, changed by you
 
 ### 85. Turning an alarm off adds a property
 
@@ -707,7 +707,7 @@ These come from your notes on versions 1.2.0 and 1.3.0.
 - **Why:** Removing the `alarm` tag would lose the difference between "off for now" and "not an alarm".
 - **Other option:** Keeping the switch on the phone, so another phone would still ring.
 - **To change it later:** Hard, because the property is in your files
-- **Status:** To review
+- **Status:** Approved
 
 ### 86. Scheduled tasks for Thoughty
 
@@ -715,7 +715,7 @@ These come from your notes on versions 1.2.0 and 1.3.0.
 - **Why:** You asked for this, like the scheduled tasks in Claude.
 - **Other option:** Letting some tasks change notes without approval.
 - **To change it later:** Medium
-- **Status:** To review
+- **Status:** Approved
 
 ### 87. When a scheduled task runs
 
@@ -723,7 +723,7 @@ These come from your notes on versions 1.2.0 and 1.3.0.
 - **Why:** Syncing them would make two phones do the same work twice.
 - **Other option:** Skipping missed runs.
 - **To change it later:** Easy
-- **Status:** To review
+- **Status:** Approved
 
 ### 88. Short reminders ignore quiet hours
 
@@ -731,4 +731,4 @@ These come from your notes on versions 1.2.0 and 1.3.0.
 - **Why:** You chose that exact time a moment ago.
 - **Other option:** Moving these to the end of quiet hours too.
 - **To change it later:** Easy
-- **Status:** To review
+- **Status:** Approved

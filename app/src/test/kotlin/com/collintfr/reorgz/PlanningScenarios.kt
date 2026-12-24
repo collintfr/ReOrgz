@@ -167,7 +167,7 @@ class PlanningScenarios : Scenario() {
             "home.org" to "* TODO Wake up :alarm:\nSCHEDULED: ${stamp(soon.toLocalDate(), "$at ++1d")}\n:PROPERTIES:\n:ALARM_DISMISS: object:toothbrush\n:END:\n* TODO No alarm\nSCHEDULED: ${stamp(today)}\n",
             "work.org" to "* TODO Old meeting :alarm:\nDEADLINE: ${stamp(today.minusDays(3), " 09:00")}\n* TODO Leave for the train :alarm:\nDEADLINE: ${stamp(soon.toLocalDate().plusDays(3), " 06:15")}\n",
         )
-        tapIcon("All alarms")
+        tap("Alarms")
         listOf("Wake up", "Show: Toothbrush", "Leave for the train", "These won't ring", "Its time has passed").forEach { see(it) }
         assertFalse(sees("No alarm"))
         val manager = context.getSystemService(AlarmManager::class.java)

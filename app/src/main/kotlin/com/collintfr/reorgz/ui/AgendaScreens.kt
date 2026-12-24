@@ -142,7 +142,7 @@ fun AgendaScreen(capture: (Capture) -> Unit) {
     val names = DayPart.entries.associateWith { stringResource(partName(it)) }
     Page(
         stringResource(R.string.agenda), back = false, fab = { AddButton { capture(Capture()) } },
-        actions = { SyncButton(); Press(Icons.Default.Alarm, R.string.all_alarms) { ui.go(Place.Alarms) }; Press(Icons.Default.Search, R.string.search) { ui.go(Place.Search()) }; Press(Icons.Default.Settings, R.string.settings) { ui.go(Place.Settings) } },
+        actions = { SyncButton(); Press(Icons.Default.Search, R.string.search) { ui.go(Place.Search()) }; Press(Icons.Default.Settings, R.string.settings) { ui.go(Place.Settings) } },
     ) { space ->
         LazyColumn(Modifier.fillMaxSize().padding(space)) {
             if (missing) item { TextButton({ ui.go(Place.PickFolder) }) { Text(stringResource(R.string.check_files), color = MaterialTheme.colorScheme.error) } }

@@ -1,5 +1,6 @@
 package com.collintfr.reorgz.core
 
+import com.collintfr.reorgz.core.recognition.ObjectCategories
 import com.collintfr.orgzly.Document
 import com.collintfr.orgzly.Side
 import com.collintfr.orgzly.Way
@@ -39,6 +40,7 @@ import java.time.LocalDateTime
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -395,7 +397,15 @@ class ThoughtyTest {
         // The camera knows common things by their everyday names, whatever the model writes in front.
         fun stop(text: String): String? { answer("deadline" to "${TODAY.plusDays(1)} 07:00", "alarm_stop" to text); return app.chat.openCards.singleOrNull()?.change?.let { Document.parse(it.after).entries[0].property("ALARM_DISMISS") } }
         assertEquals(listOf("object:toothbrush", "object:toothbrush", "object:cup", "object:refrigerator", "item:Pills", null), listOf("object:toothbrush", "a toothbrush", "item:mug", "photo:Fridge", "object:pills", "object:unicorn").map(::stop))
-        assertTrue("toothbrush" in app.toolAnswer())
+        assertTrue("find_alarm_stop" in app.toolAnswer())
+        // The model gets a few examples, and searches the rest by name, everyday name, kind or place.
+        assertFalse("giraffe" in Guide.brief(app.setup))
+        fun find(words: String): String { app.send(ChatEvent.Stop); app.say("x"); app.model(call("find_alarm_stop", "query" to words)); return app.toolAnswer() }
+        for (id in ObjectCategories.ids) assertEquals(id, ObjectCategories.search(id).first())
+        assertEquals("cup", ObjectCategories.search("my coffee mug").first())
+        for ((words, thing) in listOf("something in the kitchen" to "object:refrigerator", "in the bathroom" to "object:toothbrush", "fruits" to "object:banana", "an animal" to "object:dog", "the fridge" to "object:refrigerator", "kitchen code" to "code:Kitchen", "pills" to "item:Pills")) assertTrue(thing in find(words), words + ": " + find(words))
+        assertFalse("object:giraffe" in find("something in the kitchen"))
+        assertTrue(find("unicorn").let { "Nothing fits" in it && "object:giraffe" in it && "code" in it })
     }
 
     @Test

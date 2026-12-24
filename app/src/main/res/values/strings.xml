@@ -697,6 +697,8 @@
     <string name="did_agenda">Checked your agenda</string>
     <string name="doing_help">Reading how ReOrgz works</string>
     <string name="did_help">Read how ReOrgz works</string>
+    <string name="doing_stops">Looking for ways to stop an alarm</string>
+    <string name="did_stops">Looked for ways to stop an alarm</string>
     <string name="effect_alarm_new">Adds an alarm.</string>
     <string name="effect_alarm_changed">Changes the alarm.</string>
     <string name="effect_alarm_gone">Removes the alarm.</string>
@@ -956,7 +958,6 @@
     <string name="open_note">Open note</string>
 
     <!-- All alarms -->
-    <string name="all_alarms">All alarms</string>
     <string name="new_alarm">New alarm</string>
     <string name="alarms_hint">These are the alarms from all your notebooks. Tap one to change it, or use its switch to turn it off for now.</string>
     <string name="no_alarms">You have no alarms yet. An alarm is a note with a date and the alarm tag. It can be in any notebook.</string>

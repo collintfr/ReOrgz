@@ -67,6 +67,9 @@ class LiveThoughtyTest : Scenario() {
             println("TIMER asked ${chat.last}, rings $rings"); rings.any { it >= chat.last!!.plusMinutes(3) && it <= chat.last!!.plusMinutes(4) }
         },
         Task("a common object", listOf("Wake me tomorrow at 6:30 and make me show my toothbrush to the camera to stop it.")) { f, _ -> ":alarm:" in f && "ALARM_DISMISS: object:toothbrush" in f && "06:30" in f },
+        Task("a kitchen object", listOf("Wake me tomorrow at 6:30 and make me show something from the kitchen to the camera to stop it.")) { f, _ ->
+            f.substringAfter("ALARM_DISMISS: object:", "").lineSequence().first().let { println("KITCHEN $it"); it in com.collintfr.reorgz.core.recognition.ObjectCategories.search("kitchen") }
+        },
         Task("a scheduled task", listOf("Every weekday at 7 in the morning, look at my tasks and send me a short plan for the day.")) { _, _ ->
             graph.settings.value.tasks.also { println("TASKS $it") }.any { t -> t.next?.hour == 7 && t.stamp?.repeater != null && t.days.size == 5 }
         },

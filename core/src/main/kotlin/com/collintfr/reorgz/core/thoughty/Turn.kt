@@ -2,7 +2,7 @@ package com.collintfr.reorgz.core.thoughty
 
 import kotlinx.serialization.json.JsonObject
 
-enum class Look { NOTEBOOKS, NOTEBOOK, NOTE, SEARCH, AGENDA, HELP }
+enum class Look { NOTEBOOKS, NOTEBOOK, NOTE, SEARCH, AGENDA, HELP, STOPS }
 
 /** Something that Thoughty looked at. [what] is a name, a title or a search. */
 data class Step(val look: Look, val what: String)
@@ -52,6 +52,7 @@ object Turns {
             "read_entry" -> Step(Look.NOTE, arg("id").trim('[', ']').let { id -> ids.firstOrNull { it.id == id }?.ref?.title.orEmpty() })
             "search" -> Step(Look.SEARCH, arg("query"))
             "agenda" -> Step(Look.AGENDA, "")
+            "find_alarm_stop" -> Step(Look.STOPS, arg("query"))
             "app_help" -> Step(Look.HELP, arg("topic"))
             else -> null
         }

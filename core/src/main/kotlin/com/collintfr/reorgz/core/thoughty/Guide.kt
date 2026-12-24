@@ -20,6 +20,8 @@ object Guide {
     val SOUNDS = listOf("gentle_guitar", "kalimba", "classic_alarm", "alarm_clock", "air_horn", "rooster")
     const val STOPS = "button, code:<saved code>, item:<saved item>, object:<thing>, slider, numbers or reason"
 
+    private const val THINGS = "toothbrush, cup, book, sink, refrigerator and laptop"
+
     private fun usual(s: ReminderSettings) = when (s.style) {
         NotifyStyle.SILENT -> "a silent notification"
         NotifyStyle.STANDARD -> "one notification"
@@ -39,7 +41,7 @@ object Guide {
         appendLine("  nag (:${AppTags.NAG}:) sends a notification every ${s.nagMinutes} minutes until the user acts. Use it for \"keep bugging me\".")
         appendLine("  notify (:${AppTags.NOTIFY}:) sends one notification. silent (:${AppTags.SILENT}:) sends one with no sound. usual removes the special reminder.")
         appendLine("- An alarm can make the user prove that they are up: 'alarm_stop' asks for a saved code (code:Name), a photo of a saved item (item:Name) or of a common thing (object:toothbrush), a slider, a number puzzle or a written reason. ${setup.saved()}")
-        appendLine("  Things for object:, which the camera knows without any setup: ${ObjectCategories.ids.joinToString()}.")
+        appendLine("  The camera knows ${ObjectCategories.ids.size} common things without any setup, such as $THINGS. If the user names another thing, a kind of thing or a place, or asks what is possible, call find_alarm_stop first. It searches all of them.")
         appendLine("- Alarms also have an early time, weekdays, a sound and a snooze time. See the fields of create_entry.")
         appendLine("- For a time counted from now, such as \"in 5 minutes\" or \"a timer for an hour\", write the length in the date field: 'in 5 min' or 'in 1h 30min'. ReOrgz counts from the user's message and sets the clock time. Never work out that time yourself.")
         appendLine("- A repeat goes in the date: ' ++1w' for each week. 'repeat_until' ends it. For weekdays only, use ' ++1d' with remind_days 'mon tue wed thu fri'.")
@@ -55,10 +57,10 @@ object Guide {
                 "remind_before: how early, such as '1h', or '1d 1h' for two alarms.\nremind_days: only these weekdays.\n" +
                 "alarm_stop: button is the usual way. code:<name> scans a saved barcode or QR code. item:<name>, <name> takes a photo of saved items. object:<thing> takes a photo of a common thing. " +
                 "slider matches a number many times. numbers taps 1 to 25 in order. reason writes a long text. If the user can't scan, the app offers the last three.\n" +
-                "Things for object: ${ObjectCategories.ids.joinToString()}. Common names such as phone or fridge work too.\n${s.saved()} The user adds more in Settings > Ways to stop alarms. You can't add them.\n" +
+                "Things for object: include $THINGS. find_alarm_stop searches all ${ObjectCategories.ids.size} of them, and the saved codes and items.\n${s.saved()} The user adds more in Settings > Ways to stop alarms. You can't add them.\n" +
                 "alarm_sound: ${SOUNDS.joinToString()}. The usual one is ${s.reminders.sound}.\nalarm_snooze: minutes, or 0 for no snooze. The usual time is ${s.reminders.snoozeMinutes}.\n" +
                 "Only the entry's own tag rings, not a tag on its parent. An alarm for a finished task doesn't ring.\n" +
-                "The Alarms screen, which opens from the agenda, lists the alarms from every notebook. The user can turn one off there and keep its settings (ALARM_OFF). To turn it on again, set 'reminder' to alarm."
+                "The Alarms screen, in the bar at the bottom, lists the alarms from every notebook. The user can turn one off there and keep its settings (ALARM_OFF). To turn it on again, set 'reminder' to alarm."
         },
         "reminders" to { s ->
             "The usual reminder is ${usual(s.reminders)}. The user can set rules for a tag or a notebook in Settings > Reminders and alarms. " +

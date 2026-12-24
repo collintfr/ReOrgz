@@ -9,7 +9,7 @@ that Emacs and other apps can open. Orgzly Revived is its main inspiration.
   suggestions.
 - **Dates:** repeats in plain words, a last date for repeats, and a preview of the next dates.
 - **Agenda and calendar:** month, week and day. Hold a task and drag it to another day.
-- **All alarms:** one list of the alarms in every notebook, with a switch for each.
+- **Alarms in one place:** a list of the alarms in every notebook, with a switch for each.
 - **Scheduled tasks:** Thoughty runs a request at the times you choose, such as a plan each morning.
 - **Alarms:** add the `:alarm:` tag. Stop an alarm with a button, a QR code or barcode, an
   object, or your own item.
