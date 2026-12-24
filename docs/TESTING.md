@@ -53,7 +53,7 @@ This sends made-up notes, never yours. Set the key in your network proxy or in t
     nix develop --command ./gradlew :app:testDebugUnitTest --tests '*LiveThoughty*' \
         -Dlive.agent=nvidia/nemotron-3.5-lightning:free
 
-To count how many everyday jobs a model finishes, add the number of rounds. Each round has 8 jobs,
+To count how many everyday jobs a model finishes, add the number of rounds. Each round has 9 jobs,
 such as "Wake me at 7 on weekdays". Run it before and after you change Thoughty's instructions.
 
     nix develop --command ./gradlew :app:testDebugUnitTest --tests '*LiveThoughty*jobs*' \

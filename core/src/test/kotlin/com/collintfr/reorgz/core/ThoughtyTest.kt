@@ -207,7 +207,7 @@ class ThoughtyTest {
 
     @Test
     fun `tools give the model useful answers and errors`() {
-        val app = App(listOf(book(home)))
+        val app = App(listOf(book(home)), settings.copy(hiddenNotebooks = setOf("secret")))
         fun answer(call: ToolCall): String { app.send(ChatEvent.Stop); app.say("x"); app.model(call); return app.toolAnswer() }
         assertTrue("Saved codes: Kitchen" in answer(call("app_help", "topic" to "Alarms")) && "the topics are" in answer(call("app_help", "topic" to "zzz")))
         assertEquals("home.org: 4 entries, 2 open tasks", answer(call("list_notebooks")))
@@ -222,6 +222,19 @@ class ThoughtyTest {
         assertTrue("changes nothing" in answer(call("update_entry", "id" to app.id("Garden"), "title" to "Garden")))
         assertTrue("into itself" in answer(call("move_entry", "id" to app.id("Ideas"), "notebook" to "home", "parent_id" to app.id("Garden"))))
         assertTrue("aren't valid JSON" in answer(ToolCall("1", "agenda", "{oops")))
+        // Archives stay out of the way until someone asks for them. A long one comes in parts.
+        app.books += book((1..900).joinToString("\n") { "* DONE Fix boiler $it\nCLOSED: [2025-03-04 Tue]" }, "home.org_archive")
+        app.books += book("* DONE Boiler secret", "secret.org_archive")
+        assertTrue("home.org_archive: 900 entries, archive" in answer(call("list_notebooks")))
+        assertTrue("home.org_archive" in app.calls.last().system && "secret" !in app.calls.last().system)
+        assertEquals("Nothing matches.\n(The archives hold 900 more. To see them, search again with archives set to true.)", answer(call("search", "query" to "boiler")))
+        assertTrue("Fix boiler 1 CLOSED: [2025-03-04 Tue] in home.org_archive" in answer(call("search", "query" to "boiler", "archives" to "true")))
+        var read = 0
+        while (true) {
+            val part = answer(call("read_notebook", "notebook" to "home archive", "skip" to "$read"))
+            assertTrue("Fix boiler ${read + 1} " in part)
+            read = Regex("with skip (\\d+)").find(part)?.groupValues?.get(1)?.toInt() ?: break
+        }
         // A message brings the notes that it may be about.
         fun hint(text: String): String { app.send(ChatEvent.Stop); app.say(text); return app.chat.messages.dropLast(1).last().text }
         assertTrue("[${app.id("Garden")}] Garden in home.org" in hint("What about gardening?"))

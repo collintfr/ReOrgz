@@ -301,6 +301,7 @@ object Thoughty {
         // Small models often get the date of a weekday wrong, so list them.
         appendLine("Next days: " + (1L..7).map { now.toLocalDate().plusDays(it) }.joinToString { "${it.dayOfWeek.name.lowercase().replaceFirstChar { c -> c.uppercase() }} $it" } + ".")
         appendLine("Notebooks: ${notebooks.filterNot { it.isArchive }.joinToString { it.name }.ifEmpty { "none" }}.")
+        notebooks.filter { it.isArchive }.let { old -> if (old.isNotEmpty()) appendLine("Archives, with finished and older notes: ${old.joinToString { it.name }}.") }
         appendLine()
         appendLine(Guide.brief(setup))
         appendLine()

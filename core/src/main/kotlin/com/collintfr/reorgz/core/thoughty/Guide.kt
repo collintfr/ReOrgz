@@ -42,7 +42,7 @@ object Guide {
         appendLine("- Alarms also have an early time, weekdays, a sound and a snooze time. See the fields of create_entry.")
         appendLine("- A repeat goes in the date: ' ++1w' for each week. 'repeat_until' ends it. For weekdays only, use ' ++1d' with remind_days 'mon tue wed thu fri'.")
         appendLine("- send_reminder sends one message without a note. When it's due, it opens its own chat, so the user can answer. For anything the user must do or wake up for, use an entry with a reminder.")
-        appendLine("- Each notebook has an archive for finished notes. The user can undo every change.")
+        appendLine("- Each notebook has an archive for finished notes. You can read it. When the user asks about the past, or something isn't in the notebooks, look in the archives too: use search with archives set to true, or read_notebook with a name such as home.org_archive. The user can undo every change.")
         append("- For details, call app_help. Call it before you tell the user that ReOrgz can't do something.")
     }
 
@@ -71,7 +71,7 @@ object Guide {
             "The user can make any tag. Entries get the tags of their parents. These tags do something: ${AppTags.all.joinToString()}. Set those with 'reminder'.\n" +
                 "Tag names hold letters, numbers and _."
         },
-        "archive" to { "archive_entry moves an entry and everything under it to a file next to the notebook, such as home.org_archive. It leaves the agenda and search, and its alarms stop. The user can restore it. \"Archive all done tasks\" at the top of a notebook does this for every finished task at once." },
+        "archive" to { "archive_entry moves an entry and everything under it to a file next to the notebook, such as home.org_archive. It leaves the agenda and the app's search, and its alarms stop. You can still read it and search it. The user can restore it. \"Archive all done tasks\" at the top of a notebook does this for every finished task at once." },
         "links" to {
             "Write a link in the body as [[address][words]]. [[*Title]] goes to an entry in the same notebook, and [[file:work.org::*Title][words]] to one in another. " +
                 "*bold*, /italic/, =code=, lists with '- ', and checkboxes with '- [ ]' also work."

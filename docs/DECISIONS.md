@@ -13,6 +13,8 @@ They then approved 58 to 70, which came from their first days with the app. They
 
 They approved 71 to 75 for version 1.2.0. Those are at the end of that section.
 
+**76 is new and waits for a review.** It comes last in that section.
+
 ## The ones that affect you most
 
 ### 1. Every note change by Thoughty needs a card
@@ -620,3 +622,11 @@ You asked for releases through semantic-release and for update checks in the app
 - **Other option:** One chat for all reviews and one for all reminders.
 - **To change it later:** Easy
 - **Status:** Approved
+
+### 76. Thoughty can read your archives
+
+- **Choice:** Thoughty knows which archives you have, and can read and search them. It looks there when you ask about the past, or when it finds nothing in your notebooks. If a normal search leaves out archived notes, Thoughty sees how many. If you hide a notebook from Thoughty, its archive stays hidden too.
+- **Why:** You asked for this. Without your archives, Thoughty misses much of what happened before.
+- **Other option:** Looking in archives only when your message names them.
+- **To change it later:** Easy
+- **Status:** To review

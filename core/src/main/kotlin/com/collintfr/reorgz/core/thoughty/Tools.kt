@@ -96,10 +96,13 @@ object Tools {
 
     val all = listOf(
         Tool("app_help", "Learn how a part of ReOrgz works.", listOf(Param("topic", "One of: ${Guide.TOPICS.keys.joinToString()}.", true))),
-        Tool("list_notebooks", "List the notebooks and how many entries each one has.", emptyList()),
-        Tool("read_notebook", "Show the outline of a notebook, with the id of each entry.", listOf(Param("notebook", "The notebook name.", true))),
+        Tool("list_notebooks", "List the notebooks and archives, and how many entries each one has.", emptyList()),
+        Tool(
+            "read_notebook", "Show the outline of a notebook or an archive, with the id of each entry.",
+            listOf(Param("notebook", "The name of the notebook or archive, such as home.org or home.org_archive.", true), Param("skip", "How many entries to skip, to read on in a long one.", type = "integer")),
+        ),
         Tool("read_entry", "Show the full text of an entry and the entries under it.", listOf(Param("id", "The entry id.", true))),
-        Tool("search", "Find entries by words or with a search such as 'it.todo t.work' or 's.today'.", listOf(Param("query", "The search.", true))),
+        Tool("search", "Find entries by words or with a search such as 'it.todo t.work' or 's.today'.", listOf(Param("query", "The search.", true), Param("archives", "true to look in the archives too, for finished and older notes.", type = "boolean"))),
         Tool(
             "agenda", "List tasks and events by day. Late tasks appear on today.",
             listOf(Param("from", "The first day, such as '2026-12-24'. The default is today."), Param("days", "How many days, from 1 to 60. The default is 7.", type = "integer")),
@@ -139,9 +142,11 @@ object Tools {
         fun entry(name: String): Found? = arg(name)?.trim()?.trim('[', ']')?.let { ids.find(it) }
         fun notebook(): Notebook? = arg("notebook")?.trim()?.let { wanted ->
             notebooks.firstOrNull { it.name.equals(wanted, true) || it.name.removeSuffix(".org").equals(wanted, true) || it.label.equals(wanted, true) }
+                // Small models also write "home archive" or "home_archive".
+                ?: ARCHIVE_NAME.matchEntire(wanted)?.let { m -> notebooks.firstOrNull { it.name.equals(m.groupValues[1] + ".org" + Notebook.ARCHIVE_ENDING, true) } }
         }
         val noEntry = problem("no entry has this id. It may be deleted. Use search to find the entry.")
-        val noNotebook = problem("no notebook has this name. The notebooks are: ${notebooks.filterNot { it.isArchive }.joinToString { it.name }}.")
+        val noNotebook = problem("no notebook has this name. The notebooks are: ${notebooks.filterNot { it.isArchive }.joinToString { it.name }}. The archives are: ${notebooks.filter { it.isArchive }.joinToString { it.name }.ifEmpty { "none" }}.")
         fun parent(): Result<EntryRef?> {
             if (arg("parent_id").isNullOrBlank()) return Result.success(null)
             return entry("parent_id")?.let { Result.success(it.notebook.ref(it.index)) } ?: Result.failure(NoSuchElementException())
@@ -150,20 +155,31 @@ object Tools {
         return when (call.name) {
             "app_help" -> ToolResult.Info(Guide.help(arg("topic").orEmpty(), setup) ?: "Error: the topics are: ${Guide.TOPICS.keys.joinToString()}.")
             "list_notebooks" -> ToolResult.Info(
-                notebooks.filterNot { it.isArchive }.joinToString("\n") { n -> "${n.name}: ${n.doc.entries.size} entries, ${n.doc.entries.count { it.isOpen }} open tasks" }
+                notebooks.sortedBy { it.isArchive }.joinToString("\n") { n -> "${n.name}: ${n.doc.entries.size} entries, " + if (n.isArchive) "archive" else "${n.doc.entries.count { it.isOpen }} open tasks" }
                     .ifEmpty { "There are no notebooks yet." }
             )
-            "read_notebook" -> notebook()?.let { n -> ToolResult.Info(n.doc.entries.indices.joinToString("\n") { line(ids, n, it, indent = true) }.ifEmpty { "This notebook is empty." }.short()) } ?: noNotebook
+            "read_notebook" -> notebook()?.let { n ->
+                val size = n.doc.entries.size
+                val from = (arg("skip")?.toDoubleOrNull()?.toInt() ?: 0).coerceIn(0, size)
+                val lines = mutableListOf<String>()
+                var length = 0
+                while (from + lines.size < size && length < MAX_RESULT) lines += line(ids, n, from + lines.size, indent = true).also { length += it.length + 1 }
+                val end = from + lines.size
+                ToolResult.Info(if (size == 0) "This notebook is empty." else lines.joinToString("\n") + if (end < size) "\n(These are entries ${from + 1} to $end of $size. To read on, call this again with skip $end. To find something, use search.)" else "")
+            } ?: noNotebook
             "read_entry" -> entry("id")?.let { f ->
                 val children = f.notebook.doc.subtree(f.index).drop(1).joinToString("\n") { line(ids, f.notebook, it, indent = true) }
                 ToolResult.Info(("Notebook: ${f.notebook.name}\n${f.entry.raw}" + if (children.isEmpty()) "" else "\nEntries under it:\n$children").short())
             } ?: noEntry
             "search" -> {
                 val q = Query.parse(arg("query").orEmpty())
-                val hits = notebooks.filterNot { it.isArchive }.flatMap { n ->
+                val (old, current) = notebooks.flatMap { n ->
                     n.doc.entries.indices.filter { q.matches(n.doc, it, n.name, now.toLocalDate()) }.map { Query.Target(n.doc, it, n.name, now.toLocalDate()) to n }
-                }.sortedWith { x, y -> q.comparator().compare(x.first, y.first) }
-                ToolResult.Info((if (hits.isEmpty()) "Nothing matches." else hits.joinToString("\n") { (t, n) -> line(ids, n, t.index) + " in ${n.name}" }).short())
+                }.sortedWith { x, y -> q.comparator().compare(x.first, y.first) }.partition { it.second.isArchive }
+                val withOld = arg("archives").toBoolean()
+                val hits = if (withOld) current + old else current
+                val more = if (!withOld && old.isNotEmpty()) "\n(The archives hold ${old.size} more. To see them, search again with archives set to true.)" else ""
+                ToolResult.Info((if (hits.isEmpty()) "Nothing matches." else hits.joinToString("\n") { (t, n) -> line(ids, n, t.index) + " in ${n.name}" }).short() + more)
             }
             "agenda" -> {
                 val from = arg("from")?.takeIf { it.isNotBlank() }?.let { parseWhen(it)?.date ?: return problem("'from' isn't a date.") } ?: now.toLocalDate()
@@ -211,6 +227,7 @@ object Tools {
 
     private val WORD = Regex("""[\p{L}\p{N}]+""")
     private const val MAX_RELATED = 6
+    private val ARCHIVE_NAME = Regex("""(.+?)(?:\.org)?[ _]archive""", RegexOption.IGNORE_CASE)
 
     /** Open notes whose titles share most of their words with [text], such as "Prune the roses" for "pruning roses". */
     fun related(text: String, notebooks: List<Notebook>, ids: IdBook): String {
@@ -332,6 +349,8 @@ object Tools {
             e.scheduled?.let { append(" SCHEDULED: ").append(it) }
             e.deadline?.let { append(" DEADLINE: ").append(it) }
             e.repeatUntil?.let { append(" repeats until ").append(it) }
+            // In an archive, what matters is when something happened.
+            if (n.isArchive) { e.closed?.let { append(" CLOSED: ").append(it) }; e.property("ARCHIVE_TIME")?.let { append(" archived ").append(it) } }
         }
     }
 
