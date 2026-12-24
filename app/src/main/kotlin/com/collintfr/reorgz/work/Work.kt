@@ -59,8 +59,9 @@ class ReviewWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
     override suspend fun doWork(): Result {
         applicationContext.app.whenUnlocked { graph ->
             graph.notes.reload()
-            val cards = graph.thoughty.review()
-            if (cards > 0) Notifications.thoughty(applicationContext, applicationContext.resources.getQuantityString(R.plurals.review_ready, cards, cards))
+            val review = graph.thoughty.review() ?: return@whenUnlocked
+            val cards = review.openCards.size
+            if (cards > 0) Notifications.thoughty(applicationContext, applicationContext.resources.getQuantityString(R.plurals.review_ready, cards, cards), review.id)
         }
         return Result.success()
     }
@@ -100,7 +101,7 @@ class Timers(private val context: Context, private val graph: Graph) {
     fun tick(now: LocalDateTime = LocalDateTime.now()) {
         val s = settings
         val due = s.coming.filter { it.at <= now }
-        due.forEach { Notifications.thoughty(context, it.text, id = it.hashCode()) }
+        due.forEach { Notifications.thoughty(context, it.text, graph.thoughty.deliver(it), id = it.hashCode()) }
         val summary = s.lastSummary?.let(::summaryAfter)?.takeIf { it <= now }
         if (summary != null) showSummary(now)
         val review = Thoughty.nextReview(s.thoughty, s.lastReview, now)?.takeIf { s.lastReview != null && it <= now }

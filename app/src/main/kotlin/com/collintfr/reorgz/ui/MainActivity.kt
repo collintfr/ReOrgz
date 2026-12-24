@@ -48,6 +48,7 @@ import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBars
 import com.collintfr.reorgz.Graph
 import com.collintfr.reorgz.R
+import com.collintfr.reorgz.core.thoughty.ChatKind
 import com.collintfr.reorgz.app
 import com.collintfr.reorgz.core.find
 import com.collintfr.reorgz.core.ref
@@ -84,6 +85,7 @@ class MainActivity : ComponentActivity() {
         const val DAY = "day"
         const val AGENDA = "agenda"
         const val THOUGHTY = "thoughty"
+        const val CHAT = "chat"
         const val SYNC = "sync"
         const val UPDATES = "updates"
         const val CAPTURE = "capture"
@@ -113,7 +115,7 @@ fun ReOrgz(graph: Graph, incoming: MutableStateFlow<Intent?> = MutableStateFlow(
         i.getStringExtra(MainActivity.DAY)?.let { ui.root(Place.Calendar(LocalDate.parse(it))) }
         when (i.getStringExtra(MainActivity.SCREEN)) {
             MainActivity.AGENDA -> ui.root(Place.Agenda)
-            MainActivity.THOUGHTY -> ui.root(Place.Thoughty)
+            MainActivity.THOUGHTY -> { i.getStringExtra(MainActivity.CHAT)?.let { graph.thoughty.open(it) }; ui.root(Place.Thoughty) }
             MainActivity.SYNC -> { ui.root(Place.Notebooks); ui.go(Place.Sync) }
             MainActivity.UPDATES -> { ui.root(Place.Agenda); ui.go(Place.Updates) }
             MainActivity.CAPTURE -> capture = Capture()
@@ -154,6 +156,9 @@ fun rememberUi(graph: Graph): Ui {
 private fun Bar(place: Place) {
     val ui = LocalUi.current
     val chat by ui.graph.thoughty.state.collectAsState()
+    val chats by ui.graph.thoughty.past.collectAsState()
+    // Reviews run in their own chats, so count what waits there too.
+    val waiting = chat.openCards.size + chats.filter { it.kind != ChatKind.USER && it.id != chat.id }.sumOf { it.waiting }
     NavigationBar {
         listOf(
             Triple(Place.Agenda, Icons.Default.Checklist, R.string.agenda), Triple(Place.Calendar(), Icons.Default.CalendarMonth, R.string.calendar),
@@ -161,7 +166,7 @@ private fun Bar(place: Place) {
         ).forEach { (to, icon, name) ->
             NavigationBarItem(
                 place::class == to::class, { ui.root(to) },
-                { BadgedBox({ if (to == Place.Thoughty && chat.openCards.isNotEmpty()) Badge { Text(chat.openCards.size.toString()) } }) { Icon(icon, null, tint = if (to == Place.Thoughty) LocalMarks.current.thoughty else LocalContentColor.current) } },
+                { BadgedBox({ if (to == Place.Thoughty && waiting > 0) Badge { Text(waiting.toString()) } }) { Icon(icon, null, tint = if (to == Place.Thoughty) LocalMarks.current.thoughty else LocalContentColor.current) } },
                 label = { Text(stringResource(name)) },
             )
         }

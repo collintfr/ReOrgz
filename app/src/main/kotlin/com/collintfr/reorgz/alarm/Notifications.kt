@@ -146,10 +146,10 @@ object Notifications {
             .setContentIntent(open(context, SUMMARY_ID) { putExtra(MainActivity.SCREEN, MainActivity.AGENDA) }).setAutoCancel(true).build(),
     )
 
-    fun thoughty(context: Context, text: String, id: Int = THOUGHTY_ID) = post(
+    fun thoughty(context: Context, text: String, chat: String, id: Int = THOUGHTY_ID) = post(
         context, "thoughty", id,
         base(context, THOUGHTY).setContentTitle(context.getString(R.string.thoughty)).setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            .setContentIntent(open(context, THOUGHTY_ID) { putExtra(MainActivity.SCREEN, MainActivity.THOUGHTY) }).setAutoCancel(true).build(),
+            .setContentIntent(open(context, id) { putExtra(MainActivity.SCREEN, MainActivity.THOUGHTY); putExtra(MainActivity.CHAT, chat) }).setAutoCancel(true).build(),
     )
 
     /** One notification for each service. It goes away when sync works again. */

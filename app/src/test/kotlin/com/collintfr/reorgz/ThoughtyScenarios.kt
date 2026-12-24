@@ -12,6 +12,7 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
+import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -120,6 +121,28 @@ class ThoughtyScenarios : Scenario() {
             tapIcon("Try again")
             see("Still nothing to do.")
             assertTrue(!sees("No alarm then."))
+
+            // A review gets its own chat and leaves the open one alone. So does each reminder, once it's due.
+            server.enqueue(stream("""{"choices":[{"delta":{"tool_calls":[${call("q", "ask_user", """{"question":"Is the trip still on?"}""")},${call("s", "send_reminder", """{"text":"Pack your bag","at":"${today.plusDays(1)} 17:30"}""").replace("\"index\":0", "\"index\":1")}]}}]}"""))
+            server.enqueue(stream("""{"choices":[{"delta":{"content":"One question for you."}}]}"""))
+            val open = graph.thoughty.state.value
+            val review = runBlocking { graph.thoughty.review()!! }
+            assertEquals(open.messages, graph.thoughty.state.value.messages)
+            assertEquals(1, review.openCards.size)
+            tapIcon("Past chats")
+            listOf("Scheduled", "Pack your bag", "Reviews", "1 thing waits for you").forEach { see(it) }
+            picture("chat-list-sections")
+            tap("1 thing waits for you")
+            see("Is the trip still on?")
+            graph.timers.tick(today.plusDays(1).atTime(17, 31))
+            assertTrue(graph.settings.value.coming.isEmpty())
+            val reminder = graph.thoughty.past.value.single { it.title == "Pack your bag" }
+            runBlocking { graph.thoughty.open(reminder.id) }
+            see("Pack your bag")
+            server.enqueue(stream("""{"choices":[{"delta":{"content":"Good. Safe travels."}}]}"""))
+            say("Done")
+            see("Good. Safe travels.")
+            assertEquals(4, graph.thoughty.past.value.size)
         }
     }
 

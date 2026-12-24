@@ -11,7 +11,7 @@ They later approved [56](#56-a-merge-doesnt-repeat-checks), which makes releases
 They then approved 58 to 70, which came from their first days with the app. They're under
 [Changes after your first days with the app](#changes-after-your-first-days-with-the-app).
 
-**71 to 73 are new and wait for a review.** They're at the end of that section.
+**71 to 75 are new and wait for a review.** They're at the end of that section.
 
 ## The ones that affect you most
 
@@ -602,5 +602,21 @@ You asked for releases through semantic-release and for update checks in the app
 - **Choice:** "Archive all done tasks" is at the top of each notebook. It moves every finished task to the archive file, including canceled tasks and done tasks inside open ones. If a done task still has an open task inside, it stays, and the message says how many stayed. One undo takes back the whole sweep.
 - **Why:** An open task in the archive would leave the agenda, and its alarm would stop.
 - **Other option:** Moving the open tasks too.
+- **To change it later:** Easy
+- **Status:** To review
+
+### 74. Large requests to Thoughty
+
+- **Choice:** Thoughty now knows that one press approves a whole batch. Its instructions tell it to suggest everything at once and not to warn, ask first or split the work. A new suggestion also no longer uses up one of the 16 steps in a request, for the first 100 suggestions.
+- **Why:** You asked for the first part. The step limit was a second cause: a model that suggests one change at a time had to stop after about 15.
+- **Other option:** A higher step limit in Thoughty's settings.
+- **To change it later:** Easy
+- **Status:** To review
+
+### 75. Reviews and reminders get their own chats
+
+- **Choice:** The list of chats has two new sections, "Scheduled" and "Reviews". Each review runs in its own chat and doesn't touch the open one. Each reminder from Thoughty opens its own chat when it's due, and you can answer there. Reminders still to come are listed under "Scheduled", where you can cancel them. Each section shows the newest three, then a "Show more" button. The number on the Thoughty tab includes what waits in these chats.
+- **Why:** You asked for this. Reviews used to land in whatever chat was open. Reviews from before this change stay where they are.
+- **Other option:** One chat for all reviews and one for all reminders.
 - **To change it later:** Easy
 - **Status:** To review

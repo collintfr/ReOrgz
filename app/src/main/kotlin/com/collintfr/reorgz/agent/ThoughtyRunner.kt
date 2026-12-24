@@ -3,6 +3,7 @@ package com.collintfr.reorgz.agent
 import com.collintfr.reorgz.core.thoughty.Chat
 import com.collintfr.reorgz.core.thoughty.ChatEffect
 import com.collintfr.reorgz.core.thoughty.ChatEvent
+import com.collintfr.reorgz.core.thoughty.ChatKind
 import com.collintfr.reorgz.core.thoughty.Phase
 import com.collintfr.reorgz.core.thoughty.SentReminder
 import com.collintfr.reorgz.core.thoughty.Setup
@@ -47,17 +48,18 @@ class ThoughtyRunner(
         scope.launch(Dispatchers.IO) { lock.withLock { list(files.all()) } }
     }
 
+    @Synchronized
     private fun list(others: List<PastChat>) {
         val now = chat.value
-        history.value = (others.filter { it.id != now.id && it.id.isNotEmpty() } + listOfNotNull(if (now.title.isEmpty()) null else PastChat(now.id, now.title, now.last))).sortedByDescending { it.last }
+        history.value = (others.filter { it.id != now.id && it.id.isNotEmpty() } + listOfNotNull(if (now.title.isEmpty()) null else PastChat(now))).sortedByDescending { it.last }
     }
 
     /** Puts the open chat away and shows [next] in its place. */
     private suspend fun show(next: () -> Chat?) = withContext(Dispatchers.IO) {
         lock.withLock {
+            val new = next() ?: return@withLock
             request?.cancel(); partial.value = ""
             val old = Thoughty.step(chat.value, ChatEvent.Stop, notes.notebooks.value, settings(), clock(), setup()).first
-            val new = next() ?: return@withLock
             if (old.title.isNotEmpty()) files.save(old.copy(id = old.id.ifEmpty { "chat-" + clock().toString().filter { it.isLetterOrDigit() } }, last = old.last ?: clock()))
             // These belong to Thoughty as a whole, not to one chat.
             chat.update { new.copy(reminders = old.reminders, nativeTools = old.nativeTools) }
@@ -104,32 +106,55 @@ class ThoughtyRunner(
 
     private fun call(effect: ChatEffect.CallModel) {
         partial.value = ""
-        val s = settings()
         request = scope.launch {
-            val answer = client.ask(s.url, key(), s.model, effect, chat.value.messages.size) { partial.value += it }
+            val answer = ask(effect, chat.value) { partial.value += it }
             partial.value = ""
-            send(
-                when (answer) {
-                    is Answer.Good -> ChatEvent.Replied(answer.reply)
-                    Answer.NoTools -> ChatEvent.NoToolSupport
-                    is Answer.Bad -> ChatEvent.Failed(explain(answer))
-                }
-            )
+            send(answer)
         }
     }
 
-    /** Starts a review and waits for it to end. Returns how many new cards wait for the user. */
-    suspend fun review(): Int {
-        val before = chat.value.openCards.map { it.id }.toSet()
-        if (chat.value.phase == Phase.THINKING || settings().model.isBlank()) return 0
-        send(Thoughty.review(settings(), notes.notebooks.value, clock()))
-        state.first { it.phase != Phase.THINKING }
-        return chat.value.openCards.count { it.id !in before }
+    private suspend fun ask(effect: ChatEffect.CallModel, from: Chat, onText: (String) -> Unit): ChatEvent {
+        val s = settings()
+        return when (val answer = client.ask(s.url, key(), s.model, effect, from.messages.size, onText)) {
+            is Answer.Good -> ChatEvent.Replied(answer.reply)
+            Answer.NoTools -> ChatEvent.NoToolSupport
+            is Answer.Bad -> ChatEvent.Failed(explain(answer))
+        }
+    }
+
+    /** Runs a review in its own chat, away from the open one. Returns that chat, or null if there is no model. */
+    suspend fun review(): Chat? {
+        if (settings().model.isBlank()) return null
+        var c = Thoughty.reviewChat(chat.value, clock())
+        var event: ChatEvent? = Thoughty.review(settings(), notes.notebooks.value, clock())
+        while (event != null) {
+            val (next, effects) = Thoughty.step(c, event, notes.notebooks.value, settings(), clock(), setup())
+            c = next
+            effects.filterIsInstance<ChatEffect.Remind>().forEach { remind(it.reminder) }
+            event = effects.filterIsInstance<ChatEffect.CallModel>().firstOrNull()?.let { ask(it, c) {} }
+        }
+        return withContext(Dispatchers.IO) {
+            lock.withLock {
+                chat.update { it.copy(reminders = (it.reminders + c.reminders).distinct()) }
+                files.save(c)
+                list(files.all())
+            }
+            c
+        }
+    }
+
+    /** Puts a reminder that came due in its own chat, and returns the chat's id. */
+    fun deliver(reminder: SentReminder): String {
+        val c = Thoughty.reminderChat(reminder)
+        if (c.id != chat.value.id && files.open(c.id) == null) { files.save(c); list(files.all()) }
+        return c.id
     }
 }
 
 /** One line in the list of past chats. */
-data class PastChat(val id: String, val title: String, val last: LocalDateTime?)
+data class PastChat(val id: String, val title: String, val last: LocalDateTime?, val kind: ChatKind = ChatKind.USER, val waiting: Int = 0) {
+    constructor(c: Chat) : this(c.id, c.title, c.last, c.kind, c.openCards.size)
+}
 
 /** The chats that aren't open now. Each one is a file on the phone, and none of them sync. */
 class ChatFiles(private val folder: File) {
@@ -139,15 +164,18 @@ class ChatFiles(private val folder: File) {
     fun open(id: String): Chat? = read(file(id))
     private fun read(f: File): Chat? = if (!f.exists()) null else runCatching { Store.json.decodeFromString(Chat.serializer(), f.readText()) }.getOrNull()
 
+    @Synchronized
     fun save(chat: Chat) {
         file(chat.id).writeSafely(Store.json.encodeToString(Chat.serializer(), chat).toByteArray())
-        known[chat.id] = PastChat(chat.id, chat.title, chat.last)
+        known[chat.id] = PastChat(chat)
     }
 
+    @Synchronized
     fun delete(id: String) { file(id).delete(); known.remove(id) }
 
+    @Synchronized
     fun all(): List<PastChat> {
-        if (known.isEmpty()) folder.listFiles().orEmpty().filter { it.name.endsWith(".json") }.mapNotNull(::read).forEach { known[it.id] = PastChat(it.id, it.title, it.last) }
+        if (known.isEmpty()) folder.listFiles().orEmpty().filter { it.name.endsWith(".json") }.mapNotNull(::read).forEach { known[it.id] = PastChat(it) }
         return known.values.toList()
     }
 }

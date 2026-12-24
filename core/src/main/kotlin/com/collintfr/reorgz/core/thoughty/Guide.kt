@@ -41,7 +41,7 @@ object Guide {
         appendLine("- An alarm can make the user prove that they are up: 'alarm_stop' asks for a saved code (code:Name), a photo of a saved item (item:Name) or of a common thing (object:toothbrush), a slider, a number puzzle or a written reason. ${setup.saved()}")
         appendLine("- Alarms also have an early time, weekdays, a sound and a snooze time. See the fields of create_entry.")
         appendLine("- A repeat goes in the date: ' ++1w' for each week. 'repeat_until' ends it. For weekdays only, use ' ++1d' with remind_days 'mon tue wed thu fri'.")
-        appendLine("- send_reminder sends one message without a note. For anything the user must do or wake up for, use an entry with a reminder.")
+        appendLine("- send_reminder sends one message without a note. When it's due, it opens its own chat, so the user can answer. For anything the user must do or wake up for, use an entry with a reminder.")
         appendLine("- Each notebook has an archive for finished notes. The user can undo every change.")
         append("- For details, call app_help. Call it before you tell the user that ReOrgz can't do something.")
     }

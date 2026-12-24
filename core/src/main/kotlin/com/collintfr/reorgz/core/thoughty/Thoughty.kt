@@ -49,6 +49,9 @@ enum class Phase { READY, THINKING, FAILED }
 @Serializable
 data class SentReminder(val text: String, val at: Moment)
 
+/** Who started a chat: the user, a regular review, or a reminder that came due. */
+enum class ChatKind { USER, REVIEW, SCHEDULED }
+
 @Serializable
 data class Chat(
     val messages: List<Message> = emptyList(), val cards: List<Card> = emptyList(), val phase: Phase = Phase.READY,
@@ -57,9 +60,10 @@ data class Chat(
     /** Names the chat's file. Empty until the first message. */
     val id: String = "", val last: Moment? = null,
     val ids: List<KnownId> = emptyList(),
+    val kind: ChatKind = ChatKind.USER,
 ) {
-    /** The first thing the user said. */
-    val title: String get() = messages.firstOrNull { it.role == Role.USER && !it.hidden }?.text.orEmpty()
+    /** The first thing the user said, or the reminder that started the chat. */
+    val title: String get() = messages.firstOrNull { it.role == (if (kind == ChatKind.SCHEDULED) Role.ASSISTANT else Role.USER) && !it.hidden }?.text.orEmpty()
     val openCards: List<Card> get() = cards.filter { it.status == CardStatus.OPEN }
 }
 
@@ -138,7 +142,7 @@ object Thoughty {
                 ask(chat.copy(
                     messages = chat.messages + hidden + Message(Role.USER, event.text.trim()), steps = 0, request = chat.request + 1,
                     cards = chat.cards.map { if (it in open) it.copy(status = CardStatus.CANCELED) else it },
-                    ids = ids.known, id = chat.id.ifEmpty { now.toString().filter { it.isLetterOrDigit() || it == '-' } }, last = now,
+                    ids = ids.known, id = chat.id.ifEmpty { stamp(now) }, last = now,
                 ))
             }
             is ChatEvent.SayAgain -> {
@@ -268,10 +272,15 @@ object Thoughty {
         }
         c = c.copy(ids = ids.known)
         if (reply.calls.isEmpty()) return c.copy(phase = Phase.READY) to effects
-        if (c.steps + 1 >= settings.maxSteps) return c.copy(phase = Phase.READY) to effects
-        val (next, more) = ask(c.copy(steps = c.steps + 1))
+        // A new suggestion is progress, so it doesn't use up a step. Small models make them one at a time.
+        val progress = c.cards.size > chat.cards.size && c.cards.count { it.request == c.request } < MAX_SUGGESTIONS
+        if (!progress && c.steps + 1 >= settings.maxSteps) return c.copy(phase = Phase.READY) to effects
+        val (next, more) = ask(if (progress) c else c.copy(steps = c.steps + 1))
         return next to effects + more
     }
+
+    /** After this many in one request, each further suggestion counts as a step, so a confused model still stops. */
+    private const val MAX_SUGGESTIONS = 100
 
     /** Moves a reminder out of quiet hours. Returns null if that day already has enough. */
     fun placeReminder(wanted: LocalDateTime, now: LocalDateTime, sent: List<SentReminder>, s: ThoughtySettings): LocalDateTime? {
@@ -314,6 +323,17 @@ object Thoughty {
         appendLine("What the user wants from you:")
         append(settings.instructions)
     }
+
+    /** Each review gets its own chat. The daily limit on reminders still counts the ones from other chats. */
+    fun reviewChat(open: Chat, now: LocalDateTime) = Chat(id = "review-" + stamp(now), kind = ChatKind.REVIEW, reminders = open.reminders, nativeTools = open.nativeTools)
+
+    /** A reminder that came due, as a chat that the user can answer. The same reminder always gets the same id. */
+    fun reminderChat(r: SentReminder) = Chat(
+        listOf(Message(Role.USER, "You set a reminder earlier, and it's due now. This is what you told the user:", hidden = true), Message(Role.ASSISTANT, r.text)),
+        id = "reminder-" + stamp(r.at) + "-" + Integer.toHexString(r.text.hashCode()), last = r.at, kind = ChatKind.SCHEDULED,
+    )
+
+    private fun stamp(at: LocalDateTime) = at.toString().filter { it.isLetterOrDigit() || it == '-' }
 
     fun review(settings: ThoughtySettings, notebooks: List<Notebook>, now: LocalDateTime): ChatEvent.Said {
         val visible = visible(notebooks, settings)

@@ -102,12 +102,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.collintfr.orgzly.Entry
 import com.collintfr.orgzly.Timestamp
+import com.collintfr.reorgz.alarm.Notifications
 import com.collintfr.reorgz.R
 import com.collintfr.reorgz.agent.PastChat
 import com.collintfr.reorgz.core.thoughty.Block
 import com.collintfr.reorgz.core.thoughty.CardStatus
 import com.collintfr.reorgz.core.thoughty.ChatEvent
+import com.collintfr.reorgz.core.thoughty.ChatKind
 import com.collintfr.reorgz.core.thoughty.Look
+import com.collintfr.reorgz.core.thoughty.SentReminder
 import com.collintfr.reorgz.core.thoughty.Phase
 import com.collintfr.reorgz.core.thoughty.Prose
 import com.collintfr.reorgz.core.thoughty.Step
@@ -166,7 +169,7 @@ fun ThoughtyScreen() {
 
     ModalNavigationDrawer({ PastChats(chat.id, ::newChat) { id -> editing = false; follow = true; ui.run { ui.graph.thoughty.open(id) }; scope.launch { drawer.close() } } }, drawerState = drawer) {
         Page(
-            stringResource(R.string.thoughty), lead = { Press(Icons.Default.Menu, R.string.past_chats) { keyboard?.hide(); scope.launch { drawer.open() } } },
+            stringResource(when (chat.kind) { ChatKind.USER -> R.string.thoughty; ChatKind.REVIEW -> R.string.review_chat; ChatKind.SCHEDULED -> R.string.reminder_chat }), lead = { Press(Icons.Default.Menu, R.string.past_chats) { keyboard?.hide(); scope.launch { drawer.open() } } },
             actions = {
                 if (turns.isNotEmpty()) Press(Icons.Default.EditNote, R.string.new_chat) { newChat() }
                 Press(Icons.Default.Settings, R.string.thoughty_settings) { ui.go(Place.ThoughtySetup) }
@@ -374,26 +377,59 @@ private fun stepText(s: Step, done: Boolean): String = when (s.look) {
 private fun PastChats(now: String, onNew: () -> Unit, onOpen: (String) -> Unit) = ModalDrawerSheet(Modifier.width(310.dp), drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
     val ui = LocalUi.current
     val chats by ui.graph.thoughty.past.collectAsState()
+    val settings by ui.graph.settings.flow.collectAsState()
     var deleting by remember { mutableStateOf<PastChat?>(null) }
+    var canceling by remember { mutableStateOf<SentReminder?>(null) }
     deleting?.let { c -> Ask(stringResource(R.string.delete_chat_title), stringResource(R.string.delete_chat_text), R.string.delete, { deleting = null }) { ui.run { ui.graph.thoughty.delete(c.id) } } }
+    canceling?.let { r -> Ask(stringResource(R.string.cancel_reminder_title), r.text, R.string.cancel_reminder, { canceling = null }) { ui.graph.settings.update { it.copy(coming = it.coming - r) } } }
     val today = LocalDate.now()
-    val groups = chats.groupBy { c -> c.last?.toLocalDate().let { d -> if (d == today) R.string.today else if (d != null && d > today.minusDays(7)) R.string.this_week else R.string.older } }
+    val coming = settings.coming.sortedBy { it.at }
+    val groups = chats.groupBy { c ->
+        when (c.kind) {
+            ChatKind.SCHEDULED -> R.string.scheduled_chats
+            ChatKind.REVIEW -> R.string.review_chats
+            ChatKind.USER -> c.last?.toLocalDate().let { d -> if (d == today) R.string.today else if (d != null && d > today.minusDays(7)) R.string.this_week else R.string.older }
+        }
+    }
+    // The sections that Thoughty fills start short, so the user's own chats stay in view.
+    var all by remember { mutableStateOf(emptySet<Int>()) }
     LazyColumn(Modifier.padding(horizontal = 12.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
         item { NavigationDrawerItem({ Text(stringResource(R.string.new_chat)) }, false, onNew, icon = { Icon(Icons.Default.EditNote, null, tint = LocalMarks.current.thoughty) }) }
-        if (chats.isEmpty()) item { Hint(R.string.no_chats, Modifier.padding(16.dp)) }
-        listOf(R.string.today, R.string.this_week, R.string.older).forEach { g ->
-            val part = groups[g] ?: return@forEach
+        if (chats.isEmpty() && coming.isEmpty()) item { Hint(R.string.no_chats, Modifier.padding(16.dp)) }
+        listOf(R.string.scheduled_chats, R.string.review_chats, R.string.today, R.string.this_week, R.string.older).forEach { g ->
+            val every = groups[g].orEmpty()
+            val part = if (g in all || g != R.string.scheduled_chats && g != R.string.review_chats) every else every.take(3)
+            val next = if (g == R.string.scheduled_chats) coming else emptyList()
+            if (every.isEmpty() && next.isEmpty()) return@forEach
             item { Text(stringResource(g), Modifier.padding(start = 16.dp, top = 18.dp, bottom = 6.dp), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge) }
+            items(next.size, { "next-$g-$it" }) { i ->
+                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(next[i].text, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+                        Hint(stringResource(R.string.reminds_at, chatTime(next[i].at)))
+                    }
+                    SmallPress(Icons.Default.Close, R.string.cancel_reminder) { canceling = next[i] }
+                }
+            }
             items(part.size, { part[it].id }) { i ->
                 val c = part[i]
                 NavigationDrawerItem(
-                    { Column { Text(c.title, maxLines = 1, overflow = TextOverflow.Ellipsis); if (g != R.string.today) c.last?.let { Hint(shortDay(it.toLocalDate())) } } }, c.id == now, { onOpen(c.id) },
+                    {
+                        Column {
+                            Text(if (c.kind == ChatKind.REVIEW && c.last != null) chatTime(c.last) else c.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (c.kind == ChatKind.REVIEW) { if (c.waiting > 0) Hint(pluralStringResource(R.plurals.review_waiting, c.waiting, c.waiting)) }
+                            else if (g != R.string.today) c.last?.let { Hint(if (c.kind == ChatKind.USER) shortDay(it.toLocalDate()) else chatTime(it)) }
+                        }
+                    }, c.id == now, { onOpen(c.id) },
                     badge = { SmallPress(Icons.Default.Delete, R.string.delete_chat) { deleting = c } },
                 )
             }
+            if (part.size < every.size) item { TextButton({ all = all + g }, Modifier.padding(start = 4.dp)) { Text(pluralStringResource(R.plurals.more_chats, every.size - part.size, every.size - part.size)) } }
         }
     }
 }
+
+private fun chatTime(at: LocalDateTime) = shortDay(at.toLocalDate()) + ", " + Notifications.clock(at)
 
 /** Records speech and turns it into text with the user's own speech service. */
 @Composable

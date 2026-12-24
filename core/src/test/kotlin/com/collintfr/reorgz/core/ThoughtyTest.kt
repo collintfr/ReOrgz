@@ -236,6 +236,12 @@ class ThoughtyTest {
         assertEquals(7, app.calls.size)
         app.say("Again")
         assertEquals(Phase.THINKING, app.chat.phase)
+        // New suggestions don't use up steps, so a large request gets done. A model that never ends still stops.
+        repeat(60) { app.model(call("create_entry", "notebook" to "home", "title" to "Task $it")) }
+        assertEquals(Phase.THINKING, app.chat.phase)
+        assertEquals(60, app.chat.openCards.size)
+        repeat(60) { app.model(call("create_entry", "notebook" to "home", "title" to "More $it")) }
+        assertEquals(Phase.READY, app.chat.phase)
     }
 
     @Test
@@ -397,6 +403,11 @@ class ThoughtyTest {
         assertEquals(TODAY.plusDays(1).atTime(18, 0), Thoughty.nextReview(s, null, NOW.plusHours(9)))
         assertEquals(TODAY.plusDays(1).atTime(18, 0), Thoughty.nextReview(s, NOW.minusDays(2), NOW))
         assertTrue("Pay rent" in Thoughty.review(s, listOf(book(home)), NOW).note)
+        // A reminder that comes due starts its own chat, always the same one.
+        val chat = Thoughty.reminderChat(SentReminder("Call Ana", NOW))
+        assertEquals("Call Ana", chat.title)
+        assertEquals(listOf("Call Ana"), Turns.of(chat).flatMap { it.replies }.map { it.text })
+        assertEquals(chat.id, Thoughty.reminderChat(SentReminder("Call Ana", NOW)).id)
     }
 
     @Test

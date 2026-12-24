@@ -659,6 +659,21 @@
     <string name="new_chat">New chat</string>
     <string name="past_chats">Past chats</string>
     <string name="no_chats">You have no chats yet.</string>
+    <string name="scheduled_chats">Scheduled</string>
+    <string name="review_chats">Reviews</string>
+    <string name="review_chat">Review</string>
+    <string name="reminder_chat">Reminder</string>
+    <string name="reminds_at">Reminds you %1$s</string>
+    <string name="cancel_reminder">Cancel reminder</string>
+    <string name="cancel_reminder_title">Cancel this reminder?</string>
+    <plurals name="review_waiting">
+        <item quantity="one">%d thing waits for you</item>
+        <item quantity="other">%d things wait for you</item>
+    </plurals>
+    <plurals name="more_chats">
+        <item quantity="one">Show %d more</item>
+        <item quantity="other">Show %d more</item>
+    </plurals>
     <string name="this_week">This week</string>
     <string name="older">Older</string>
     <string name="delete_chat">Delete chat</string>
