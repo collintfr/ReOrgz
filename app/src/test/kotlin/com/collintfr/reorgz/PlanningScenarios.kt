@@ -14,6 +14,7 @@ import com.collintfr.reorgz.ui.ReOrgzTheme
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
@@ -151,6 +152,14 @@ class PlanningScenarios : Scenario() {
         see("Archived, with 1 note inside")
         tap("Undo")
         until("Undo didn't work") { file() == start }
+        // The color shows what happens if the finger lets go now. Going back cancels it.
+        val row = screen.onAllNodesWithText("Paint").onFirst()
+        for ((name, x) in listOf("swipe-delete" to 380f, "swipe-archive" to -380f)) {
+            row.performTouchInput { down(center); moveBy(Offset(x / 2, 0f)); moveBy(Offset(x / 2, 0f)) }
+            picture(name)
+            row.performTouchInput { moveBy(Offset(-x, 0f)); up() }
+            screen.waitForIdle()
+        }
         // A small move is not a swipe.
         swipe("Junk") { swipeRight(startX = left, endX = left + 60f) }
         assertEquals(start, file())
