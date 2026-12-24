@@ -755,4 +755,4 @@ These come from your notes on versions 1.2.0 and 1.3.0.
 - **Why:** You asked for limits that fit how models work, and for one limit for each turn and one for the whole chat.
 - **Other option:** Reading the context length from the server. Many servers don't give it, or give the most that the model supports instead of what you set.
 - **To change it later:** Easy
-- **Status:** Waiting for you
+- **Status:** Approved
