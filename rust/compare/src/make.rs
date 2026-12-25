@@ -191,6 +191,8 @@ const ALARM_LINES: &[&str] = &[
     ":ALARM_SNOOZE: -1",
     ":ALARM_SNOOZE: x",
     ":CUSTOM_ID: c",
+    ":ID: 7",
+    ":ID: 7",
     ":REPEAT_UNTIL: 2025-06-01",
 ];
 const LINKS: &[&str] = &[
@@ -260,6 +262,7 @@ const NAMES: &[&str] = &[
     "10MİN",
     "99999999999m",
     "100001",
+    "100000",
     "5\u{85}",
     "mon fri",
     "tu,WE",
@@ -685,7 +688,18 @@ impl Bytes<'_> {
             }
             _ => {
                 let books = self.notebooks();
-                let after = format!("{} {}", self.day_near(&books), self.below(86_400));
+                // Often the same minute as a date in the text, because an alarm that is due now doesn't ring again.
+                let text = books.concat();
+                let times: Vec<usize> = text
+                    .match_indices(':')
+                    .filter_map(|(i, _)| {
+                        let hour: usize = text.get(i.checked_sub(2)?..i)?.trim().parse().ok()?;
+                        let minute: usize = text.get(i + 1..i + 3)?.parse().ok()?;
+                        (hour < 24 && minute < 60).then_some(hour * 3600 + minute * 60)
+                    })
+                    .collect();
+                let second = if times.is_empty() || self.chance(40) { self.below(86_400) } else { times[self.below(times.len())] };
+                let after = format!("{} {second}", self.day_near(&books));
                 let rules: Vec<String> = (0..self.below(3))
                     .map(|_| {
                         [self.of(&["", "work", "HOME"]), self.of(&["", "home", "über.org", "x/home.org"]), self.of(&["0", "1", "3"]), &self.leads()]
