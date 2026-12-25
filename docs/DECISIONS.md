@@ -17,7 +17,7 @@ They then approved 76, which comes last in that section.
 
 They approved [77 to 88](#changes-after-130) for version 1.4.0, and changed 78 and 84.
 
-They approved [92 to 100](#the-move-to-rust), and changed 97.
+They approved [92 to 105](#the-move-to-rust), and changed 97.
 
 ## The ones that affect you most
 
@@ -843,7 +843,7 @@ You approved 92 to 98, and changed 97. They come from your plan to run Thoughty 
 - **What changes:** The app grows from 108 to 115 MB, because it now holds the Rust code. In a notebook with 5,000 notes, the agenda takes 108 ms on a computer. The Kotlin code took about 150 ms.
 - **Other option:** Writing the calls by hand, which gives a smaller app.
 - **To change it later:** Medium
-- **Status:** Waiting for you
+- **Status:** Approved
 
 ### 102. The build needs Rust and Android's C tools
 
@@ -852,7 +852,7 @@ You approved 92 to 98, and changed 97. They come from your plan to run Thoughty 
 - **What changes:** The first build takes some minutes longer. The app that you install runs only on 64-bit ARM phones, as before. The test app also runs on the emulator.
 - **Other option:** Building the Rust code by itself and keeping the result in the repository.
 - **To change it later:** Easy
-- **Status:** Waiting for you
+- **Status:** Approved
 
 ### 103. Rust reads what older versions saved
 
@@ -860,7 +860,7 @@ You approved 92 to 98, and changed 97. They come from your plan to run Thoughty 
 - **Why:** You update the app and nothing resets. The old Kotlin code wrote a set of these files, and a test checks that every value in them is still there after the update.
 - **Other option:** A new form, with a step that changes the old files once. You then couldn't go back to an older version.
 - **To change it later:** Medium
-- **Status:** Waiting for you
+- **Status:** Approved
 
 ### 104. The tests moved to Rust, and the comparison is gone
 
@@ -869,7 +869,7 @@ You approved 92 to 98, and changed 97. They come from your plan to run Thoughty 
 - **What changes:** The new limits are 40 tests for `rust/orgzly` and 65 for `rust/rules`. A release now also waits for the Rust tests.
 - **Other option:** Keeping the Kotlin copy only for comparing. Each change would then need writing twice.
 - **To change it later:** Easy. `cargo-mutants` can find tests that catch nothing, if you want that back.
-- **Status:** Waiting for you
+- **Status:** Approved
 
 ### 105. Libraries come from Google's copy of Maven Central first
 
@@ -877,4 +877,4 @@ You approved 92 to 98, and changed 97. They come from your plan to run Thoughty 
 - **Why:** You suggested this. Maven Central often refused our requests, and then the build failed.
 - **Other option:** Only Maven Central, with more retries.
 - **To change it later:** Easy
-- **Status:** Waiting for you
+- **Status:** Approved
