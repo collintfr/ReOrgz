@@ -163,7 +163,112 @@ const WORDS: &[&str] = &[
     "Pay", "rent", "call", "Müller", "日本", "plan", "a/b", "TODO", "DONE", "NEXT", "[1/2]", "[50%]", "x:y", "*bold*", "done", "ID", "ſ", "ß", "", " ", ":x:",
     "Old", "🎉",
 ];
-const TAGS: &[&str] = &["work", "home", "ARCHIVE", "@shop", "über", "x_1", "WORK", "a:b", "", "a b", "日"];
+const TAGS: &[&str] =
+    &["work", "home", "ARCHIVE", "@shop", "über", "x_1", "WORK", "a:b", "", "a b", "日", "alarm", "alarm", "nag", "silent", "notify", "Alarm"];
+/// Lines for the drawer of a note with an alarm.
+const ALARM_LINES: &[&str] = &[
+    ":ALARM_LEAD: 10",
+    ":ALARM_LEAD: 1h 1d",
+    ":ALARM_LEAD: soon",
+    ":ALARM_LEAD: 0 0 90min",
+    ":ALARM_DAYS: mon fri",
+    ":ALARM_DAYS: su",
+    ":ALARM_DAYS: x",
+    ":ALARM_AT: all",
+    ":ALARM_AT: Event",
+    ":ALARM_AT: deadline",
+    ":ALARM_AT: scheduled",
+    ":ALARM_OFF: t",
+    ":ALARM_OFF:",
+    ":ALARM_DISMISS: code:Kitchen",
+    ":ALARM_DISMISS: object:Cup",
+    ":ALARM_DISMISS: item: a,, b ",
+    ":ALARM_DISMISS: slider",
+    ":ALARM_DISMISS: code:",
+    ":ALARM_SOUND: horn",
+    ":ALARM_SNOOZE: 5",
+    ":ALARM_SNOOZE: +999",
+    ":ALARM_SNOOZE: -1",
+    ":ALARM_SNOOZE: x",
+    ":CUSTOM_ID: c",
+    ":REPEAT_UNTIL: 2025-06-01",
+];
+const LINKS: &[&str] = &[
+    "https://a.b",
+    "HTTPS:x",
+    "maılto:x",
+    "fİle:home.org",
+    "tel:1",
+    "id:7",
+    "ID: 7 ::x",
+    "id:8",
+    "Pay",
+    "*pay",
+    "*Müller",
+    "#c",
+    "file:home.org",
+    "file:home.org::*Pay",
+    "file:home.org::#c",
+    "./home.org",
+    "../home.org",
+    "../../x",
+    "/a/b/home.org",
+    "~/home.org",
+    "~/x/home.org::Pay",
+    "file:///sdcard/x/home.org",
+    "pic.png",
+    "file:pic",
+    "x/pic.png",
+    "nothing",
+    "home.org::nothing",
+    "b.org",
+    "x/../home.org",
+    "//home.org",
+    "file://",
+    "/",
+    ".",
+    "::",
+    "Über.org",
+    "über",
+    "",
+];
+const NAMES: &[&str] = &[
+    "none",
+    "code:Kitchen",
+    "CODE: x ",
+    "object:TOOTHBRUSH",
+    "object:x",
+    "item:Pills, Vitamins",
+    "item:,",
+    "slider",
+    "Numbers",
+    " reason ",
+    "code",
+    "fridge",
+    "Bananas",
+    "the coffee mug",
+    "something in the kitchen",
+    "living room",
+    "my teddy_bear",
+    "glasses",
+    "bus",
+    "10",
+    "10min",
+    "2h",
+    "1d 1h",
+    "3 w",
+    "10MİN",
+    "99999999999m",
+    "100001",
+    "5\u{85}",
+    "mon fri",
+    "tu,WE",
+    "sunday m",
+    "\u{a0}\u{a0}",
+    "mon tue wed thu fri sat sun",
+    "toys",
+    "a an my the cup",
+];
 const FILES: &[&str] = &["home.org", "x/home.org", "a/b/c", "Über.org", "", ".org", "x/", "%s.org"];
 
 impl Bytes<'_> {
@@ -214,6 +319,10 @@ impl Bytes<'_> {
             10 => 2_147_483_647 + self.below(2),
             n => n,
         };
+        if self.chance(8) {
+            // The longest repeats that still count as often, and the ones just after.
+            return self.of(&["+168h", "+169h", "++7d", "++8d", "+1w", "+2w"]).to_owned();
+        }
         format!("{}{value}{}", self.of(&["+", "++", ".+", "-", "--"]), self.of(&["d", "w", "m", "y", "h"]))
     }
 
@@ -262,7 +371,8 @@ impl Bytes<'_> {
         if self.chance(35) {
             text += &format!(":PROPERTIES:{end}");
             for _ in 0..=self.below(3) {
-                text += &match self.below(4) {
+                text += &match self.below(6) {
+                    4 | 5 => self.of(ALARM_LINES).to_owned() + end,
                     0 => format!(":NOTE: {}{end}", self.words()),
                     1 => format!(":ID: {}{end}", self.below(4)),
                     2 => format!(":{}:   {}{end}", self.of(&["X", "x", "Effort", "CREATED", "REPEAT_UNTIL", "LAST_REPEAT"]), self.stamp()),
@@ -315,7 +425,7 @@ impl Bytes<'_> {
         let size = self.below(200).min(self.0.len());
         let (text, rest) = self.0.split_at(size);
         self.0 = rest;
-        String::from_utf8_lossy(text).replace(['\u{1}', '\u{2}'], " ")
+        String::from_utf8_lossy(text).replace(['\u{1}', '\u{2}', '\u{3}'], " ")
     }
 
     /// Small damage: characters that go missing, appear or repeat.
@@ -529,9 +639,75 @@ impl Bytes<'_> {
         vec!["merge".to_owned(), self.keywords(), base, mine, theirs, self.of(&["0", "1", "2", "120", "3012", "31"]).to_owned()]
     }
 
+    /// A day close to a date in the text, so that the date matters.
+    fn day_near(&mut self, texts: &[String]) -> i64 {
+        let all = texts.concat();
+        let dates: Vec<i64> = all
+            .match_indices("-")
+            .filter_map(|(i, _)| orgzly::Date::parse(all.get(i.checked_sub(4)?..i + 6)?))
+            .map(|d| d.days_since_epoch())
+            // Java can't add days to the first and last years.
+            .filter(|d| (-700_000..2_000_000).contains(d))
+            .collect();
+        if dates.is_empty() { self.day() } else { dates[self.below(dates.len())] + self.below(24) as i64 - 12 }
+    }
+
+    fn notebooks(&mut self) -> Vec<String> {
+        const NAMES: &[&str] = &["home.org", "x/home.org", "b.org", "a/b.org", "home.org_archive", "Über.org"];
+        (0..=self.below(3)).flat_map(|_| [self.of(NAMES).to_owned(), if self.chance(85) { self.org() } else { self.text() }]).collect()
+    }
+
+    fn leads(&mut self) -> String {
+        (0..self.below(3)).map(|_| self.of(&["0", "10", "60", "1440", "10"])).collect::<Vec<_>>().join(PART)
+    }
+
+    fn rules_case(&mut self) -> Vec<String> {
+        match self.below(8) {
+            0 => {
+                let used = (0..self.below(5)).map(|_| self.of(TAGS)).collect::<Vec<_>>().join(PART);
+                let typed = self.of(&["", "a", "w", "WO", "ü", "x"]).to_owned();
+                let links: Vec<String> = (0..=self.below(8)).map(|_| if self.chance(12) { self.short() } else { self.of(LINKS).to_owned() }).collect();
+                [vec!["notebooks".to_owned(), used, typed, links.join(PART)], self.notebooks()].concat()
+            }
+            1 => {
+                vec!["names".to_owned(), if self.chance(25) { self.short() } else { self.of(NAMES).to_owned() + self.of(&["", "", " ", ","]) + self.of(NAMES) }]
+            }
+            2..=4 => {
+                let books = self.notebooks();
+                let today = self.day_near(&books);
+                let from = if self.chance(40) { today + self.below(30) as i64 - 20 } else { today };
+                let query = if self.chance(20) { show(Some(self.token())) } else { show(None::<&str>) };
+                let flags = format!("{} {}", self.chance(25), self.chance(30));
+                let days = 1 + self.below(40);
+                let head =
+                    ["agenda".to_owned(), from.to_string(), today.to_string(), days.to_string(), query, flags, self.of(&["0", "3", "14", "400"]).to_owned()];
+                [head.to_vec(), books].concat()
+            }
+            _ => {
+                let books = self.notebooks();
+                let after = format!("{} {}", self.day_near(&books), self.below(86_400));
+                let rules: Vec<String> = (0..self.below(3))
+                    .map(|_| {
+                        [self.of(&["", "work", "HOME"]), self.of(&["", "home", "über.org", "x/home.org"]), self.of(&["0", "1", "3"]), &self.leads()]
+                            .join("\u{3}")
+                    })
+                    .collect();
+                let mut flag = || (!self.chance(20)).to_string();
+                let flags = [flag(), flag(), flag()].join(ITEM);
+                let style = self.of(&["0", "1", "2", "3"]);
+                let settings =
+                    [self.below(24).to_string(), self.below(60).to_string(), flags, style.to_owned(), self.leads(), self.of(&["10", "0"]).to_owned()]
+                        .join(ITEM);
+                let head = ["alarms".to_owned(), after, self.of(&["1", "3", "3", "8", "1000"]).to_owned(), rules.join(ITEM), settings];
+                [head.to_vec(), books].concat()
+            }
+        }
+    }
+
     pub fn case(&mut self) -> Vec<String> {
         let own = |parts: &[&str]| parts.iter().map(|p| p.to_string()).collect::<Vec<_>>();
-        match self.below(16) {
+        match self.below(24) {
+            16.. => self.rules_case(),
             0..=2 => vec!["document".to_owned(), self.keywords(), self.text()],
             3..=7 => {
                 let mut case = vec!["edit".to_owned(), self.keywords(), self.text(), self.moment()];

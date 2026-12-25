@@ -1,0 +1,261 @@
+//! What the agenda shows on each day.
+
+use std::cmp::Reverse;
+use std::collections::BTreeMap;
+
+use orgzly::entry::ARCHIVE_TAG;
+use orgzly::query::Target;
+use orgzly::text::compare;
+use orgzly::{Date, Entry, Query, Time, TimeUnit, Timestamp};
+
+use crate::notebook::{EntryRef, Notebook};
+
+pub const WARNING_DAYS: i64 = 14;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum DateKind {
+    Scheduled,
+    Deadline,
+    Event,
+}
+
+/// One line in the agenda. `due` is the real date, which differs from `day` for late tasks and
+/// for deadlines that are coming up.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AgendaItem {
+    pub entry_ref: EntryRef,
+    pub entry: Entry,
+    pub tags: Vec<String>,
+    pub kind: DateKind,
+    pub day: Date,
+    pub due: Date,
+    pub time: Option<Time>,
+    pub end_time: Option<Time>,
+    pub repeats: bool,
+    pub is_future: bool,
+}
+
+impl AgendaItem {
+    pub fn days_late(&self) -> i64 {
+        if self.is_future { 0 } else { (self.day.days_since_epoch() - self.due.days_since_epoch()).max(0) }
+    }
+
+    pub fn days_left(&self) -> i64 {
+        (self.due.days_since_epoch() - self.day.days_since_epoch()).max(0)
+    }
+
+    pub fn part(&self) -> DayPart {
+        if self.repeats {
+            DayPart::Repeating
+        } else if self.time.is_none() {
+            DayPart::NoTime
+        } else {
+            DayPart::WithTime
+        }
+    }
+
+    /// Each week or more often. Such a task always has a next date soon, so that is no news.
+    fn repeats_often(&self) -> bool {
+        self.repeats
+            && self.entry.deadline().and_then(|d| d.repeater).is_some_and(|r| match r.unit {
+                TimeUnit::Hour => r.value <= 168,
+                TimeUnit::Day => r.value <= 7,
+                TimeUnit::Week => r.value <= 1,
+                TimeUnit::Month | TimeUnit::Year => false,
+            })
+    }
+}
+
+/// The groups inside one day, in the order that they show.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum DayPart {
+    NoTime,
+    WithTime,
+    Repeating,
+}
+
+/// The whole agenda screen. `coming` and `late` sit above the days.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AgendaPage {
+    pub coming: Vec<AgendaItem>,
+    pub late: Vec<AgendaItem>,
+    pub days: Vec<(Date, BTreeMap<DayPart, Vec<AgendaItem>>)>,
+}
+
+/// This date and the ones after it, for as long as each one is later than the one before.
+fn later(first: Timestamp) -> impl Iterator<Item = Timestamp> {
+    std::iter::successors(Some(first), |s| Some(s.shift(1)).filter(|next| next.start() > s.start()))
+}
+
+/// Every date in this repeat from `from` to `to`, up to the end date of the repeat. The date
+/// in the file always counts, so a wrong end date never hides a task.
+pub fn occurrences(stamp: &Timestamp, from: Date, to: Date, until: Option<Date>) -> Vec<Timestamp> {
+    if !stamp.repeats() {
+        return Some(stamp.clone()).filter(|s| (from..=to).contains(&s.date)).into_iter().collect();
+    }
+    let last = until.map_or(to, |until| until.max(stamp.date).min(to));
+    let first = match from.plus_days(-1) {
+        Some(before) if stamp.date < from => stamp.next_after(before.at(Time::LAST)),
+        _ => stamp.clone(),
+    };
+    let mut found: Vec<Timestamp> = later(first).take_while(|s| s.date <= last).filter(|s| s.date >= from).collect();
+    // An hourly repeat shows once for each day.
+    if stamp.repeater.as_ref().is_some_and(|r| r.unit == TimeUnit::Hour) {
+        found.dedup_by_key(|s| s.date);
+    }
+    found
+}
+
+/// What the agenda covers and leaves out.
+#[derive(Clone, Copy, Debug)]
+pub struct Scope<'a> {
+    pub from: Date,
+    pub days: u32,
+    pub today: Date,
+    pub query: Option<&'a Query>,
+    /// Set this for the calendar, which shows each date on its own day and no warnings.
+    pub every_date: bool,
+    pub show_done: bool,
+    pub warning_days: i64,
+}
+
+impl Scope<'_> {
+    pub fn new(from: Date, days: u32, today: Date) -> Self {
+        Scope { from, days, today, query: None, every_date: false, show_done: false, warning_days: WARNING_DAYS }
+    }
+
+    fn days(&self) -> impl Iterator<Item = Date> {
+        let from = self.from;
+        (0..i64::from(self.days)).filter_map(move |n| from.plus_days(n))
+    }
+}
+
+/// The agenda for each day. Late tasks and warnings appear on `today` only.
+pub fn build(notebooks: &[Notebook], scope: &Scope) -> Vec<(Date, Vec<AgendaItem>)> {
+    let Some(to) = scope.days().last() else { return Vec::new() };
+    let mut days: BTreeMap<Date, Vec<AgendaItem>> = scope.days().map(|d| (d, Vec::new())).collect();
+    for n in notebooks.iter().filter(|n| !n.is_archive()) {
+        for (i, entry) in n.doc.entries().iter().enumerate() {
+            for item in items(n, i, entry, scope, to) {
+                if let Some(day) = days.get_mut(&item.day) {
+                    day.push(item);
+                }
+            }
+        }
+    }
+    let key = |i: &AgendaItem| (i.time.unwrap_or(Time::LAST), Reverse(i.days_late()), i.days_left(), i.entry.priority().unwrap_or('B'));
+    for items in days.values_mut() {
+        items.sort_by(|a, b| key(a).cmp(&key(b)).then_with(|| compare(a.entry.title(), b.entry.title())));
+    }
+    days.into_iter().collect()
+}
+
+fn items(n: &Notebook, index: usize, entry: &Entry, scope: &Scope, to: Date) -> Vec<AgendaItem> {
+    let Scope { from, today, .. } = *scope;
+    let is_done = entry.is_done();
+    if is_done && !scope.show_done {
+        return Vec::new();
+    }
+    let events = entry.events();
+    let tasks: Vec<(DateKind, Timestamp)> =
+        [(DateKind::Scheduled, entry.scheduled()), (DateKind::Deadline, entry.deadline())].into_iter().filter_map(|(kind, s)| Some((kind, s?))).collect();
+    if tasks.is_empty() && events.is_empty() {
+        return Vec::new();
+    }
+    let tags = n.doc.all_tags(index);
+    let target = Target { doc: &n.doc, index, notebook: &n.name, today };
+    if tags.iter().any(|t| t == ARCHIVE_TAG) || scope.query.is_some_and(|q| !q.matches(&target)) {
+        return Vec::new();
+    }
+    let until = entry.repeat_until();
+
+    let mut found: Vec<(DateKind, Timestamp, Date, bool)> = Vec::new();
+    let pinned = !scope.every_date && !is_done && (from..=to).contains(&today);
+    for (kind, stamp) in tasks {
+        let late = pinned && stamp.date < today;
+        let warned = pinned && stamp.date > today && kind == DateKind::Deadline && stamp.warning_date(scope.warning_days) <= today;
+        if late || warned {
+            found.push((kind, stamp.clone(), today, false));
+        }
+        // A repeat that is late shows today, and its next dates still show on their days.
+        let shown = if is_done { Timestamp { repeater: None, ..stamp.clone() } } else { stamp.clone() };
+        for s in occurrences(&shown, from, to, until) {
+            if !(late && s.date == today) {
+                let (day, future) = (s.date, s.date > stamp.date);
+                found.push((kind, s, day, future));
+            }
+        }
+    }
+    for range in events {
+        let Some(end) = range.to else {
+            found.extend(occurrences(&range.from, from, to, until).into_iter().map(|s| {
+                let day = s.date;
+                (DateKind::Event, s, day, true)
+            }));
+            continue;
+        };
+        let start = range.from;
+        let days = std::iter::successors(Some(from.max(start.date)), |d| d.plus_days(1)).take_while(|d| *d <= to.min(end.date));
+        found.extend(days.map(|day| {
+            let edge = if day == start.date {
+                start.clone()
+            } else if day == end.date {
+                end.clone()
+            } else {
+                Timestamp { time: None, end_time: None, ..start.clone() }
+            };
+            (DateKind::Event, Timestamp { date: day, ..edge }, day, true)
+        }));
+    }
+    if found.is_empty() {
+        return Vec::new();
+    }
+    let entry_ref = n.entry_ref(index);
+    let item = |(kind, s, day, is_future): (DateKind, Timestamp, Date, bool)| AgendaItem {
+        entry_ref: entry_ref.clone(),
+        entry: entry.clone(),
+        tags: tags.clone(),
+        kind,
+        day,
+        due: s.date,
+        time: s.time,
+        end_time: s.end_time,
+        repeats: s.repeater.is_some(),
+        is_future,
+    };
+    found.into_iter().map(item).collect()
+}
+
+/// Sorts the agenda from `today` into groups. Tasks due in the next `coming_days` days go into one
+/// group at the top, so they don't fill today. 0 turns that group off.
+pub fn page(notebooks: &[Notebook], days: u32, today: Date, coming_days: u32, query: Option<&Query>, show_done: bool) -> AgendaPage {
+    let scope = Scope { query, show_done, warning_days: i64::from(coming_days), ..Scope::new(today, days, today) };
+    let mut page = AgendaPage { coming: Vec::new(), late: Vec::new(), days: Vec::new() };
+    for (day, items) in build(notebooks, &scope) {
+        let mut parts: BTreeMap<DayPart, Vec<AgendaItem>> = BTreeMap::new();
+        for item in items {
+            if day == today && item.days_left() > 0 {
+                if coming_days > 0 && !item.repeats_often() {
+                    page.coming.push(item);
+                }
+            // A task that repeats stays with the others that repeat, or daily tasks would fill this group.
+            } else if day == today && item.days_late() > 0 && !item.repeats {
+                page.late.push(item);
+            } else {
+                parts.entry(item.part()).or_default().push(item);
+            }
+        }
+        page.days.push((day, parts));
+    }
+    page.coming.sort_by_key(|i| i.due);
+    page.late.sort_by_key(|i| i.due);
+    page
+}
+
+/// The next `count` dates if you finish each one on its day. The "When" screen shows them before you save.
+pub fn preview(stamp: &Timestamp, until: Option<Date>, count: usize) -> Vec<Timestamp> {
+    if !stamp.repeats() {
+        return vec![stamp.clone()];
+    }
+    later(stamp.clone()).take(count).take_while(|s| until.is_none_or(|until| s.date <= until)).collect()
+}

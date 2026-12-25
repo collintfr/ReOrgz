@@ -2,6 +2,7 @@
 
 pub mod answer;
 pub mod make;
+mod rules;
 
 use std::io::{BufReader, BufWriter, Read, Write};
 use std::panic::{AssertUnwindSafe, catch_unwind};

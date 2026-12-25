@@ -7,7 +7,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 
 // Answers each case with the Kotlin library. compare/src/answer.rs does the same with the Rust one,
-// so keep the two files in step. A line that starts with "!" means that Kotlin threw an error.
+// so keep the two files in step. Rules.kt does this for :core. A line that starts with "!" means that Kotlin threw an error.
 
 private const val ITEM = '\u0001'
 private const val PART = '\u0002'
@@ -205,6 +205,10 @@ fun answer(case: List<String>): List<String> {
                 add("protect") { Entry.protect(a[0]) }
                 add("lines") { a[0].splitLines().show() }
             }
+            "notebooks" -> notebooks(a)
+            "agenda" -> agenda(a)
+            "alarms" -> alarms(a)
+            "names" -> names(a[0])
             "pair" -> add("pair") { pair(a[0], a[1]) }
             "letters" -> letters(a[0].toInt(), a.drop(1))
             else -> error("Unknown case ${case[0]}")

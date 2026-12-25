@@ -79,7 +79,7 @@
           # Checks only the Rust code, which takes a few seconds.
           rust = program rustTools "rust" rustChecks;
           mutate = command "mutate" ''./gradlew mutationTest "$@"'';
-          # Checks that the Rust org library gives the same results as the Kotlin one.
+          # Checks that the Rust code gives the same results as the Kotlin code.
           compare = program rustTools "compare" ''
             cd rust
             compare/build_kotlin.sh

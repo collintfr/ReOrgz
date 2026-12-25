@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["orgzly", "compare"]
+members = ["orgzly", "rules", "compare"]
 exclude = ["fuzz"]
 
 [workspace.package]

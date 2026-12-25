@@ -150,7 +150,15 @@ impl DateTime {
     }
 
     pub(crate) fn plus_hours(self, hours: i64) -> Option<DateTime> {
-        let total = i128::from(self.time.0) + i128::from(hours) * i128::from(HOUR);
+        self.plus(hours, HOUR)
+    }
+
+    pub fn plus_minutes(self, minutes: i64) -> Option<DateTime> {
+        self.plus(minutes, MINUTE)
+    }
+
+    fn plus(self, count: i64, unit: i64) -> Option<DateTime> {
+        let total = i128::from(self.time.0) + i128::from(count) * i128::from(unit);
         let days = i64::try_from(total.div_euclid(i128::from(DAY))).ok()?;
         Some(DateTime { date: self.date.plus_days(days)?, time: Time(total.rem_euclid(i128::from(DAY)) as i64) })
     }

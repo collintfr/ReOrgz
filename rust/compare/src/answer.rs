@@ -12,6 +12,8 @@ use orgzly::query::{Condition, StateType, Target};
 use orgzly::text::{byte_at, compare, contains_ignore_case, eq_ignore_case, is_blank, split_lines, starts_with_ignore_case, trim, trim_end, upper, utf16_len};
 use orgzly::{Date, DateTime, Document, Entry, Heading, Keep, Keywords, Plan, Query, Side, Time, TimeRange, Timestamp, Way, diff, merge};
 
+use crate::rules;
+
 pub const ITEM: &str = "\u{1}";
 pub const PART: &str = "\u{2}";
 
@@ -19,11 +21,11 @@ pub fn show(value: Option<impl Display>) -> String {
     value.map_or("~".to_owned(), |v| format!("={v}"))
 }
 
-fn read(value: &str) -> Option<&str> {
+pub(crate) fn read(value: &str) -> Option<&str> {
     value.strip_prefix('=')
 }
 
-fn list(value: &str) -> Vec<String> {
+pub(crate) fn list(value: &str) -> Vec<String> {
     if value.is_empty() { Vec::new() } else { value.split(PART).map(str::to_owned).collect() }
 }
 
@@ -32,22 +34,22 @@ fn keywords(value: &str) -> Arc<Keywords> {
     Arc::new(Keywords { todo: list(todo), done: list(done) })
 }
 
-fn date(value: &str) -> Date {
+pub(crate) fn date(value: &str) -> Date {
     Date::EPOCH.plus_days(value.parse().unwrap()).unwrap()
 }
 
-fn moment(value: &str) -> DateTime {
+pub(crate) fn moment(value: &str) -> DateTime {
     let (day, second) = value.split_once(' ').unwrap();
     let second: u32 = second.parse().unwrap();
     date(day).at(Time::new(second / 3600, second / 60 % 60).and_then(|t| t.with_seconds(second % 60)).unwrap())
 }
 
 /// Prints a list as Kotlin does.
-fn listed<T: Display>(values: impl IntoIterator<Item = T>) -> String {
+pub(crate) fn listed<T: Display>(values: impl IntoIterator<Item = T>) -> String {
     format!("[{}]", values.into_iter().map(|v| v.to_string()).collect::<Vec<_>>().join(", "))
 }
 
-fn or_null<T: Display>(value: Option<T>) -> String {
+pub(crate) fn or_null<T: Display>(value: Option<T>) -> String {
     value.map_or("null".to_owned(), |v| v.to_string())
 }
 
@@ -56,7 +58,7 @@ fn ranges(found: &[TimeRange]) -> Vec<String> {
 }
 
 /// Turns "OpenDrawer" into "open_drawer".
-fn name(value: impl Debug) -> String {
+pub(crate) fn name(value: impl Debug) -> String {
     let mut result = String::new();
     for c in format!("{value:?}").chars() {
         if c.is_uppercase() && !result.is_empty() {
@@ -312,6 +314,10 @@ pub fn answer(case: &[String]) -> Vec<String> {
             out.push(format!("protect: {}", protect(&a[0])));
             out.push(format!("lines: {}", split_lines(&a[0]).join(PART)));
         }
+        "notebooks" => rules::books(&mut out, a),
+        "agenda" => rules::agenda(&mut out, a),
+        "alarms" => rules::rings(&mut out, a),
+        "names" => rules::names(&mut out, &a[0]),
         "pair" => out.push(format!("pair: {}", pair(&a[0], &a[1]))),
         "letters" => letters(&mut out, a[0].parse().unwrap(), a.len() as u32 - 1),
         kind => panic!("Unknown case {kind}"),

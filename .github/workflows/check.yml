@@ -67,7 +67,7 @@ jobs:
         with:
           name: reports-${{ strategy.job-index }}
           path: "**/build/reports/"
-  # The Rust org library must give the same results as the Kotlin one. Each run tries new cases.
+  # The Rust code must give the same results as the Kotlin code. Each run tries new cases.
   rust:
     needs: tested
     if: needs.tested.outputs.same != 'true'

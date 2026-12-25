@@ -17,7 +17,7 @@ They then approved 76, which comes last in that section.
 
 They approved [77 to 88](#changes-after-130) for version 1.4.0, and changed 78 and 84.
 
-[92 to 96](#the-move-to-rust) still wait for them.
+[92 to 97](#the-move-to-rust) still wait for them.
 
 ## The ones that affect you most
 
@@ -773,7 +773,7 @@ You haven't approved these yet. They come from your plan to run Thoughty on your
 
 ### 93. A comparison proves that both copies match
 
-- **Choice:** One program makes random files, edits and merges, gives them to both libraries, and compares each result. A fuzzer does the same and looks for cases that reach new code. GitHub compares 300,000 new cases on each push, and runs the fuzzer once a week.
+- **Choice:** One program makes random files, edits and merges, gives them to both copies, and compares each result. A fuzzer does the same and looks for cases that reach new code. GitHub compares 300,000 new cases on each push, and runs the fuzzer once a week.
 - **Why:** You asked for fuzzing. Tests written by hand miss rare cases: random cases alone didn't find all of the differences that this found.
 - **Other option:** Only translating the Kotlin tests to Rust.
 - **To change it later:** Easy. It goes when the Kotlin copy goes.
@@ -781,15 +781,15 @@ You haven't approved these yet. They come from your plan to run Thoughty on your
 
 ### 94. An hourly repeat without a time stops at today
 
-- **Choice:** A date such as `<2026-12-20 Sun ++1h>` has no time, so one hour can't move it. When you finish such a task, its date now becomes today.
-- **Why:** The app used to stop responding, because it looked for the next date forever. The comparison found this.
+- **Choice:** A date such as `<2026-12-20 Sun ++1h>` has no time, so one hour can't move it. When you finish such a task, its date now becomes today. The agenda shows it on its own date, and today if it's late.
+- **Why:** The app used to stop responding when it showed or finished such a task, because it looked for the next date forever. The comparison found both.
 - **Other option:** Refusing to finish the task, as Emacs does.
 - **To change it later:** Easy
 - **Status:** Waiting for you
 
 ### 95. Strange input never stops the Rust library
 
-- **Choice:** If a repeat would pass the year 999,999,999, the date stays as it is. A search reads at most 100 brackets inside each other and ignores the rest. The Kotlin library can stop with an error in both cases.
+- **Choice:** If a repeat would pass the year 999,999,999, the date stays as it is. A search reads at most 1,500 brackets inside each other and ignores the rest. The Kotlin library can stop with an error in both cases.
 - **Why:** The server must keep running, whatever a file or a model sends it.
 - **Other option:** Passing an error to every caller, for cases that no real note has.
 - **To change it later:** Easy
@@ -801,4 +801,12 @@ You haven't approved these yet. They come from your plan to run Thoughty on your
 - **Why:** A different idea of a space would change the bytes in your files. Android reads a few patterns in its own way: it can take digits from other scripts as a date, for example. The Rust library will read such text the same way on the phone and on the server.
 - **Other option:** Rust's own rules, which differ for rare spaces and line ends.
 - **To change it later:** Medium
+- **Status:** Waiting for you
+
+### 97. The rules for the agenda, alarms and links move too
+
+- **Choice:** `rust/rules` holds the parts of `:core` that the server also needs: the agenda, alarm times, links, tags and notebook names. The comparison covers them. Sync, updates and reading the camera's results stay in Kotlin, because only the phone does those the same way.
+- **Why:** Thoughty on the server must see the same agenda and alarms as you do.
+- **Other option:** Moving everything now. The server will use Git itself, so the phone's sync rules may not fit it.
+- **To change it later:** Easy
 - **Status:** Waiting for you

@@ -9,7 +9,7 @@ use crate::time::{Date, Time};
 use crate::timestamp::{TimeUnit, Timestamp, add};
 
 /// Groups inside groups stop here, so a strange search can't use up the memory.
-const DEEPEST: usize = 100;
+const DEEPEST: usize = 1500;
 
 pattern!(TOKEN, r#"\(|\)|"(?:\\{DOT}|[^"\\])*"|(?:[^ \t\n\x0B\f\r()"]|"(?:\\{DOT}|[^"\\])*")+"#);
 pattern!(SORT, r"\A(\.?)o\.([a-zA-Z_0-9]+){END}");

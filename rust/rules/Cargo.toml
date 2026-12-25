@@ -1,0 +1,11 @@
+[package]
+name = "rules"
+description = "Decides what the agenda shows, when alarms ring and where links lead"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+orgzly = { path = "../orgzly" }
+regex = "1.13"

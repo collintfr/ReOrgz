@@ -29,7 +29,7 @@ RUST = {
     r"\brand\b": "random values",
     r"\be?print(ln)?!": "output",
 }
-for path in sorted((root / "rust/orgzly/src").rglob("*.rs")):
+for path in sorted(p for m in ("orgzly", "rules") for p in (root / "rust" / m / "src").rglob("*.rs")):
     for number, line in enumerate(path.read_text().splitlines(), 1):
         for pattern, what in RUST.items():
             if re.search(pattern, line.split("//")[0]):

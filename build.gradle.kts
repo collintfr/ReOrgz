@@ -20,7 +20,7 @@ fun ruleCheck(name: String, about: String, script: String, vararg inputs: String
 
 val checkPurity = ruleCheck(
     "checkPurity", "Finds files, clocks, random values and Android calls in the pure modules.",
-    "scripts/check_purity.py", "liborgzly/src/main", "core/src/main", "rust/orgzly/src",
+    "scripts/check_purity.py", "liborgzly/src/main", "core/src/main", "rust/orgzly/src", "rust/rules/src",
 )
 val checkWording = ruleCheck(
     "checkWording", "Finds text outside strings.xml and words that docs/WORDING.md tells us to avoid.",
