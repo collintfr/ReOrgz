@@ -38,7 +38,13 @@
 
         # Real servers and Emacs, which the tests compare against.
         testTools = [ pkgs.emacs-nox pkgs.rclone pkgs.syncthing pkgs.git pkgs.openssh ];
-        buildTools = [ pkgs.jdk21 pkgs.python3 androidSdk ] ++ testTools;
+        # The Rust org library, and the compiler for the Kotlin copy that it is compared with.
+        rustTools = [ pkgs.cargo pkgs.rustc pkgs.clippy pkgs.rustfmt pkgs.cargo-fuzz pkgs.stdenv.cc pkgs.kotlin pkgs.jdk21 ];
+        buildTools = [ pkgs.jdk21 pkgs.python3 androidSdk ] ++ testTools ++ rustTools;
+
+        rustChecks = ''
+          (cd rust && cargo fmt --check && cargo clippy --quiet --all-targets -- -D warnings && cargo test --quiet --release)
+        '';
 
         environment = ''
           export JAVA_HOME=${pkgs.jdk21.home}
@@ -66,8 +72,28 @@
 
         apps = {
           build = command "build" ''./gradlew :app:assembleDebug "$@"'';
-          test = command "test" ''./gradlew check "$@"'';
+          test = command "test" ''
+            ./gradlew check "$@"
+            ${rustChecks}
+          '';
+          # Checks only the Rust code, which takes a few seconds.
+          rust = program rustTools "rust" rustChecks;
           mutate = command "mutate" ''./gradlew mutationTest "$@"'';
+          # Checks that the Rust org library gives the same results as the Kotlin one.
+          compare = program rustTools "compare" ''
+            cd rust
+            compare/build_kotlin.sh
+            cargo run --release --quiet -p compare -- target/kotlin.jar "$@"
+          '';
+          # Does the same, but looks for cases that reach new code. It runs until you stop it.
+          fuzz = program rustTools "fuzz" ''
+            cd rust
+            compare/build_kotlin.sh
+            mkdir -p fuzz/corpus/same_as_kotlin
+            # The fuzzer needs a compiler setting that is still new. The library has no unsafe code to check.
+            export RUSTC_BOOTSTRAP=1 KOTLIN_JAR="$PWD/target/kotlin.jar"
+            cargo fuzz run --sanitizer none same_as_kotlin fuzz/corpus/same_as_kotlin -- -max_len=1500 -timeout=20 "$@"
+          '';
           # Only GitHub runs this. See docs/RELEASES.md.
           release = commandWith [ pkgs.semantic-release ] "release" ''semantic-release "$@"'';
           setup-key = program [ pkgs.jdk21 pkgs.git pkgs.gh pkgs.openssl ] "setup-key" ''bash scripts/setup_key.sh "$@"'';

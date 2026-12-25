@@ -22,5 +22,17 @@ for module in ("liborgzly", "core"):
             for pattern, what in BANNED.items():
                 if re.search(pattern, code):
                     bad.append(f"{path.relative_to(root)}:{number}: uses {what}. Pass it in from :app.")
+RUST = {
+    r"\bstd::(fs|net|io|env|process)\b": "files, network or the system",
+    r"\bstd::thread\b|\basync\b": "threads",
+    r"\bSystemTime\b|\bInstant\b": "a clock",
+    r"\brand\b": "random values",
+    r"\be?print(ln)?!": "output",
+}
+for path in sorted((root / "rust/orgzly/src").rglob("*.rs")):
+    for number, line in enumerate(path.read_text().splitlines(), 1):
+        for pattern, what in RUST.items():
+            if re.search(pattern, line.split("//")[0]):
+                bad.append(f"{path.relative_to(root)}:{number}: uses {what}. Pass it in from the outer layer.")
 print("\n".join(bad))
 sys.exit(1 if bad else 0)

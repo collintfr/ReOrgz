@@ -17,6 +17,8 @@ They then approved 76, which comes last in that section.
 
 They approved [77 to 88](#changes-after-130) for version 1.4.0, and changed 78 and 84.
 
+[92 to 96](#the-move-to-rust) still wait for them.
+
 ## The ones that affect you most
 
 ### 1. Every note change by Thoughty needs a card
@@ -756,3 +758,47 @@ These come from your notes on versions 1.2.0 and 1.3.0.
 - **Other option:** Reading the context length from the server. Many servers don't give it, or give the most that the model supports instead of what you set.
 - **To change it later:** Easy
 - **Status:** Approved
+
+## The move to Rust
+
+You haven't approved these yet. They come from your plan to run Thoughty on your server.
+
+### 92. One org library in Rust, for the server and the app
+
+- **Choice:** `rust/orgzly` does all that `:liborgzly` does: it reads, edits, merges, searches and archives org files, and helps the editor. The app still uses the Kotlin copy. It moves to Rust later, and then the Kotlin copy goes.
+- **Why:** You asked for this. The server and the app change the same files, so they must follow the same rules.
+- **Other option:** Running the Kotlin library on the server, which needs Java there.
+- **To change it later:** Easy until the app uses it, then hard
+- **Status:** Waiting for you
+
+### 93. A comparison proves that both copies match
+
+- **Choice:** One program makes random files, edits and merges, gives them to both libraries, and compares each result. A fuzzer does the same and looks for cases that reach new code. GitHub compares 300,000 new cases on each push, and runs the fuzzer once a week.
+- **Why:** You asked for fuzzing. Tests written by hand miss rare cases: random cases alone didn't find all of the differences that this found.
+- **Other option:** Only translating the Kotlin tests to Rust.
+- **To change it later:** Easy. It goes when the Kotlin copy goes.
+- **Status:** Waiting for you
+
+### 94. An hourly repeat without a time stops at today
+
+- **Choice:** A date such as `<2026-12-20 Sun ++1h>` has no time, so one hour can't move it. When you finish such a task, its date now becomes today.
+- **Why:** The app used to stop responding, because it looked for the next date forever. The comparison found this.
+- **Other option:** Refusing to finish the task, as Emacs does.
+- **To change it later:** Easy
+- **Status:** Waiting for you
+
+### 95. Strange input never stops the Rust library
+
+- **Choice:** If a repeat would pass the year 999,999,999, the date stays as it is. A search reads at most 100 brackets inside each other and ignores the rest. The Kotlin library can stop with an error in both cases.
+- **Why:** The server must keep running, whatever a file or a model sends it.
+- **Other option:** Passing an error to every caller, for cases that no real note has.
+- **To change it later:** Easy
+- **Status:** Waiting for you
+
+### 96. Letters and spaces follow Java on a computer
+
+- **Choice:** Rust counts spaces, line ends and capital letters as Java does on a computer. The comparison skips letters that are newer than Java's list.
+- **Why:** A different idea of a space would change the bytes in your files. Android reads a few patterns in its own way: it can take digits from other scripts as a date, for example. The Rust library will read such text the same way on the phone and on the server.
+- **Other option:** Rust's own rules, which differ for rare spaces and line ends.
+- **To change it later:** Medium
+- **Status:** Waiting for you

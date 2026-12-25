@@ -1,0 +1,14 @@
+[workspace]
+resolver = "3"
+members = ["orgzly", "compare"]
+exclude = ["fuzz"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+[profile.release]
+# Overflow in a date must stop the program, not write a wrong date to a note.
+overflow-checks = true

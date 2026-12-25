@@ -5,6 +5,7 @@ Tests exist to find real problems. If a test never catches anything, delete it.
 | Module | Kind of test | Limit |
 |---|---|---|
 | `:liborgzly` | Property tests, and a comparison with Emacs | 45 tests, 30 seconds |
+| `rust/orgzly` | Property tests, and a comparison with `:liborgzly` | 15 tests, 5 seconds, and 300,000 compared cases |
 | `:core` | Property tests, and examples for alarms and sync | 70 tests, 30 seconds |
 | `:app` outer layer | Unit tests with real WebDAV, Git and Syncthing servers | 20 tests, 30 seconds |
 | `:app` scenarios | One real task from start to end | 21 tests, 90 seconds |
@@ -42,6 +43,22 @@ This plants small bugs in the code and runs the tests. Look at
 
 - **Bugs that survive** show code that no test checks.
 - **Tests that catch no bug** are the ones to delete.
+
+## Compare the Rust and Kotlin org libraries
+
+    nix run .#compare                # 100,000 random cases
+    nix run .#compare -- 1000000 7   # a million cases, from seed 7
+    nix run .#fuzz                   # runs until you stop it
+
+Both give the same files, edits, merges and searches to the two libraries, and compare every
+result. The first also checks every Unicode letter. It prints the smallest case that differs. The
+same seed gives the same cases.
+
+The second is a fuzzer. It changes cases that reach new code, so it finds rarer problems. Run it for
+some minutes after you change how either library reads or writes text.
+
+To add a new kind of case, change `make.rs`, `answer.rs` and `Answer.kt` in `rust/compare`. Then plant
+a bug in the Rust code, and check that the comparison finds it.
 
 ## Pictures of every screen
 
