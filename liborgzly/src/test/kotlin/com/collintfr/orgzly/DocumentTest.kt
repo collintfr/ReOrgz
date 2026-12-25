@@ -101,6 +101,14 @@ class DocumentTest {
     }
 
     @Test
+    fun `an archive heading can start with a finished word`() {
+        val doc = Document.parse("#+ARCHIVE: ::* DONE tasks\n* DONE Pay\n* DONE Call\n* Garden\n")
+        val swept = doc.sweep("home.org", emptyMap(), now)
+        assertEquals(2, swept.moved)
+        assertEquals(listOf("Garden", "tasks", "Pay", "Call"), swept.source.entries.map { it.title })
+    }
+
+    @Test
     fun `a sweep moves finished entries, and keeps those with open tasks inside`() = forAll(gen { Document.parse(of("", "#+ARCHIVE: ::* Old\n") + orgText()) }) { doc ->
         val swept = doc.sweep("home.org", emptyMap(), now)
         val after = listOf(swept.source) + swept.archives.values

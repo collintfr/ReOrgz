@@ -111,3 +111,12 @@ fn a_merged_heading_reads_with_the_task_words_of_its_own_file() {
     let both = open.conflicts.iter().map(|c| (c.id.clone(), Keep::Both)).collect();
     assert_eq!(merge(None, mine, theirs, &both, &Arc::default()).text, "#+TODO: A | B\n* DONE x / z\ny\n");
 }
+
+/// "Archive done notes" used to hang here, because the new heading also looked finished.
+#[test]
+fn an_archive_heading_can_start_with_a_finished_word() {
+    let doc = Document::parse("#+ARCHIVE: ::* DONE tasks\n* DONE Pay\n* DONE Call\n* Garden\n");
+    let swept = doc.sweep("home.org", &Default::default(), at(2026, 12, 23, 10));
+    assert_eq!(swept.moved, 2);
+    assert_eq!(swept.source.entries().iter().map(|e| e.title()).collect::<Vec<_>>(), ["Garden", "tasks", "Pay", "Call"]);
+}

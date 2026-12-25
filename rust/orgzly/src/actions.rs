@@ -155,6 +155,14 @@ fn split_path(file: &str) -> (&str, &str) {
     file.rsplit_once('/').unwrap_or(("", file))
 }
 
+fn is_same_heading(a: &Entry, b: &Entry) -> bool {
+    a.state() == b.state() && a.title() == b.title()
+}
+
+fn archive_heading(title: &str) -> Entry {
+    Entry::create(Heading { level: 1, state: None, priority: None, title: title.to_owned(), tags: Vec::new() }, "")
+}
+
 impl Document {
     /// Changes a state and updates the "[1/3]" count in the parent's title.
     pub fn change_state(&self, index: usize, state: Option<&str>, now: DateTime) -> Document {
@@ -189,6 +197,13 @@ impl Document {
         }
     }
 
+    /// The heading for archived notes, as this file reads it. In "* DONE tasks", the first word
+    /// reads as a state and not as part of the title.
+    fn archive_heading(&self, title: &str) -> Entry {
+        let made = self.append(None, &[archive_heading(title)]);
+        made.entries().last().expect("append adds an entry").clone()
+    }
+
     /// Moves an entry and its children into the archive, and records where they came from.
     pub fn archive(&self, index: usize, file: &str, archive: Option<&Document>, now: DateTime) -> Archived {
         let target = self.archive_target(index, file);
@@ -219,9 +234,9 @@ impl Document {
             None => Document::parse_with(&format!("#    -*- mode: org -*-\n\n\nArchived entries from file {file}\n\n\n"), self.defaults().clone()),
         };
         let parent = target.heading.map(|title| {
-            result.entries().iter().position(|e| e.title() == title).unwrap_or_else(|| {
-                let heading = Heading { level: 1, state: None, priority: None, title, tags: Vec::new() };
-                result = result.append(None, &[Entry::create(heading, "")]);
+            let made = result.archive_heading(&title);
+            result.entries().iter().position(|e| e.title() == title || is_same_heading(&made, e)).unwrap_or_else(|| {
+                result = result.append(None, &[archive_heading(&title)]);
                 result.entries().len() - 1
             })
         });
@@ -245,7 +260,12 @@ impl Document {
                 i += 1;
                 continue;
             }
-            let target = swept.source.archive_target(i, file).file_name;
+            let ArchiveTarget { file_name: target, heading } = swept.source.archive_target(i, file);
+            // The heading itself can look finished. Moving it would make a new one each time.
+            if target == file && heading.is_some_and(|h| is_same_heading(&swept.source.archive_heading(&h), entry)) {
+                i += 1;
+                continue;
+            }
             let result = swept.source.archive(i, file, swept.archives.get(&target).or_else(|| archives.get(&target)), now);
             swept.source = result.source;
             if target != file {

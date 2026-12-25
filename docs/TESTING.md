@@ -57,6 +57,11 @@ same seed gives the same cases.
 The second is a fuzzer. It changes cases that reach new code, so it finds rarer problems. Run it for
 some minutes after you change how either copy reads or writes text.
 
+A case that differs goes into `rust/fuzz/artifacts` as `crash-…`. One that takes over 20 seconds goes
+there as `timeout-…`, and often means that the code never ends. To see what is in it, run this in `rust`:
+
+    cargo run --release -p compare --example show -- <file>
+
 To add a new kind of case, change `make.rs`, `answer.rs` and `Answer.kt` in `rust/compare`, or `rules.rs` and
 `Rules.kt` for the agenda, alarms and links. Then plant
 a bug in the Rust code, and check that the comparison finds it.

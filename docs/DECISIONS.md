@@ -17,7 +17,7 @@ They then approved 76, which comes last in that section.
 
 They approved [77 to 88](#changes-after-130) for version 1.4.0, and changed 78 and 84.
 
-[92 to 97](#the-move-to-rust) still wait for them.
+[92 to 98](#the-move-to-rust) still wait for them.
 
 ## The ones that affect you most
 
@@ -808,5 +808,13 @@ You haven't approved these yet. They come from your plan to run Thoughty on your
 - **Choice:** `rust/rules` holds the parts of `:core` that the server also needs: the agenda, alarm times, links, tags and notebook names. The comparison covers them. Sync, updates and reading the camera's results stay in Kotlin, because only the phone does those the same way.
 - **Why:** Thoughty on the server must see the same agenda and alarms as you do.
 - **Other option:** Moving everything now. The server will use Git itself, so the phone's sync rules may not fit it.
+- **To change it later:** Easy
+- **Status:** Waiting for you
+
+### 98. A sweep never archives its own archive heading
+
+- **Choice:** An archive setting can name a heading in the same file. ReOrgz now finds that heading even if it starts with a state, such as `#+ARCHIVE: ::* DONE tasks`, and leaves it in place.
+- **Why:** "Archive done notes" never ended in such a file, because the new heading looked finished too. The fuzzer found this.
+- **Other option:** Refusing such a heading.
 - **To change it later:** Easy
 - **Status:** Waiting for you

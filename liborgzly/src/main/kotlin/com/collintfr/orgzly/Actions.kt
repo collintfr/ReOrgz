@@ -113,6 +113,12 @@ fun Document.archiveTarget(index: Int, fileName: String): ArchiveTarget {
     return ArchiveTarget(if (file.isEmpty()) fileName else if (folder.isEmpty()) file else "$folder/$file", heading)
 }
 
+/** Finds the heading for archived notes. In "* DONE tasks", the first word reads as a state and not as part of the title. */
+private fun Document.archiveHeading(heading: String): (Entry) -> Boolean {
+    val made = append(null, listOf(Entry.create(1, heading))).entries.last()
+    return { it.state == made.state && it.title == made.title }
+}
+
 private val ARCHIVE_PROPS =
     listOf("ARCHIVE_TIME", "ARCHIVE_FILE", "ARCHIVE_OLPATH", "ARCHIVE_CATEGORY", "ARCHIVE_TODO", "ARCHIVE_ITAGS")
 
@@ -138,7 +144,7 @@ fun Document.archive(index: Int, fileName: String, archive: Document?, now: Loca
         ?: Document.parse("#    -*- mode: org -*-\n\n\nArchived entries from file $fileName\n\n\n", defaults)
     var result = base
     val parent = target.heading?.let { heading ->
-        result.entries.indexOfFirst { it.title == heading }.takeIf { it >= 0 } ?: run {
+        base.archiveHeading(heading).let { same -> base.entries.indexOfFirst { it.title == heading || same(it) } }.takeIf { it >= 0 } ?: run {
             result = result.append(null, listOf(Entry.create(1, heading)))
             result.entries.lastIndex
         }
@@ -163,7 +169,9 @@ fun Document.sweep(fileName: String, archives: Map<String, Document>, now: Local
         if (source.entries[i].property("ARCHIVE_TIME") != null) { i = run.last + 1; continue }
         val done = source.entries[i].isDone
         if (!done || run.any { source.entries[it].isOpen }) { if (done) stayed++; i++; continue }
-        val target = source.archiveTarget(i, fileName).fileName
+        val (target, heading) = source.archiveTarget(i, fileName)
+        // The heading itself can look finished. Moving it would make a new one each time.
+        if (target == fileName && heading != null && source.archiveHeading(heading)(source.entries[i])) { i++; continue }
         val result = source.archive(i, fileName, changed[target] ?: archives[target], now)
         source = result.source
         if (target != fileName) changed[target] = result.archive

@@ -130,6 +130,8 @@ const LINES: &[&str] = &[
     "#+ARCHIVE: old.org::* From %s",
     "#+ARCHIVE: ::* Old",
     "#+ARCHIVE: %s::",
+    "#+ARCHIVE: ::* DONE tasks",
+    "#+ARCHIVE: ::* TODO tasks :x:",
     "#+CATEGORY: k",
     "#+begin_src",
     "#+END_SRC",
