@@ -19,6 +19,7 @@ one thing has the same name on every screen.
 | Alarm | Rings over the lock screen until you stop it |
 | Reminder | A notification |
 | Way to sync | Syncthing, WebDAV or Git |
+| Calendar link | An address that gives the events of a calendar. Others call it ICS, iCal or webcal. |
 | Thoughty | The agent. Never "the AI" or "the assistant". |
 | Suggestion | A change that Thoughty wants to make. You approve or reject it. |
 | Review | A regular look over your notes by Thoughty |

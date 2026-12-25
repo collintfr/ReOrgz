@@ -105,6 +105,7 @@ sealed interface Place {
     data object ReminderSetup : Place
     data object ThoughtySetup : Place
     data object ScanServer : Place
+    data class Calendars(val link: String = "") : Place
     data object StopWays : Place
     data class Learn(val code: Boolean) : Place
     data object PickFolder : Place
@@ -129,14 +130,14 @@ class Ui(val graph: Graph, val context: Context, val scope: CoroutineScope) {
     fun replace(place: Place) { places[places.size - 1] = place }
     /** Finishes the work even if the screen closes, and tells the user if a file can't be saved. */
     fun run(block: suspend () -> Unit) {
-        scope.launch { withContext(NonCancellable) { try { block() } catch (e: IOException) { Log.w("ReOrgz", e); say(R.string.file_problem) } } }
+        scope.launch { withContext(NonCancellable) { try { block() } catch (_: LockedNotebook) { say(R.string.calendar_locked) } catch (e: IOException) { Log.w("ReOrgz", e); say(R.string.file_problem) } } }
     }
     /** Opens an org link from the notebook [from]. */
     fun open(link: String, from: String) {
         when (val t = resolveLink(link, from, graph.notes.notebooks.value)) {
             is LinkTarget.Note -> go(Place.Note(t.v1))
             is LinkTarget.Book -> go(Place.Outline(t.v1))
-            is LinkTarget.Web -> view(Intent(Intent.ACTION_VIEW, t.v1.toUri()))
+            is LinkTarget.Web -> if (isCalendarLink(t.v1)) go(Place.Calendars(t.v1)) else view(Intent(Intent.ACTION_VIEW, t.v1.toUri()))
             is LinkTarget.File -> graph.folder?.share(t.v1)?.let { view(Intent(Intent.ACTION_VIEW).setDataAndType(it, context.contentResolver.getType(it)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) } ?: say(R.string.link_gone)
             null -> say(R.string.link_gone)
         }

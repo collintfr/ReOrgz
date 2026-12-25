@@ -7,8 +7,10 @@ use std::sync::{Arc, Mutex as Shared, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow};
+use futures_util::future::join_all;
 use orgzly::{DateTime, Document};
 use rules::Notebook;
+use rules::calendar::refresh;
 use rules::link::{Act, Phone, Plans, ServerState};
 use rules::thoughty::{
     Chat, ChatEffect, ChatEvent, Message, Phase, ScheduledTask, SentReminder, Settings, Thoughty, reminder_chat, review_chat, task_chat, with,
@@ -16,6 +18,7 @@ use rules::thoughty::{
 use tokio::sync::{Mutex, broadcast};
 use tokio::task::AbortHandle;
 
+use crate::calendars;
 use crate::config::Config;
 use crate::files::{self, Chats};
 use crate::model::{Answer, Call, Model};
@@ -290,10 +293,65 @@ impl Runner {
 
     async fn ask(&self, call: Call<'_>, on_text: impl Fn(&str)) -> ChatEvent {
         match self.model.ask(&call, on_text).await {
-            Answer::Good(reply) => ChatEvent::Replied(reply),
+            Answer::Good(reply) => {
+                // The rules can't use the network, so do this before they answer the model.
+                if reply.calls.iter().any(|c| c.name == "sync_calendars") {
+                    let report = self.sync_calendars().await.unwrap_or_else(|e| format!("Error: the calendars didn't sync: {e:#}"));
+                    self.inner.lock().await.plans.calendars = report;
+                }
+                ChatEvent::Replied(reply)
+            }
             Answer::NoTools => ChatEvent::NoToolSupport,
             Answer::Bad(problem) => ChatEvent::Failed(problem),
         }
+    }
+
+    /// Gets every calendar that Thoughty may see, and saves the ones that changed. Returns a report for the model.
+    async fn sync_calendars(&self) -> Result<String> {
+        let calendars = |books: &[Notebook], plans: &Plans| -> Vec<Notebook> {
+            let visible = Thoughty { notebooks: books, settings: &self.settings, now: now(), setup: &plans.setup() }.visible();
+            visible.into_iter().filter(|n| n.calendar_link().is_some()).collect()
+        };
+        let mut inner = self.inner.lock().await;
+        self.pull(&mut inner).await;
+        let books = inner.notes.books().await?;
+        let found = calendars(&books, &inner.plans);
+        // Nobody waits for the lock while the calendars answer.
+        drop(inner);
+        if found.is_empty() {
+            return Ok("The user has no calendar links yet. They can add one in the app, under Settings, Calendars.".to_owned());
+        }
+        let got = join_all(found.iter().map(|n| calendars::get(n.calendar_link().unwrap_or_default()))).await;
+        let texts: BTreeMap<&str, Result<String>> = found.iter().map(|n| n.name.as_str()).zip(got).collect();
+        let zone = calendars::zone();
+        for _ in 0..PUSH_TRIES {
+            let mut inner = self.inner.lock().await;
+            if !self.pull(&mut inner).await {
+                return Err(anyhow!("{}", inner.problem));
+            }
+            let books = inner.notes.books().await?;
+            let (mut documents, mut problems) = (BTreeMap::new(), Vec::new());
+            for n in calendars(&books, &inner.plans) {
+                let new = match texts.get(n.name.as_str()) {
+                    None => continue,
+                    Some(Err(e)) => Err(format!("{e:#}")),
+                    Some(Ok(ics)) => refresh(&n.doc, ics, now().date, &zone).map_err(|e| e.to_string()),
+                };
+                match new {
+                    Ok(doc) if doc != n.doc => _ = documents.insert(n.name, doc),
+                    Ok(_) => {}
+                    Err(e) => problems.push(format!("{} still shows the old events, because {e}.", n.name)),
+                }
+            }
+            let saved = if documents.is_empty() { Saved::Done } else { inner.notes.save(&documents).await? };
+            inner.commit = inner.notes.commit().await;
+            if matches!(saved, Saved::Done) {
+                let names = documents.into_keys().collect::<Vec<_>>().join(", ");
+                let news = if names.is_empty() { "Nothing in the calendars changed.".to_owned() } else { format!("These have new events: {names}.") };
+                return Ok([vec![news], problems].concat().join("\n"));
+            }
+        }
+        Err(anyhow!("the Git repository keeps changing"))
     }
 
     fn run_task(self: &Arc<Self>, inner: &mut Inner, task: ScheduledTask) {

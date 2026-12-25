@@ -27,6 +27,7 @@ import com.collintfr.reorgz.data.Notes
 import com.collintfr.reorgz.data.PhoneBox
 import com.collintfr.reorgz.data.Secrets
 import com.collintfr.reorgz.data.Store
+import com.collintfr.reorgz.sync.Calendars
 import com.collintfr.reorgz.sync.Git
 import com.collintfr.reorgz.sync.Merging
 import com.collintfr.reorgz.sync.SyncData
@@ -114,9 +115,11 @@ class Graph(private val app: ReOrgzApp, box: Box) {
         { settings.value.git }, { secrets[Secrets.GIT_TOKEN] }, { secrets[Secrets.GIT_KEY] }, File(app.filesDir, "git"), File(app.filesDir, "home"),
         notes, syncData, merging,
     ) { host, print -> settings.update { it.copy(git = it.git.copy(knownHosts = it.git.knownHosts + (host to print))) } }
+    val calendars = Calendars(http, notes)
+    // The calendars come first, so that the other services send the new events. After that,
     // Syncthing's conflict files merge first, so the other services send the merged text.
     val syncer = Syncer(
-        syncData, listOf(syncthing, webDav, git), ::isOnline, System::currentTimeMillis, Random::nextDouble,
+        syncData, listOf(calendars, syncthing, webDav, git), ::isOnline, System::currentTimeMillis, Random::nextDouble,
         { service, notice, detail -> Notifications.sync(app, service, notice, detail) }, { SyncWorker.retry(app, it) },
     )
 
@@ -173,7 +176,7 @@ class Graph(private val app: ReOrgzApp, box: Box) {
     }
 
     /** Marks tasks done that the user finished on the alarm screen. */
-    suspend fun applyFinished() = alarms.takeFinished().forEach { actions.finish(it.ref, it.at) }
+    suspend fun applyFinished() = alarms.takeFinished().forEach { try { actions.finish(it.ref, it.at) } catch (_: LockedNotebook) { } }
 
     /** Uses a new folder. Sync starts fresh, so that a different folder never looks like deleted notebooks. */
     suspend fun useFolder(address: String) = syncer.pause {

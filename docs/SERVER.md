@@ -71,37 +71,6 @@ OpenSSH. Then run these as the user that will run the server:
 `setup` makes the token and the SSH key for you. It can also make a systemd service. It writes this file, which
 you can edit later, to `~/.config/reorgz/settings.toml`:
 
-    listen = "100.64.0.1:8630";   # the server's address in your private network
-         tokenFile = "/var/secrets/reorgz-token";
-         git = {
-           url = "git@example.com:me/notes.git";
-           sshKeyFile = "/var/secrets/reorgz-ssh";
-         };
-         thoughty = {
-           url = "http://127.0.0.1:11434/v1";
-           model = "qwen3:32b";
-           contextTokens = 65536;
-         };
-       };
-
-4. Open the port only for your private network:
-
-       networking.firewall.interfaces.tailscale0.allowedTCPPorts = [ 8630 ];
-
-5. Rebuild your system. Then try the settings, and connect the app:
-
-       sudo reorgz check
-       sudo reorgz pair
-
-   `check` tries the Git repository and the model, and says what to fix. `pair` shows a QR code for the app.
-
-To see what the server does, run `journalctl -u reorgz`. It never writes your notes or messages there.
-
-## Set it up on another Linux
-
-Build it with `nix build .#server`, or with `cargo build --release -p server` in `rust`. It needs `git` and
-`ssh`. Then write a settings file:
-
     listen = "100.64.0.1:8630"
     data = "/var/lib/reorgz"
     tokenFile = "/etc/reorgz/token"
@@ -147,6 +116,8 @@ The server uses its own time zone for "now". Set it to the one where you live.
 - If you changed a note after Thoughty suggested a change to it, the suggestion expires.
 - If the server can't push, it takes its commit back and keeps the card open. So its copy never differs from
   your repository, and there is nothing to merge.
+- When you ask for the latest events, it gets your calendar links and commits the new events without asking you.
+  They hold only what the calendar says. It never changes a calendar.
 - It reads and writes only org files and their archives. It ignores hidden files and links.
 - It trusts your Git server's SSH key the first time, and refuses to connect if that key changes later. If you
   expected the change, delete `known_hosts` in the data folder.

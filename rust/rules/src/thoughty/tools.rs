@@ -137,6 +137,11 @@ pub static TOOLS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
                 param("days", "How many days, from 1 to 60. The default is 7.").of("integer"),
             ],
         ),
+        tool(
+            "sync_calendars",
+            "Get the newest events from the user's calendar links. The app does this about every hour, so call it only if the user asks for the latest, or before you plan around events.",
+            vec![],
+        ),
         tool("create_entry", "Suggest a new entry. The user approves or rejects it.", create),
         tool("update_entry", "Suggest a change to an entry. Give only the fields that change.", update),
         tool(
@@ -284,7 +289,7 @@ pub struct Context<'a> {
 /// Runs a tool.
 pub fn run<'a>(call: &ToolCall, context: &Context<'a>, ids: &mut IdBook<'a>) -> ToolResult {
     let result = match object(&call.arguments) {
-        Some(args) => context.run(&call.name, &Args(args), ids),
+        Some(args) => context.run(&call.name, &Args(args), ids).and_then(|r| context.allow(r)),
         None => Err("the arguments aren't valid JSON.".to_owned()),
     };
     result.unwrap_or_else(|problem| ToolResult::Info(format!("Error: {problem}")))
@@ -326,6 +331,7 @@ impl<'a> Context<'a> {
                 let days = a.number("days").unwrap_or(7).clamp(1, 60) as usize;
                 ToolResult::Info(short(agenda_text(self.notebooks, from, days, self.now.date, ids)))
             }
+            "sync_calendars" => ToolResult::Info(self.setup.calendars.clone()),
             "create_entry" => {
                 let n = self.notebook(a)?;
                 let parent = self.parent(a, n, ids)?;
@@ -397,6 +403,20 @@ impl<'a> Context<'a> {
         })
     }
 
+    /// A calendar writes its own entries, so a change to them would not last.
+    fn allow(&self, result: ToolResult) -> Result<ToolResult, String> {
+        let ToolResult::Propose(change) = &result else { return Ok(result) };
+        let names = [Some(&change.notebook), change.target.as_ref().map(|t| &t.notebook)];
+        let is_calendar = |n: &&Notebook| n.calendar_link().is_some() && names.contains(&Some(&n.name));
+        match self.notebooks.iter().find(is_calendar) {
+            Some(n) => Err(format!(
+                "{} comes from a calendar link, so nobody can change it here. To add something about an event, make an entry in another notebook.",
+                n.name
+            )),
+            None => Ok(result),
+        }
+    }
+
     fn notebook(&self, a: &Args) -> Result<&'a Notebook, String> {
         static ARCHIVE_NAME: LazyLock<Regex> = LazyLock::new(|| compile(r"(?i)\A({DOT}+?)(?:\.org)?[ _]archive\z"));
         let wanted = a.trimmed("notebook").unwrap_or_default();
@@ -428,7 +448,13 @@ impl<'a> Context<'a> {
         let (archives, current): (Vec<_>, Vec<_>) = self.notebooks.iter().partition(|n| n.is_archive());
         let line = |n: &Notebook| {
             let entries = n.doc.entries();
-            let last = if n.is_archive() { "archive".to_owned() } else { format!("{} open tasks", entries.iter().filter(|e| e.is_open()).count()) };
+            let last = if n.is_archive() {
+                "archive".to_owned()
+            } else if n.calendar_link().is_some() {
+                "from a calendar link, read only".to_owned()
+            } else {
+                format!("{} open tasks", entries.iter().filter(|e| e.is_open()).count())
+            };
             format!("{}: {} entries, {last}", n.name, entries.len())
         };
         let lines: Vec<String> = current.into_iter().chain(archives).map(line).collect();

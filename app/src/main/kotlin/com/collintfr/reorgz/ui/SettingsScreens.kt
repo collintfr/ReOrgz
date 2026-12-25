@@ -103,6 +103,7 @@ fun SettingsScreen() {
     ColumnPage(stringResource(R.string.settings)) {
         PhoneChecks()
         Link(R.string.sync, stringResource(R.string.sync_about)) { ui.go(Place.Sync) }
+        Link(R.string.calendars, stringResource(R.string.calendars_about)) { ui.go(Place.Calendars()) }
         Link(R.string.reminders_and_alarms, stringResource(R.string.reminders_about)) { ui.go(Place.ReminderSetup) }
         Link(R.string.stop_ways, stringResource(R.string.stop_ways_about)) { ui.go(Place.StopWays) }
         Link(R.string.thoughty, stringResource(R.string.thoughty_about)) { ui.go(Place.ThoughtySetup) }

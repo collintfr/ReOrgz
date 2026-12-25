@@ -10,6 +10,7 @@ use orgzly::{Date, DateTime, Document, Entry, Query, Timestamp};
 
 use crate::agenda::{self, AgendaDay, AgendaPage, Scope};
 use crate::alarms::{self, AlarmLine, ReminderSettings, Ring, StopMethod};
+use crate::calendar::{self, BadCalendar};
 use crate::colors::{self, Shade};
 use crate::link::{self, Act, News, Pairing, Phone, ServerState};
 use crate::links::{self, LinkTarget};
@@ -520,6 +521,49 @@ pub fn prose_blocks(text: &str) -> Vec<Block> {
 #[uniffi::export]
 pub fn visible_text(text: &str) -> String {
     wire::visible(text)
+}
+
+// Calendars
+
+/// The link behind a notebook, or null if no calendar fills it.
+#[uniffi::export]
+pub fn calendar_link(notebook: &Notebook) -> Option<String> {
+    notebook.calendar_link().map(str::to_owned)
+}
+
+/// True if the new text changes entries that belong to a calendar.
+#[uniffi::export]
+pub fn is_locked(old: &Notebook, new: &Document) -> bool {
+    old.is_locked(new)
+}
+
+/// Reads what the user typed or pressed. Returns null if it can't be the link of a calendar.
+#[uniffi::export]
+pub fn read_calendar_link(text: &str) -> Option<String> {
+    calendar::read_link(text)
+}
+
+/// True for a link in a note that surely leads to a calendar.
+#[uniffi::export]
+pub fn is_calendar_link(text: &str) -> bool {
+    calendar::is_link(text)
+}
+
+#[uniffi::export]
+pub fn new_calendar(title: &str, link: &str) -> Document {
+    calendar::new_notebook(title, link)
+}
+
+/// Fills the notebook from the text behind its link. `zone` is a name such as "Europe/Paris".
+#[uniffi::export]
+pub fn refresh_calendar(old: &Document, ics: &str, today: Date, zone: &str) -> Result<Document, BadCalendar> {
+    calendar::refresh(old, ics, today, zone)
+}
+
+/// True if it is time to get the calendars again.
+#[uniffi::export]
+pub fn calendars_are_due(last: Option<i64>, now: i64) -> bool {
+    calendar::is_due(last, now)
 }
 
 // Thoughty on the user's server

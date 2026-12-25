@@ -204,6 +204,7 @@ private fun Show(place: Place, capture: (Capture) -> Unit) {
         Place.Settings -> SettingsScreen()
         Place.ReminderSetup -> ReminderScreen()
         Place.ThoughtySetup -> ThoughtySetupScreen()
+        is Place.Calendars -> CalendarsScreen(place.link)
         Place.ScanServer -> ScanServerScreen()
         Place.StopWays -> StopWaysScreen()
         is Place.Learn -> LearnScreen(place.code)

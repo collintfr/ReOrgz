@@ -16,6 +16,9 @@ import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.Charset
 
+/** The entries of this notebook come from a calendar link, so an edit would not last. */
+class LockedNotebook(name: String) : IOException("$name comes from a calendar")
+
 /**
  * The notebooks folder. The org files are the real data, and this class keeps a parsed copy in
  * memory. Every write first checks the disk, so changes from other apps are never lost.
@@ -139,7 +142,11 @@ class Notes(private val folder: () -> Folder?) {
     suspend fun charset(name: String): Charset? = access { charset(name) }
 
     /** Makes a change that the user can undo. [change] gives the new document for each notebook. */
-    suspend fun edit(mark: Boolean = false, change: (List<Notebook>) -> Map<String, Document?>): Boolean = step(mark) { change(notebooks).forEach { (name, doc) -> if (doc == null) delete(name) else write(name, doc.text()) } }
+    suspend fun edit(mark: Boolean = false, change: (List<Notebook>) -> Map<String, Document?>): Boolean = step(mark) {
+        val new = change(notebooks)
+        notebooks.forEach { old -> if (new[old.name]?.let { isLocked(old, it) } == true) throw LockedNotebook(old.name) }
+        new.forEach { (name, doc) -> if (doc == null) delete(name) else write(name, doc.text()) }
+    }
 
     private suspend fun step(mark: Boolean = false, change: Access.() -> Unit): Boolean = access {
         isOwn = !mark

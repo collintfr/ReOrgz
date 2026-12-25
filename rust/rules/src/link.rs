@@ -228,6 +228,9 @@ pub struct Plans {
     /// Reminders that the user hasn't had yet.
     pub coming: Vec<SentReminder>,
     pub last_review: Option<DateTime>,
+    /// What the last sync of the calendars did, for the model.
+    #[serde(skip)]
+    pub calendars: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -240,7 +243,7 @@ pub struct Due {
 impl Plans {
     pub fn setup(&self) -> Setup {
         let Phone { codes, items, reminders } = self.phone.clone();
-        Setup { codes, items, reminders, tasks: self.tasks.clone() }
+        Setup { codes, items, reminders, tasks: self.tasks.clone(), calendars: self.calendars.clone() }
     }
 
     /// Takes out what is due now, so that it runs once.

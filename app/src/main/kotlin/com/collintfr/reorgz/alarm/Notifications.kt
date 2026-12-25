@@ -168,6 +168,6 @@ object Notifications {
     )
 
     fun serviceName(context: Context, service: Service): String = context.getString(
-        when (service) { Service.WEBDAV -> R.string.webdav; Service.GIT -> R.string.git; Service.SYNCTHING -> R.string.syncthing }
+        when (service) { Service.WEBDAV -> R.string.webdav; Service.GIT -> R.string.git; Service.SYNCTHING -> R.string.syncthing; Service.CALENDARS -> R.string.calendars }
     )
 }

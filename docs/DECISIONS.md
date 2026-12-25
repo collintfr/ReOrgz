@@ -969,3 +969,46 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **Other option:** Sending recordings through the server, so that the key is there too.
 - **To change it later:** Easy
 - **Status:** Approved
+
+### 116. A calendar link becomes a notebook that ReOrgz writes
+
+- **Choice:** Each calendar link has one notebook. ReOrgz writes its entries again when the calendar changes. The app and Thoughty refuse edits to them.
+- **Why:** You asked for calendars written in org by rules. The agenda, reminders, search and Thoughty then work with events, with no special code.
+- **What changes:** To add something about an event, make a note in another notebook. If two devices write the same calendar, neither version is a conflict.
+- **Other option:** Letting you edit events and merging your edits. The next refresh would often undo them or clash with them.
+- **To change it later:** Easy
+- **Status:** Needs your approval
+
+### 117. The link is in the notebook
+
+- **Choice:** The line `#+REORGZ_CALENDAR:` at the top of the notebook holds the link.
+- **Why:** The phone and the server both need it, and your notes are the only thing that they share. There is nothing else to set up.
+- **What changes:** The link is a secret, because it opens the calendar for anyone. It is now in your Git repository. Thoughty's model never sees it.
+- **Other option:** Keeping it in the app's and the server's settings. You would then add each calendar twice.
+- **To change it later:** Easy
+- **Status:** Needs your approval
+
+### 118. When calendars refresh
+
+- **Choice:** The app gets them about every hour when it syncs, and each time you sync by hand. The server gets them only when Thoughty asks for the latest events. It then commits them without your approval.
+- **Why:** You chose this split. The commit holds only what the calendar says, so there is nothing for you to decide.
+- **Other option:** Asking you to approve each refresh.
+- **To change it later:** Easy
+- **Status:** Needs your approval
+
+### 119. How events look in org
+
+- **Choice:** Events from the start of last month to 13 months ahead, in your own time zone. A class that repeats is one entry with a line for each date.
+- **Why:** Org can't write most calendar rules, such as "except on October 12". A list of dates is always right, and Emacs reads it too.
+- **What changes:** You won't see events further ahead until they come closer.
+- **Other option:** Turning simple rules into org repeats, and listing dates for the rest. Two ways are harder to check.
+- **To change it later:** Easy
+- **Status:** Needs your approval
+
+### 120. The library that reads calendars
+
+- **Choice:** `calcard`, from the makers of the Stalwart mail server.
+- **Why:** It is well kept, and it knows Outlook's names for time zones. ReOrgz hands it one event series at a time, because it mixes up changes to two classes that start at the same time.
+- **Other option:** `icalendar` with `rrule`. Together they leave more for us to write.
+- **To change it later:** Easy. Only one file uses it.
+- **Status:** Needs your approval

@@ -52,7 +52,7 @@ import java.time.ZoneId
 private fun moment(millis: Long): String = LocalDateTime.ofInstant(Instant.ofEpochMilli(millis), ZoneId.systemDefault()).let { shortDay(it.toLocalDate()) + ", " + Notifications.clock(it) }
 
 @Composable
-private fun healthText(h: Health?): String = when {
+fun healthText(h: Health?): String = when {
     h == null -> stringResource(R.string.not_synced_yet)
     h.failures == 0 -> h.lastSuccess?.let { stringResource(R.string.synced_at, moment(it)) } ?: stringResource(R.string.not_synced_yet)
     else -> stringResource(when (h.lastFailure) { Failure.UNREACHABLE -> R.string.fail_reach; Failure.SERVER -> R.string.fail_server; Failure.SIGN_IN -> R.string.fail_sign_in; else -> R.string.fail_setup }) +

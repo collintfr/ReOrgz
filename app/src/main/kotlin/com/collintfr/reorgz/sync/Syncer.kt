@@ -19,7 +19,7 @@ import java.net.ProtocolException
 import java.security.cert.CertificateException
 import javax.net.ssl.SSLException
 
-enum class Service { WEBDAV, GIT, SYNCTHING }
+enum class Service { WEBDAV, GIT, SYNCTHING, CALENDARS }
 
 /** Two edits that overlap. The user decides, and until then neither side changes. */
 @Serializable
@@ -51,6 +51,8 @@ interface SyncService {
     val service: Service
     val isOn: Boolean
     val needsNetwork: Boolean
+    /** False if there is nothing to do yet. [last] is the time of the last success. */
+    fun isDue(trigger: Trigger, last: Long?, now: Long) = true
     /** Throws if something goes wrong. */
     suspend fun sync()
 }
@@ -59,7 +61,9 @@ interface SyncService {
 class Merging(private val data: Store<SyncData>, private val bases: File) {
     /** Returns the merged text, or null if the user must decide first. */
     fun merge(service: Service, key: String, notebook: String, base: String?, mine: String, theirs: String): String? {
-        val done = if (mine == theirs || data.value.settled[key] == hash(theirs)) mine
+        // Both sides wrote the same calendar, and the next refresh writes it again. So there is nothing to merge.
+        val isCalendar = calendarLink(Notebook(notebook, Document.parse(mine))) != null
+        val done = if (mine == theirs || isCalendar || data.value.settled[key] == hash(theirs)) mine
         else merge(base, mine, theirs).let { if (it.conflicts.isEmpty()) it.text else null }
         data.update { d ->
             val others = d.conflicts.filter { it.key != key }
@@ -103,7 +107,7 @@ class Syncer(
             if (!s.isOn || only != null && s.service != only) continue
             val health = data.value.health[s.service] ?: newHealth()
             // With no connection there is nothing to try, so this doesn't count as a failure.
-            if (!health.mayRun(trigger, clock()) || s.needsNetwork && !online()) continue
+            if (!health.mayRun(trigger, clock()) || !s.isDue(trigger, health.lastSuccess, clock()) || s.needsNetwork && !online()) continue
             active.value = s.service
             val outcome = try {
                 s.sync()

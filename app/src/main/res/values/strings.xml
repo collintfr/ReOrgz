@@ -477,6 +477,19 @@
     <string name="choose_folder_hint">Pick the folder that holds your org files. ReOrgz can\'t see anything outside it. If you use Syncthing, pick the folder it syncs.</string>
 
     <!-- Sync -->
+    <string name="calendars">Calendars</string>
+    <string name="calendars_about">Show events from calendar links</string>
+    <string name="calendars_hint">Each calendar becomes a notebook. ReOrgz gets its events about every hour, and when you sync. To change an event, change it in the calendar.</string>
+    <string name="add_calendar">Add calendar</string>
+    <string name="calendar_link">Link to the calendar</string>
+    <string name="calendar_link_hint">In Outlook or Google Calendar, look for the ICS or iCal address. Anyone who has this link can read the calendar.</string>
+    <string name="calendar_name_taken">You already have a notebook with this name. Choose another name.</string>
+    <string name="calendar_problem">ReOrgz couldn\'t get this calendar. Check the link, then try again.</string>
+    <string name="calendar_added">Calendar added</string>
+    <string name="calendar_removed">Removed %1$s</string>
+    <string name="calendar_locked">This note comes from a calendar. Change it there.</string>
+    <string name="remove_calendar">Remove calendar</string>
+    <string name="refresh_calendars">Refresh calendars</string>
     <string name="sync_about">Syncthing, WebDAV and Git</string>
     <string name="sync_off">Sync is off. Choose a way to sync below.</string>
     <string name="sync_now">Sync now</string>

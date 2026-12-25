@@ -369,3 +369,23 @@ async fn a_task_runs_at_its_time_in_its_own_chat() {
     assert!(state.chats.iter().any(|c| c.title == "Hi"));
     assert!(world.post(Act::OpenChat { id: "../plans".to_owned() }).await.1.contains("gone"));
 }
+
+#[tokio::test]
+async fn thoughty_gets_the_latest_events_and_leaves_them_alone() {
+    let world = World::new().await;
+    let event = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:a\r\nSUMMARY:Algebra\r\nDTSTART;VALUE=DATE:TODAY\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+    let today = chrono::Local::now().date_naive().format("%Y%m%d").to_string();
+    let calendar = serve(Router::new().route("/school.ics", axum::routing::get(event.replace("TODAY", &today)))).await;
+    let book = |link: &str| rules::calendar::new_notebook("School", link).text().into_bytes();
+    world.phone_saves("school.org", &book(&format!("{calendar}/school.ics")));
+    world.phone_saves("gone.org", &book(&format!("{calendar}/secret-key")));
+    world.model_calls(&[("sync_calendars", json!({}))]);
+    let state = world.say("Any classes today?").await;
+    let answer = &state.chat.messages.iter().find(|m| m.call_id.is_some()).unwrap().text;
+    assert!(answer.contains("new events: school.org") && answer.contains("gone.org still shows the old events") && !answer.contains("secret-key"), "{answer}");
+    assert!(String::from_utf8(world.remote("school.org")).unwrap().contains("* Algebra\n"));
+
+    world.model_calls(&[("create_entry", json!({ "notebook": "school.org", "title": "Homework" }))]);
+    let state = world.say("Add homework to school").await;
+    assert!(state.chat.cards.is_empty(), "Thoughty can't change a calendar");
+}

@@ -2,6 +2,10 @@ package com.collintfr.reorgz
 
 import androidx.compose.ui.test.longClick
 import android.app.AlarmManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowNetworkCapabilities
 import com.collintfr.orgzly.*
 import com.collintfr.reorgz.core.*
 import com.collintfr.reorgz.data.*
@@ -29,6 +33,9 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.core.app.ActivityOptionsCompat
 import androidx.core.net.toUri
 import com.collintfr.reorgz.data.AppSettings
+import kotlinx.coroutines.runBlocking
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
 import org.junit.Test
 import java.io.File
 import java.time.LocalDateTime
@@ -382,5 +389,42 @@ class PlanningScenarios : Scenario() {
         see("the bill")
         screen.onNode(hasText("the bill", substring = true)).performFirstLinkClick()
         see("Ask about the")
+    }
+
+    @Test
+    fun `you press a calendar link in a note, and its events show up and stay as they are`() {
+        MockWebServer().use { server ->
+            server.start()
+            // The simulated phone starts without the internet.
+            val network = org.robolectric.RuntimeEnvironment.getApplication().getSystemService(ConnectivityManager::class.java)
+            val internet = ShadowNetworkCapabilities.newInstance().also { shadowOf(it).addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) }
+            shadowOf(network).setNetworkCapabilities(network.activeNetwork, internet)
+            fun event(title: String) = MockResponse.Builder().body("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:a\r\nSUMMARY:$title\r\nDTSTART;VALUE=DATE:${today.toString().replace("-", "")}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n").build()
+            val link = server.url("/school.ics").toString()
+            open("home.org" to "* School\nSee [[$link][the calendar]].\n")
+            screen.runOnIdle { ui.open(link, "home.org") }
+            type("Name", "School")
+            server.enqueue(MockResponse.Builder().code(404).build())
+            tap("Add calendar", last = true)
+            see("ReOrgz couldn't get this calendar")
+            server.enqueue(event("Algebra"))
+            tap("Add calendar", last = true)
+            until("The calendar isn't there") { "* Algebra" in file("School.org") }
+            see("Refresh calendars")
+            picture("calendars")
+            screen.runOnIdle { ui.root(Place.Agenda) }
+            see("Algebra")
+            picture("calendar-agenda")
+
+            // Your own look stays when the events change, and an edit to an event changes nothing.
+            runBlocking { graph.actions.setLook("School.org", "blue", "calendar") }
+            val ref = graph.notes.notebooks.value.single { it.name == "School.org" }.entryRef(0)
+            screen.runOnIdle { ui.run { graph.actions.setState(ref, "DONE") } }
+            see("This note comes from a calendar")
+            server.enqueue(event("Geometry"))
+            runBlocking { graph.syncer.run(Trigger.YOU); graph.syncer.run(Trigger.TIMER) }
+            assertTrue(file("School.org").let { "* Geometry" in it && "Algebra" !in it && "REORGZ_COLOR: blue" in it }, file("School.org"))
+            assertEquals(3, server.requestCount, "A regular sync asks too often")
+        }
     }
 }

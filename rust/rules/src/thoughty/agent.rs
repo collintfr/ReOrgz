@@ -236,7 +236,7 @@ impl Thoughty<'_> {
     }
 
     /// Hiding a notebook also hides its archive.
-    fn visible(&self) -> Vec<Notebook> {
+    pub fn visible(&self) -> Vec<Notebook> {
         let base = |name: &str| {
             let name = name.strip_suffix(ARCHIVE_ENDING).unwrap_or(name);
             name.strip_suffix(".org").unwrap_or(name).to_lowercase()
