@@ -446,7 +446,8 @@ object Tools {
             }
         }.ifEmpty { "Nothing is planned for these days." }
 
-    private fun String.short() = if (length <= MAX_RESULT) this else take(MAX_RESULT) + "\n(The rest is cut. Use search or read_entry to see more.)"
+    // An emoji takes two places, so don't keep half of one.
+    private fun String.short() = if (length <= MAX_RESULT) this else take(MAX_RESULT).dropLastWhile { it.isHighSurrogate() } + "\n(The rest is cut. Use search or read_entry to see more.)"
 }
 
 sealed interface Applied {

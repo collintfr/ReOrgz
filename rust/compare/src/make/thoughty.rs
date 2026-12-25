@@ -333,6 +333,8 @@ impl Bytes<'_> {
         const LABEL: &[&str] = &[
             "ALLERTEC",
             "Allertee",
+            "A11ERTEC",
+            "K1RKLAMD",
             "allertec 24 hour",
             "cetirizine",
             "CETIR1ZINE",
