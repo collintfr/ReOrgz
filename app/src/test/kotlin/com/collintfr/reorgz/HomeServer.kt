@@ -18,6 +18,25 @@ class HomeServer(private val folder: File) : AutoCloseable {
     val token = "a-long-token-for-this-test-only"
     private val port = ServerSocket(0).use { it.localPort }
     val pairing = Pairing("http://127.0.0.1:$port", token)
+    /** Set this before the start to give the server an email account. */
+    var hasMail = false
+    val drafts = java.util.concurrent.LinkedBlockingQueue<String>()
+    /** Stands in for Thunderbird with one email in its inbox. */
+    private val thunderbird by lazy {
+        MockWebServer().apply {
+            dispatcher = object : mockwebserver3.Dispatcher() {
+                override fun dispatch(request: mockwebserver3.RecordedRequest): MockResponse = MockResponse.Builder().body(when (request.url.encodedPath.removePrefix("/")) {
+                    "accounts" -> """[{"id":"a1","identities":[{"email":"me@school.example"}]}]"""
+                    "accounts/a1/folders" -> """[{"id":"a1://INBOX","path":"/INBOX","type":"inbox"}]"""
+                    "messages/search" -> """{"messages":[{"id":7,"date":"${java.time.Instant.now()}","author":"Prof. Kim <kim@school.example>","subject":"Essay","recipients":["me@school.example"],"headerMessageId":"essay@school.example"}]}"""
+                    "messages/7" -> """{"id":7,"parts":{"text":"Can you hand in the essay on Friday?"}}"""
+                    "reply" -> { drafts += request.body!!.utf8(); """{"success":true,"action":"draft_saved"}""" }
+                    else -> """{"error":"Not found"}"""
+                }).build()
+            }
+            start()
+        }
+    }
     private var program: Process? = null
 
     fun git(vararg command: String): String {
@@ -41,7 +60,7 @@ class HomeServer(private val folder: File) : AutoCloseable {
             [thoughty]
             url = "$address"
             model = "$name"
-        """.trimIndent())
+        """.trimIndent() + if (hasMail) "\n[mail.School]\nkind = \"thunderbird\"\naddress = \"me@school.example\"\nurl = \"${thunderbird.url("/")}\"\n" else "")
         run()
     }
 
@@ -67,5 +86,5 @@ class HomeServer(private val folder: File) : AutoCloseable {
 
     fun heard(): String = checkNotNull(model.takeRequest(10, java.util.concurrent.TimeUnit.SECONDS)) { "The model got no message" }.body!!.utf8()
 
-    override fun close() { stop(); model.close() }
+    override fun close() { stop(); model.close(); if (hasMail) thunderbird.close() }
 }

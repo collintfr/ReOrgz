@@ -1,5 +1,6 @@
 //! Asks for each setting, tries it, and writes the files. On NixOS, `services.reorgz` does this instead.
 
+use std::collections::BTreeMap;
 use std::fs::{DirBuilder, OpenOptions};
 use std::io::Write;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -8,10 +9,11 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{Context, Result, anyhow, bail};
-use dialoguer::{Confirm, Input, Password};
+use dialoguer::{Confirm, Input, Password, Select};
 
 use crate::check;
 use crate::config::{Config, Git};
+use crate::mail::{Account, Mailbox};
 
 /// Everything the user answers.
 pub struct Answers {
@@ -22,6 +24,7 @@ pub struct Answers {
     pub model: String,
     pub model_key: String,
     pub context_tokens: i32,
+    pub mail: BTreeMap<String, Mailbox>,
 }
 
 /// Writes a file that only this user can read. It never replaces one.
@@ -50,7 +53,7 @@ pub fn save(answers: Answers, folder: &Path) -> Result<PathBuf> {
     thoughty.insert("url".to_owned(), answers.model_url.into());
     thoughty.insert("model".to_owned(), answers.model.into());
     thoughty.insert("contextTokens".to_owned(), answers.context_tokens.into());
-    let config = Config { listen: answers.listen, data: answers.data, token_file, git: answers.git, model_key_file, thoughty };
+    let config = Config { listen: answers.listen, data: answers.data, token_file, git: answers.git, model_key_file, mail: answers.mail, thoughty };
     config.thoughty()?;
     let file = folder.join("settings.toml");
     // This file comes last, so if it exists, the setup is complete.
@@ -171,6 +174,52 @@ async fn ask_model() -> Result<(String, String, String, i32)> {
     }
 }
 
+/// Asks for each email account, and tries it.
+async fn ask_mail(folder: &Path) -> Result<BTreeMap<String, Mailbox>> {
+    let mut all = BTreeMap::new();
+    println!("\nYour email\nThoughty can sort new email and write drafts. It can't send, move or delete any. docs/SERVER.md says how to prepare each account.");
+    while Confirm::new().with_prompt(if all.is_empty() { "Add an email account?" } else { "Add another one?" }).default(false).interact()? {
+        let is_name = |name: &String| if name.chars().all(|c| c.is_ascii_alphanumeric()) { Ok(()) } else { Err("Use only letters and digits.") };
+        let name = Input::<String>::new().with_prompt("A short name for it, such as School").validate_with(is_name).interact_text()?;
+        let kinds = ["Thunderbird, through thunderbird-cli", "IMAP, such as Proton Mail Bridge"];
+        let is_imap = Select::new().with_prompt("Where can the server read it?").items(kinds).default(0).interact()? == 1;
+        let (mut address, mut place) = (String::new(), if is_imap { "127.0.0.1:1143" } else { "http://127.0.0.1:7700" }.to_owned());
+        loop {
+            address = ask("Your email address there", &address)?;
+            place = ask(if is_imap { "Address and port of the IMAP server" } else { "Address of the Thunderbird bridge" }, &place)?;
+            let words = if is_imap { "IMAP password" } else { "Token of the bridge (press Enter if it has none)" };
+            let password = Password::new().with_prompt(words).allow_empty_password(!is_imap).interact()?;
+            let file = folder.join(format!("mail-{name}"));
+            if !password.is_empty() {
+                replace(&file, &password)?;
+            }
+            let mailbox = if is_imap {
+                let Some((host, port)) = place.rsplit_once(':').and_then(|(host, port)| Some((host.to_owned(), port.parse().ok()?))) else {
+                    println!("Write the address with a port, such as 127.0.0.1:1143.");
+                    continue;
+                };
+                Mailbox::Imap { address: address.clone(), host, port, user: None, password_file: file }
+            } else {
+                Mailbox::Thunderbird { address: address.clone(), url: place.clone(), password_file: if password.is_empty() { None } else { Some(file) } }
+            };
+            println!("Trying the account...");
+            let tried = async { Account::new(&name, &mailbox)?.find("").await }.await;
+            match tried {
+                Ok(_) => {
+                    println!("It works.");
+                    all.insert(name, mailbox);
+                    break;
+                }
+                Err(e) => println!("That didn't work: {e:#}"),
+            }
+            if !yes("Try this account again?")? {
+                break;
+            }
+        }
+    }
+    Ok(all)
+}
+
 /// Writes a service for systemd that runs as this user.
 fn service(file: &Path) -> Result<()> {
     let folder = home("XDG_CONFIG_HOME", ".config")?.join("systemd/user");
@@ -208,10 +257,11 @@ pub async fn run(file: &Path) -> Result<()> {
     let data = home("XDG_DATA_HOME", ".local/share")?.join("reorgz");
     let git = ask_git(folder, &data).await?;
     let (model_url, model, model_key, context_tokens) = ask_model().await?;
+    let mail = ask_mail(folder).await?;
     println!("\nYour phone\nUse this machine's address in your private network, such as Tailscale. Never use one on the open internet.");
     let first = SocketAddr::new(tailscale().unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST)), 8630);
     let listen = Input::new().with_prompt("Address and port for the app").default(first).interact_text()?;
-    save(Answers { listen, data, git, model_url, model, model_key, context_tokens }, folder)?;
+    save(Answers { listen, data, git, model_url, model, model_key, context_tokens, mail }, folder)?;
     println!("\nSaved {}.", file.display());
     if yes("Make a systemd service for it?")? {
         service(&file)?;

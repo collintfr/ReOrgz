@@ -23,6 +23,8 @@ use crate::runner::Runner;
 use crate::setup::{self, Answers};
 use crate::web;
 
+mod mail;
+
 const TOKEN: &str = "a-token-that-is-long-enough";
 const NOTES: &str = "* Home\r\n** TODO Call Ana\n* Café\n";
 
@@ -54,6 +56,11 @@ struct World {
 
 impl World {
     async fn new() -> World {
+        World::with(|_| String::new()).await
+    }
+
+    /// `more` adds to the settings. It gets the folder where the settings may name files.
+    async fn with(more: impl Fn(&Path) -> String) -> World {
         let dir = tempfile::tempdir().unwrap();
         git(dir.path(), &["init", "--quiet", "--bare", "remote.git"]);
         git(dir.path(), &["clone", "--quiet", "remote.git", "phone"]);
@@ -65,7 +72,8 @@ impl World {
         let at = dir.path().display();
         std::fs::write(dir.path().join("token"), format!("{TOKEN}\n")).unwrap();
         let config = format!(
-            "data = '{at}/data'\ntokenFile = '{at}/token'\ngit.url = '{at}/remote.git'\nthoughty = {{ url = '{model}/v1/', model = 'test', maxSteps = 4 }}\n"
+            "data = '{at}/data'\ntokenFile = '{at}/token'\ngit.url = '{at}/remote.git'\nthoughty = {{ url = '{model}/v1/', model = 'test', maxSteps = 4 }}\n{}",
+            more(dir.path())
         );
         let (address, runner) = start(&config).await;
         let world = World { dir, replies, config, address, runner };
@@ -214,11 +222,13 @@ async fn a_setup_works_as_saved_and_a_check_finds_what_is_wrong() {
         model: "test".to_owned(),
         model_key: "secret-key".to_owned(),
         context_tokens: 65_536,
+        mail: toml::from_str("[School]\nkind = 'thunderbird'\naddress = 'me@school.example'").unwrap(),
     };
     let file = setup::save(answers(old.git.clone()), &folder).unwrap();
     let text = std::fs::read_to_string(&file).unwrap();
     let config = Config::read(&file).unwrap();
     let token = config.token().unwrap();
+    assert_eq!(vec!["School".to_owned()], config.mail().unwrap().names());
     assert!(!text.contains("secret-key") && !text.contains(&token), "secrets belong in their own files");
     assert_eq!(64, token.len());
     for secret in ["settings.toml", "token", "model-key"] {

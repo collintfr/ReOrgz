@@ -7,7 +7,7 @@ use anyhow::Result;
 use futures_util::StreamExt;
 use reqwest::{Client, StatusCode};
 use rules::thoughty::wire::{Collector, error_in, request};
-use rules::thoughty::{Message, Reply};
+use rules::thoughty::{Message, Reply, Tools};
 
 const TRIES: u32 = 3;
 /// A longer line than this can't be part of an answer.
@@ -25,7 +25,7 @@ pub struct Model {
 pub struct Call<'a> {
     pub system: &'a str,
     pub messages: &'a [Message],
-    pub native_tools: bool,
+    pub tools: Tools,
     /// The number for the first tool call that comes without an id.
     pub first_id: usize,
 }
@@ -60,7 +60,7 @@ impl Model {
             if !self.key.is_empty() {
                 post = post.bearer_auth(&self.key);
             }
-            let response = match post.body(request(&self.name, call.system, call.messages, call.native_tools, true, counts)).send().await {
+            let response = match post.body(request(&self.name, call.system, call.messages, call.tools, true, counts)).send().await {
                 Ok(response) => response,
                 Err(e) => {
                     last = detail("The server can't reach the model. Check that it runs, and check its address.", &e.without_url().to_string());
@@ -82,7 +82,7 @@ impl Model {
             if is_refused && counts && text.contains("stream_options") {
                 self.counts.store(false, Ordering::Relaxed);
                 wait = Some(0);
-            } else if is_refused && call.native_tools && why.to_lowercase().contains("tool") {
+            } else if is_refused && call.tools == Tools::Native && why.to_lowercase().contains("tool") {
                 return Answer::NoTools;
             } else if status == StatusCode::TOO_MANY_REQUESTS || status.is_server_error() {
                 wait = after;

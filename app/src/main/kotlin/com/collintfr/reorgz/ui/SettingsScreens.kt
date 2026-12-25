@@ -272,6 +272,17 @@ fun ColumnScope.ThoughtyParts(all: Boolean) {
         Text(settings.server, style = MaterialTheme.typography.titleMedium)
         val words = problem?.let { ui.graph.explain(it) }
         if (words == null) Hint(R.string.server_connected) else Text(words, color = MaterialTheme.colorScheme.error)
+        val link by ui.graph.thoughty.data.collectAsState()
+        if (problem == null && link.state.mail.isNotEmpty()) {
+            Heading(R.string.mail_chats)
+            Hint(R.string.email_about)
+            link.state.mail.forEach { m ->
+                Text(m.name, style = MaterialTheme.typography.titleMedium)
+                m.last?.let { Hint(stringResource(R.string.email_checked, shortTime(it))) }
+                if (m.problem.isNotEmpty()) Text(stringResource(R.string.email_problem, m.problem), color = MaterialTheme.colorScheme.error)
+            }
+            OutlinedButton({ ui.act(Act.CheckMail); ui.say(R.string.email_checking) }) { Text(stringResource(R.string.check_email)) }
+        }
         OutlinedButton({ leaving = true }) { Text(stringResource(R.string.disconnect)) }
     } else {
         Hint(R.string.server_scan_hint)

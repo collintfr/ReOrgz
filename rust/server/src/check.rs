@@ -7,9 +7,10 @@ use anyhow::{Context, Result, anyhow, bail};
 use qrcode::QrCode;
 use qrcode::render::unicode::Dense1x2;
 use rules::link::Pairing;
-use rules::thoughty::{Message, Role};
+use rules::thoughty::{Message, Role, Tools};
 
 use crate::config::{Config, Git};
+use crate::mail::Account;
 use crate::model::{Answer, Call, Model};
 use crate::notes::Notes;
 
@@ -40,7 +41,12 @@ pub async fn git(git: &Git, data: &Path) -> Result<usize> {
 /// Asks the model for one tool call. Returns whether it made one in the usual way.
 pub async fn model(model: &Model) -> Result<bool> {
     let ask: Message = serde_json::from_value(serde_json::json!({ "role": Role::User, "text": "Use the agenda tool to look at today." }))?;
-    let call = |native_tools| Call { system: "You help with notes. Use a tool to answer.", messages: std::slice::from_ref(&ask), native_tools, first_id: 0 };
+    let call = |native_tools| Call {
+        system: "You help with notes. Use a tool to answer.",
+        messages: std::slice::from_ref(&ask),
+        tools: Tools::of(native_tools),
+        first_id: 0,
+    };
     match model.ask(&call(true), |_| {}).await {
         Answer::Good(reply) => Ok(!reply.calls.is_empty()),
         Answer::NoTools => match model.ask(&call(false), |_| {}).await {
@@ -85,6 +91,10 @@ pub async fn all(config: &Config) -> bool {
     };
     let about = |tools| if tools { "answers, and can use tools" } else { "answers, but didn't use a tool. Thoughty works better with a model that can." };
     say("Model", answer.map(|tools| about(tools).to_owned()));
+    for (name, mailbox) in &config.mail {
+        let about = async { Ok(Account::new(name, mailbox)?.find("").await?.len()) };
+        say(&format!("Email, {name}"), about.await.map(|n| format!("can read the inbox. Emails in the first look: {n}")));
+    }
     let open = is_open(config.listen.ip());
     let about = if address(config).is_none() && !open {
         "only programs on this machine can connect. Set \"listen\" to an address that your phone can reach."

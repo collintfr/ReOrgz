@@ -21,3 +21,6 @@ No test here can check these. Use a **copy** of your org files until you trust t
    the calendar, and look closely at classes that repeat, moved once or were canceled.
 12. **Thoughty:** scan the code that `reorgz-server pair` shows, and ask what is late. Approve a change, and
    press **Undo**. Then schedule a task for 3 minutes from now, close the app and wait for the notification.
+13. **Email:** add each account on the server and run `check`. Send yourself an email that asks a question, and
+   press **Check email now**. Approve the draft, and look for it in the drafts folder of that account. Check that
+   the email is still unread and that nothing was sent.

@@ -24,9 +24,10 @@ class ThoughtyScenarios : Scenario() {
     private fun notices() = shadowOf(context.getSystemService(NotificationManager::class.java)).allNotifications.map { shadowOf(it).contentText?.toString() }
 
     /** Starts the user's server, and opens the app with a connection to it. */
-    private fun atHome(notes: String = start, isConnected: Boolean = true, test: HomeServer.() -> Unit) = HomeServer(temp.newFolder(".server")).use { home ->
+    private fun atHome(notes: String = start, isConnected: Boolean = true, hasMail: Boolean = false, test: HomeServer.() -> Unit) = HomeServer(temp.newFolder(".server")).use { home ->
         shadowOf(context as android.app.Application).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
         file("home.org", notes)
+        home.hasMail = hasMail
         home.start(graph)
         if (isConnected) runBlocking { graph.thoughty.connect(home.pairing) }
         open()
@@ -74,6 +75,32 @@ class ThoughtyScenarios : Scenario() {
         tap("Disconnect", last = true)
         see("Scan the server's code")
         assertTrue(graph.secrets[Secrets.SERVER].isEmpty() && state.tasks.isEmpty())
+    }
+
+    @Test
+    fun `your server sorts your email, and you check its drafts and notes`() = atHome(hasMail = true) {
+        val result = { kind: String, more: String -> """{"email":1,"kind":"$kind","why":"The professor asks for Friday.",$more}""" }
+        says("""{"results":[${result("draft", "\"text\":\"Yes, on Friday.\"")}]}""")
+        screen.runOnIdle { ui.root(Place.ThoughtySetup) }
+        scrollTo("Check email now")
+        tap("Check email now")
+        until("No email chat") { state.chats.any { it.kind == ChatKind.MAIL && it.waiting == 1 } }
+        see("Last check:")
+        picture("email-setup")
+        graph.timers.tell()
+        assertTrue(notices().any { it == "Your new email needs something from you." }, "${notices()}")
+
+        screen.runOnIdle { ui.root(Place.Thoughty) }
+        tapIcon("Past chats")
+        see("Email")
+        tap("1 thing waits for you")
+        see("New draft")
+        listOf("Prof. Kim, \"Essay\": The professor asks for Friday.", "Re: Essay", "To: Prof. Kim <kim@school.example>").forEach { see(it) }
+        picture("email-draft")
+        retype("Yes, on Friday.", "Yes, I hand it in on Friday.")
+        tap("Approve")
+        see("Approved: To: Prof. Kim")
+        assertTrue("Yes, I hand it in on Friday." in drafts.single(), "$drafts")
     }
 
     @Test

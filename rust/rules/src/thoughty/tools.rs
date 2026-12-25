@@ -1,6 +1,7 @@
 //! The tools that Thoughty can call: what the model reads about each one, and what it does.
 
 use std::cmp::Ordering;
+use std::collections::BTreeMap;
 use std::fmt::Write;
 use std::sync::LazyLock;
 
@@ -14,6 +15,7 @@ use serde_json::{Map, Value, json};
 use super::change::{Change, ChangeKind};
 use super::guide::{self, REMINDERS, SOUNDS, STOPS, Setup, TOPICS, reminder_names};
 use super::ids::{IdBook, hash};
+use super::mail::Draft;
 use super::tasks::{ScheduledTask, TaskChange};
 use super::when;
 use super::wire::{ToolCall, object, text};
@@ -142,6 +144,23 @@ pub static TOOLS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
             "Get the newest events from the user's calendar links. The app does this about every hour, so call it only if the user asks for the latest, or before you plan around events.",
             vec![],
         ),
+        tool(
+            "find_mail",
+            "Find emails in the user's mailboxes, newest first.",
+            vec![param("query", "Words in the email, or a sender. Leave it out for the newest."), param("account", "Only this account.")],
+        ),
+        tool("read_mail", "Show one email.", vec![param("id", "The email's id, such as m1a2b3c4d.").required()]),
+        tool(
+            "draft_mail",
+            "Suggest an email. After the user approves, it is a draft in the user's mailbox. You can't send email.",
+            vec![
+                param("text", "The whole email, as the user would write it.").required(),
+                param("reply_to", "The id of the email to answer. Then leave out the rest."),
+                param("to", "The address, for a new email."),
+                param("subject", "The subject, for a new email."),
+                param("account", "The account to write from, for a new email."),
+            ],
+        ),
         tool("create_entry", "Suggest a new entry. The user approves or rejects it.", create),
         tool("update_entry", "Suggest a change to an entry. Give only the fields that change.", update),
         tool(
@@ -193,6 +212,7 @@ pub(super) fn or_none(text: String) -> String {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ToolResult {
+    Draft(Draft),
     /// Text for the model.
     Info(String),
     Propose(Change),
@@ -284,11 +304,19 @@ pub struct Context<'a> {
     pub setup: &'a Setup,
     /// When the user sent the message.
     pub asked: DateTime,
+    pub outside: &'a BTreeMap<String, String>,
 }
+
+/// The tools that need the network. The server runs them first, and puts each answer in [`super::Reply::outside`].
+pub const OUTSIDE: [&str; 3] = ["sync_calendars", "find_mail", "read_mail"];
 
 /// Runs a tool.
 pub fn run<'a>(call: &ToolCall, context: &Context<'a>, ids: &mut IdBook<'a>) -> ToolResult {
     let result = match object(&call.arguments) {
+        // The server did this one already, because it needs the network.
+        Some(_) if OUTSIDE.contains(&call.name.as_str()) => {
+            Ok(ToolResult::Info(context.outside.get(&call.id).cloned().unwrap_or_else(|| "Error: this didn't work. Try again.".to_owned())))
+        }
         Some(args) => context.run(&call.name, &Args(args), ids).and_then(|r| context.allow(r)),
         None => Err("the arguments aren't valid JSON.".to_owned()),
     };
@@ -331,7 +359,7 @@ impl<'a> Context<'a> {
                 let days = a.number("days").unwrap_or(7).clamp(1, 60) as usize;
                 ToolResult::Info(short(agenda_text(self.notebooks, from, days, self.now.date, ids)))
             }
-            "sync_calendars" => ToolResult::Info(self.setup.calendars.clone()),
+            "draft_mail" => self.draft(a)?,
             "create_entry" => {
                 let n = self.notebook(a)?;
                 let parent = self.parent(a, n, ids)?;
@@ -401,6 +429,25 @@ impl<'a> Context<'a> {
             "ask_user" => ToolResult::Ask { question: trim(&arg("question")).to_owned(), choices: a.list("choices").into_iter().take(4).collect() },
             _ => return Err(format!("there is no tool named '{tool}'.")),
         })
+    }
+
+    fn draft(&self, a: &Args) -> Result<ToolResult, String> {
+        let text = a.filled("text").ok_or("'text' is missing.")?;
+        if let Some(id) = a.filled("reply_to") {
+            let id = trim(&id).trim_matches(['[', ']']).to_owned();
+            let email = self.setup.mail.iter().find(|e| e.handle() == id).ok_or("no email has this id. Use find_mail to find it.")?;
+            return Ok(ToolResult::Draft(Draft::reply(email, &text)));
+        }
+        let accounts = &self.setup.accounts;
+        let account = match a.filled("account") {
+            Some(name) => accounts.iter().find(|n| eq_ignore_case(n, trim(&name))),
+            None if accounts.len() == 1 => accounts.first(),
+            None => None,
+        };
+        let account = account.ok_or_else(|| format!("'account' must be one of: {}.", or_none(accounts.join(", "))))?.clone();
+        let to = a.trimmed("to").filter(|to| to.contains('@') && !to.contains(['\n', '\r'])).ok_or("'to' must be an email address.")?;
+        let subject = a.trimmed("subject").unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ");
+        Ok(ToolResult::Draft(Draft { account, to, subject, text: trim(&text).to_owned(), reply_to: None }))
     }
 
     /// A calendar writes its own entries, so a change to them would not last.

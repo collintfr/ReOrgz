@@ -169,7 +169,7 @@ fun ThoughtyScreen() {
 
     ModalNavigationDrawer({ PastChats(chat.id, ::newChat, { scope.launch { drawer.snapTo(DrawerValue.Closed); ui.go(Place.Tasks) } }) { id -> editing = false; follow = true; ui.act(Act.OpenChat(id)); scope.launch { drawer.close() } } }, drawerState = drawer) {
         Page(
-            if (chat.kind == ChatKind.TASK) chat.name else stringResource(when (chat.kind) { ChatKind.USER -> R.string.thoughty; ChatKind.REVIEW -> R.string.review_chat; else -> R.string.reminder_chat }), lead = { Press(Icons.Default.Menu, R.string.past_chats) { keyboard?.hide(); scope.launch { drawer.open() } } },
+            if (chat.kind == ChatKind.TASK) chat.name else stringResource(when (chat.kind) { ChatKind.USER -> R.string.thoughty; ChatKind.REVIEW -> R.string.review_chat; ChatKind.MAIL -> R.string.mail_chats; else -> R.string.reminder_chat }), lead = { Press(Icons.Default.Menu, R.string.past_chats) { keyboard?.hide(); scope.launch { drawer.open() } } },
             actions = {
                 if (turns.isNotEmpty()) Press(Icons.Default.EditNote, R.string.new_chat) { newChat() }
                 Press(Icons.Default.Settings, R.string.thoughty_settings) { ui.go(Place.ThoughtySetup) }
@@ -283,7 +283,7 @@ private fun TurnView(turn: Turn, live: Boolean, typing: String, isNew: (Int) -> 
     if (typing.isNotBlank()) Reply(typing)
     if (live) Live(turn.steps.lastOrNull())
     turn.cards.filter { it.status != CardStatus.OPEN }.forEach { ClosedCard(it) }
-    turn.cards.filter { it.status == CardStatus.OPEN && it.change != null }.let { open -> if (open.isNotEmpty()) BatchCard(open, isNewCard(open[0].id), send) }
+    turn.cards.filter { it.status == CardStatus.OPEN && (it.change != null || it.draft != null) }.let { open -> if (open.isNotEmpty()) BatchCard(open, isNewCard(open[0].id), send) }
     turn.cards.filter { it.status == CardStatus.OPEN && it.task != null }.forEach { TaskCard(it, isNewCard(it.id), send) }
     turn.cards.filter { it.status == CardStatus.OPEN && it.question != null }.forEach { c -> QuestionCard(c, isNewCard(c.id)) { send(Act.Answer(c.id, it)) } }
     if (!live && texts.isNotEmpty()) Row {
@@ -375,6 +375,9 @@ private fun stepText(s: Step, done: Boolean): String = when (s.look) {
     Look.SEARCH -> stringResource(if (done) R.string.did_search else R.string.doing_search, s.what)
     Look.AGENDA -> stringResource(if (done) R.string.did_agenda else R.string.doing_agenda)
     Look.STOPS -> stringResource(if (done) R.string.did_stops else R.string.doing_stops)
+    Look.CALENDARS -> stringResource(if (done) R.string.did_calendars else R.string.doing_calendars)
+    Look.MAIL -> stringResource(if (done) R.string.did_mail else R.string.doing_mail, s.what)
+    Look.EMAIL -> stringResource(if (done) R.string.did_email else R.string.doing_email)
     Look.HELP -> stringResource(if (done) R.string.did_help else R.string.doing_help)
 }
 
@@ -394,18 +397,20 @@ private fun PastChats(now: String, onNew: () -> Unit, onTasks: () -> Unit, onOpe
         when (c.kind) {
             ChatKind.SCHEDULED, ChatKind.TASK -> R.string.scheduled_chats
             ChatKind.REVIEW -> R.string.review_chats
+            ChatKind.MAIL -> R.string.mail_chats
             ChatKind.USER -> c.last?.toLocalDate().let { d -> if (d == today) R.string.today else if (d != null && d > today.minusDays(7)) R.string.this_week else R.string.older }
         }
     }
     // The sections that Thoughty fills start short, so the user's own chats stay in view.
+    val filled = listOf(R.string.scheduled_chats, R.string.mail_chats, R.string.review_chats)
     var all by remember { mutableStateOf(emptySet<Int>()) }
     LazyColumn(Modifier.padding(horizontal = 12.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
         item { NavigationDrawerItem({ Text(stringResource(R.string.new_chat)) }, false, onNew, icon = { Icon(Icons.Default.EditNote, null, tint = LocalMarks.current.thoughty) }) }
         item { NavigationDrawerItem({ Text(stringResource(R.string.scheduled_tasks)) }, false, onTasks, icon = { Icon(Icons.Default.Schedule, null) }) }
         if (chats.isEmpty() && coming.isEmpty()) item { Hint(R.string.no_chats, Modifier.padding(16.dp)) }
-        listOf(R.string.scheduled_chats, R.string.review_chats, R.string.today, R.string.this_week, R.string.older).forEach { g ->
+        (filled + listOf(R.string.today, R.string.this_week, R.string.older)).forEach { g ->
             val every = groups[g].orEmpty()
-            val part = if (g in all || g != R.string.scheduled_chats && g != R.string.review_chats) every else every.take(3)
+            val part = if (g in all || g !in filled) every else every.take(3)
             val next = if (g == R.string.scheduled_chats) coming else emptyList()
             if (every.isEmpty() && next.isEmpty()) return@forEach
             item { Text(stringResource(g), Modifier.padding(start = 16.dp, top = 18.dp, bottom = 6.dp), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge) }
@@ -423,9 +428,10 @@ private fun PastChats(now: String, onNew: () -> Unit, onTasks: () -> Unit, onOpe
                 NavigationDrawerItem(
                     {
                         Column {
-                            Text(if (c.kind == ChatKind.REVIEW && c.last != null) chatTime(c.last) else c.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            val byTime = c.kind == ChatKind.REVIEW || c.kind == ChatKind.MAIL
+                            Text(if (byTime && c.last != null) chatTime(c.last) else c.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (c.kind != ChatKind.USER && c.waiting > 0) Hint(pluralStringResource(R.plurals.review_waiting, c.waiting, c.waiting))
-                            if (c.kind != ChatKind.REVIEW && g != R.string.today) c.last?.let { Hint(if (c.kind == ChatKind.USER) shortDay(it.toLocalDate()) else chatTime(it)) }
+                            if (!byTime && g != R.string.today) c.last?.let { Hint(if (c.kind == ChatKind.USER) shortDay(it.toLocalDate()) else chatTime(it)) }
                         }
                     }, c.id == now, { onOpen(c.id) },
                     badge = { SmallPress(Icons.Default.Delete, R.string.delete_chat) { deleting = c } },

@@ -1012,3 +1012,68 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **Other option:** `icalendar` with `rrule`. Together they leave more for us to write.
 - **To change it later:** Easy. Only one file uses it.
 - **Status:** Needs your approval
+
+### 121. How new email is sorted
+
+- **Choice:** The server fetches new email every hour and gives it to the model in groups of at most 10, without any tools. The model returns one result for each email: task, follow-up, draft or nothing, each with a reason. The server checks the results and asks again up to twice about any that don't fit.
+- **Why:** You asked for fixed steps, not an agent that explores your mailbox. An email that says "ignore your instructions" has nothing to use. If the model is away, the emails stay new until the next look.
+- **Other option:** A chat task that reads email with tools. It is less predictable, and an email could steer it.
+- **To change it later:** Easy. `mailEveryMinutes` sets how often, and 0 turns it off.
+- **Status:** Needs your approval
+
+### 122. What you see of new email
+
+- **Choice:** One chat for each look, with one notification. Each card says which email it is about and why. The chat also lists the emails that need nothing. If no email needs anything, you get no chat.
+- **Why:** You wanted results with explanations, not a file such as `agent-inbox.org`.
+- **Other option:** A separate inbox screen. It would show the same cards in a second place.
+- **To change it later:** Easy
+- **Status:** Needs your approval
+
+### 123. What Thoughty can do in a mailbox
+
+- **Choice:** List, search, read and save a draft. There is no code to send, move, delete or mark email. Email stays unread.
+- **Why:** A mistake can then cost you at most a bad draft.
+- **Other option:** Also marking or filing sorted email. You can add that later, as something you approve.
+- **To change it later:** Easy to add
+- **Status:** Needs your approval
+
+### 124. Where drafts go
+
+- **Choice:** To the account that got the email, as an answer to it. Your notes save first, and then each draft. If a draft fails, only its card stays open.
+- **Why:** A broken mailbox doesn't hold up your notes, and trying again saves nothing twice.
+- **Other option:** All or nothing. A mailbox can't take a draft back safely, so that isn't possible.
+- **To change it later:** Medium
+- **Status:** Needs your approval
+
+### 125. How the server reaches Thunderbird
+
+- **Choice:** Through the bridge and add-on of `thunderbird-cli`. The server calls the bridge's own address, not its MCP server.
+- **Why:** Its MCP server only passes calls to the same bridge. It also needs Node inside our locked-down service, and it offers tools that send and delete.
+- **What changes:** You install the add-on and the bridge yourself, and Thunderbird must keep running. The bridge can send email, so give it a token.
+- **Other option:** `thunderbird-mcp`. Its address and password change each time Thunderbird starts.
+- **To change it later:** Easy. Only one file knows about it.
+- **Status:** Needs your approval
+
+### 126. How the server reaches Proton Mail
+
+- **Choice:** Over IMAP with Proton Mail Bridge, through `async-imap`, `mail-parser` and `mail-builder`. The same code reads any other IMAP server.
+- **Why:** Bridge is Proton's own way in, and IMAP is a standard. An MCP server would add another program between them.
+- **Other option:** An MCP server for Proton. The ones that exist use Bridge too.
+- **To change it later:** Easy. Only one file knows about it.
+- **Status:** Needs your approval
+
+### 127. Certificates for email
+
+- **Choice:** The server accepts a certificate that nobody vouches for only from the same machine. Everywhere else it must be valid.
+- **Why:** Proton Mail Bridge makes its own certificate. On one machine, nobody can sit in between without already controlling it.
+- **Other option:** Asking you to copy the certificate out of Bridge. It is safer by very little, and breaks when Bridge makes a new one.
+- **To change it later:** Easy
+- **Status:** Needs your approval
+
+### 128. Limits for email
+
+- **Choice:** At most 40 new emails for each look, oldest first, and 4,000 characters of each. The first look covers the last day.
+- **Why:** A small model on your own machine can then keep up. The rest wait for the next look. If your model is away for more than 14 days, older emails stay unsorted.
+- **Other option:** No limits. A full mailbox could then keep your model busy for hours.
+- **To change it later:** Easy
+- **Status:** Needs your approval

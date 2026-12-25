@@ -5,6 +5,7 @@ mod calendars;
 mod check;
 mod config;
 mod files;
+mod mail;
 mod model;
 mod notes;
 mod runner;

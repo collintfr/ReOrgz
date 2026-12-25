@@ -17,6 +17,9 @@ pub enum Look {
     Agenda,
     Help,
     Stops,
+    Calendars,
+    Mail,
+    Email,
 }
 
 /// Something that Thoughty looked at. `what` is a name, a title or a search.
@@ -62,7 +65,12 @@ pub fn turns(chat: &Chat) -> Vec<Turn> {
         }
         fresh = false;
     }
-    groups.into_iter().map(|(key, group)| turn(chat, key, &group)).filter(|t| t.said.is_some() || t.has_content()).collect()
+    let mut turns: Vec<Turn> = groups.into_iter().map(|(key, group)| turn(chat, key, &group)).collect();
+    // The cards about new email come from no call. They belong to the start of their chat.
+    if let Some(first) = turns.first_mut() {
+        first.cards.extend(chat.cards.iter().filter(|c| c.call_id.is_empty()).cloned());
+    }
+    turns.into_iter().filter(|t| t.said.is_some() || t.has_content()).collect()
 }
 
 impl Turn {
@@ -104,6 +112,9 @@ pub fn step(call: &ToolCall, ids: &[KnownId]) -> Option<Step> {
         "agenda" => (Look::Agenda, String::new()),
         "find_alarm_stop" => (Look::Stops, arg("query")),
         "app_help" => (Look::Help, arg("topic")),
+        "sync_calendars" => (Look::Calendars, String::new()),
+        "find_mail" => (Look::Mail, arg("query")),
+        "read_mail" => (Look::Email, String::new()),
         _ => return None,
     };
     Some(Step { look, what })

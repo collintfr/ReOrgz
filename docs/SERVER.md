@@ -90,6 +90,79 @@ you can edit later, to `~/.config/reorgz/settings.toml`:
 
 To start it without systemd, run `reorgz-server run`. Each command also takes the path of another settings file.
 
+## Let Thoughty read your email
+
+This is optional. The server looks for new email every hour. Thoughty sorts it into tasks, follow-ups and
+drafts, and says why. You get one notification and check the results in one chat. Nothing changes until you
+approve it. An approved draft goes to the drafts folder of the account that got the email, and you send it yourself.
+
+Thoughty gets the text of an email without any tools, so an email can't make it do something. The server has no
+code that sends, moves or deletes email. In a chat, you can also ask Thoughty to find or read an email.
+
+Update the app and the server together before you add an account.
+
+### An account in Thunderbird
+
+Use this for an account that only Thunderbird can open, such as a school account.
+
+1. Install Thunderbird on the server's machine and sign in to the account there. It must keep running.
+2. Install [thunderbird-cli](https://github.com/vitalio-sh/thunderbird-cli): its add-on in Thunderbird, and its
+   bridge with `npm install -g thunderbird-cli-bridge`. Its
+   [setup guide](https://github.com/vitalio-sh/thunderbird-cli/blob/main/docs/SETUP.md) has the details.
+3. Start the bridge with a token. Without one, any program on that machine can use your mailbox, and the bridge
+   itself can send email:
+
+       TB_AUTH_TOKEN="$(sudo cat /var/secrets/thunderbird)" tb-bridge
+
+Thunderbird needs a screen. On a machine without one, a virtual screen such as Xvfb may work. We haven't tried it.
+
+### Proton Mail
+
+Use this with a paid Proton plan, which includes Proton Mail Bridge.
+
+1. Install Proton Mail Bridge on the server's machine. On NixOS, set `services.protonmail-bridge.enable = true`.
+2. Run `protonmail-bridge --cli`. Type `login` to sign in, and then `info` to see the password that the bridge made.
+3. Use that password below, not the one of your Proton account.
+
+Any other IMAP server works too. Set its `host` and `port`. Port 993 starts with encryption, and every other port
+must offer it with STARTTLS. The server accepts a certificate that nobody vouches for only on the same machine.
+
+### Add the accounts
+
+On NixOS, choose a name for each account:
+
+    services.reorgz.mail = {
+      School = {
+        kind = "thunderbird";
+        address = "me@school.example";
+        passwordFile = "/var/secrets/thunderbird";   # the token of the bridge
+      };
+      Proton = {
+        kind = "imap";
+        address = "me@proton.example";
+        passwordFile = "/var/secrets/proton";
+      };
+    };
+
+On another Linux, `reorgz-server setup` asks for them. You can also add them to the settings file:
+
+    [mail.School]
+    kind = "thunderbird"
+    address = "me@school.example"
+    # url = "http://127.0.0.1:7700"
+    passwordFile = "/etc/reorgz/thunderbird"
+
+    [mail.Proton]
+    kind = "imap"
+    address = "me@proton.example"
+    # host = "127.0.0.1"
+    # port = 1143
+    # user = "me@proton.example"
+    passwordFile = "/etc/reorgz/proton"
+
+Then run `check` again. It tries each account. In the app, **Settings > Thoughty settings** shows when the server
+last read each one, and **Check email now** looks at once. The first look covers only the last day.
+
 ## Thoughty's settings
 
 | Setting | What it does | If you leave it out |
@@ -102,6 +175,7 @@ To start it without systemd, run `reorgz-server run`. Each command also takes th
 | `turnTokens` | The most for one message and its answer | 16,384 |
 | `maxSteps` | How often it may look things up for one message | 16 |
 | `reviewEveryDays`, `reviewHour`, `reviewPrompt` | A regular look over your notes. 0 days turns it off. | Off |
+| `mailEveryMinutes` | How often the server looks for new email. 0 turns it off. | 60 |
 | `quietFromHour`, `quietToHour` | When Thoughty sends no reminders | 22 to 8 |
 | `remindersPerDay` | The most reminders in one day | 5 |
 
