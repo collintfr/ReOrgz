@@ -19,6 +19,8 @@ They approved [77 to 88](#changes-after-130) for version 1.4.0, and changed 78 a
 
 They approved [92 to 105](#the-move-to-rust), and changed 97.
 
+They approved 116 to 128, about calendar links and email, and changed 124.
+
 ## The ones that affect you most
 
 ### 1. Every note change by Thoughty needs a card
@@ -977,7 +979,7 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **What changes:** To add something about an event, make a note in another notebook. If two devices write the same calendar, neither version is a conflict.
 - **Other option:** Letting you edit events and merging your edits. The next refresh would often undo them or clash with them.
 - **To change it later:** Easy
-- **Status:** Needs your approval
+- **Status:** Approved
 
 ### 117. The link is in the notebook
 
@@ -986,7 +988,7 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **What changes:** The link is a secret, because it opens the calendar for anyone. It is now in your Git repository. Thoughty's model never sees it.
 - **Other option:** Keeping it in the app's and the server's settings. You would then add each calendar twice.
 - **To change it later:** Easy
-- **Status:** Needs your approval
+- **Status:** Approved
 
 ### 118. When calendars refresh
 
@@ -994,7 +996,7 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **Why:** You chose this split. The commit holds only what the calendar says, so there is nothing for you to decide.
 - **Other option:** Asking you to approve each refresh.
 - **To change it later:** Easy
-- **Status:** Needs your approval
+- **Status:** Approved
 
 ### 119. How events look in org
 
@@ -1003,7 +1005,7 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **What changes:** You won't see events further ahead until they come closer.
 - **Other option:** Turning simple rules into org repeats, and listing dates for the rest. Two ways are harder to check.
 - **To change it later:** Easy
-- **Status:** Needs your approval
+- **Status:** Approved
 
 ### 120. The library that reads calendars
 
@@ -1011,7 +1013,7 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **Why:** It is well kept, and it knows Outlook's names for time zones. ReOrgz hands it one event series at a time, because it mixes up changes to two classes that start at the same time.
 - **Other option:** `icalendar` with `rrule`. Together they leave more for us to write.
 - **To change it later:** Easy. Only one file uses it.
-- **Status:** Needs your approval
+- **Status:** Approved
 
 ### 121. How new email is sorted
 
@@ -1019,7 +1021,7 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **Why:** You asked for fixed steps, not an agent that explores your mailbox. An email that says "ignore your instructions" has nothing to use. If the model is away, the emails stay new until the next look.
 - **Other option:** A chat task that reads email with tools. It is less predictable, and an email could steer it.
 - **To change it later:** Easy. `mailEveryMinutes` sets how often, and 0 turns it off.
-- **Status:** Needs your approval
+- **Status:** Approved
 
 ### 122. What you see of new email
 
@@ -1027,7 +1029,7 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **Why:** You wanted results with explanations, not a file such as `agent-inbox.org`.
 - **Other option:** A separate inbox screen. It would show the same cards in a second place.
 - **To change it later:** Easy
-- **Status:** Needs your approval
+- **Status:** Approved
 
 ### 123. What Thoughty can do in a mailbox
 
@@ -1035,7 +1037,7 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **Why:** A mistake can then cost you at most a bad draft.
 - **Other option:** Also marking or filing sorted email. You can add that later, as something you approve.
 - **To change it later:** Easy to add
-- **Status:** Needs your approval
+- **Status:** Approved
 
 ### 124. Drafts need no approval
 
@@ -1044,7 +1046,7 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **What changes:** Your drafts folder can hold answers that you never asked for. Delete the ones you don't want.
 - **Other option:** A card for each draft. It asks you to check the same text twice.
 - **To change it later:** Easy
-- **Status:** You asked for this
+- **Status:** Changed as you asked
 
 ### 125. How the server reaches Thunderbird
 
@@ -1053,7 +1055,7 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **What changes:** You install the add-on and the bridge yourself, and Thunderbird must keep running. The bridge can send email, so give it a token.
 - **Other option:** `thunderbird-mcp`. Its address and password change each time Thunderbird starts.
 - **To change it later:** Easy. Only one file knows about it.
-- **Status:** Needs your approval
+- **Status:** Approved
 
 ### 126. How the server reaches Proton Mail
 
@@ -1061,7 +1063,7 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **Why:** Bridge is Proton's own way in, and IMAP is a standard. An MCP server would add another program between them.
 - **Other option:** An MCP server for Proton. The ones that exist use Bridge too.
 - **To change it later:** Easy. Only one file knows about it.
-- **Status:** Needs your approval
+- **Status:** Approved
 
 ### 127. Certificates for email
 
@@ -1069,7 +1071,7 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **Why:** Proton Mail Bridge makes its own certificate. On one machine, nobody can sit in between without already controlling it.
 - **Other option:** Asking you to copy the certificate out of Bridge. It is safer by very little, and breaks when Bridge makes a new one.
 - **To change it later:** Easy
-- **Status:** Needs your approval
+- **Status:** Approved
 
 ### 128. Limits for email
 
@@ -1077,4 +1079,4 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **Why:** A small model on your own machine can then keep up. The rest wait for the next look. If your model is away for more than 14 days, older emails stay unsorted.
 - **Other option:** No limits. A full mailbox could then keep your model busy for hours.
 - **To change it later:** Easy
-- **Status:** Needs your approval
+- **Status:** Approved
