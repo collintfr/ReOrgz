@@ -6,6 +6,29 @@ use serde::{Deserialize, Serialize};
 use crate::alarms::ReminderSettings;
 use crate::thoughty::{Approval, Chat, ChatEvent, ChatKind, ScheduledTask, SentReminder, Settings, Setup, TaskChange, last_words};
 
+/// What the app needs to reach the server. A QR code holds it as one line of text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
+pub struct Pairing {
+    /// Such as `http://100.64.0.1:8630`.
+    pub url: String,
+    pub token: String,
+}
+
+impl Pairing {
+    /// Reads the text of a QR code, or returns `None` if it isn't one from the server.
+    pub fn parse(text: &str) -> Option<Pairing> {
+        let (url, token) = text.trim().strip_prefix("reorgz:")?.split_once('#')?;
+        let host = url.strip_prefix("http://").or_else(|| url.strip_prefix("https://"))?;
+        let is_good = !host.is_empty() && !token.is_empty() && !text.trim().contains(char::is_whitespace);
+        is_good.then(|| Pairing { url: url.trim_end_matches('/').to_owned(), token: token.to_owned() })
+    }
+
+    pub fn text(&self) -> String {
+        format!("reorgz:{}#{}", self.url, self.token)
+    }
+}
+
 /// What the user does in the app. The server refuses anything else, so only it can speak for the model.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "do", rename_all = "camelCase")]

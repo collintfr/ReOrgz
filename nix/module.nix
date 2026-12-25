@@ -91,13 +91,23 @@ in
   };
 
   config = lib.mkIf cfg.enable {
+    # `sudo reorgz check` tries the settings, and `sudo reorgz pair` connects the app.
+    environment.systemPackages = [
+      (pkgs.writeShellScriptBin "reorgz" ''
+        case "''${1-}" in
+          check | pair) ;;
+          *) echo "Use: sudo reorgz check, or: sudo reorgz pair" >&2; exit 2 ;;
+        esac
+        exec ${lib.getExe cfg.package} "$1" ${settings} "''${@:2}"
+      '')
+    ];
     systemd.services.reorgz = {
       description = "Thoughty, the agent of ReOrgz";
       wantedBy = [ "multi-user.target" ];
       wants = [ "network-online.target" ];
       after = [ "network-online.target" ];
       serviceConfig = {
-        ExecStart = "${lib.getExe cfg.package} ${settings}";
+        ExecStart = "${lib.getExe cfg.package} run ${settings}";
         LoadCredential = lib.mapAttrsToList (name: file: "${name}:${file}") secrets;
         Restart = "on-failure";
         RestartSec = 10;

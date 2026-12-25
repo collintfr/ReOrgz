@@ -70,6 +70,10 @@ in
     machine.wait_for_open_port(8630)
     machine.fail("curl -sf http://127.0.0.1:8630/v1/state")
 
+    print(machine.succeed("reorgz check"))
+    assert "Token:   ${token}" in machine.succeed("reorgz pair --address http://100.64.0.1:8630")
+    machine.fail("su -s /bin/sh git -c 'reorgz pair --address http://100.64.0.1:8630'")
+
     act({"do": "say", "text": "Buy paint"})
     state = "curl -s -H 'Authorization: Bearer ${token}' http://127.0.0.1:8630/v1/state"
     machine.wait_until_succeeds(f"{state} | jq -e '.chat.phase == \"READY\" and .problem == \"\"'", timeout=60)

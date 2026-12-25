@@ -61,8 +61,7 @@ type Later<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 impl Runner {
     pub async fn start(config: &Config) -> Result<Arc<Runner>> {
         let settings = config.thoughty()?;
-        let key = config.model_key_file.as_deref().map(crate::config::secret).transpose()?.unwrap_or_default();
-        let model = Model::new(&settings.url, &settings.model, key)?;
+        let model = config.model()?;
         let data = config.data.clone();
         std::fs::create_dir_all(&data).with_context(|| format!("can't make {}", data.display()))?;
         let mut chat: Chat = files::read(&data.join("chat.json"))?.unwrap_or_default();

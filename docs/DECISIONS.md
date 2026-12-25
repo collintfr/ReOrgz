@@ -917,3 +917,12 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **Other option:** Letting the app change these settings too.
 - **To change it later:** Easy
 - **Status:** Approved
+
+### 110. Three commands set up the server and connect the app
+
+- **Choice:** `reorgz-server setup` asks for each setting, tries it and saves it. `check` tries a finished setup and says what to fix. `pair` shows a QR code with the server's address and token. On NixOS, `setup` points you to `services.reorgz`, and `sudo reorgz check` and `sudo reorgz pair` do the rest.
+- **Why:** You asked for a setup menu or Nix settings. With one place for the settings on each system, the two can't disagree.
+- **What changes:** The service now starts with `reorgz-server run`.
+- **Other option:** A settings page in the browser. It needs its own sign-in, and can't change what NixOS wrote.
+- **To change it later:** Easy
+- **Status:** Waiting for you

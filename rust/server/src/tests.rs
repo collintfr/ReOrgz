@@ -16,9 +16,11 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::net::TcpListener;
 
-use crate::config::Config;
+use crate::check;
+use crate::config::{Config, Git};
 use crate::notes::{Notes, Saved};
 use crate::runner::Runner;
+use crate::setup::{self, Answers};
 use crate::web;
 
 const TOKEN: &str = "a-token-that-is-long-enough";
@@ -196,6 +198,47 @@ async fn a_suggestion_expires_if_you_changed_its_note() {
     let status = |id: usize| state.chat.cards.iter().find(|c| c.id == id).unwrap().status;
     assert_eq!((CardStatus::Expired, CardStatus::Approved), (status(cards[0]), status(cards[1])));
     assert_eq!(format!("{mine}* New\n").as_bytes(), world.remote("home.org"));
+}
+
+#[tokio::test]
+async fn a_setup_works_as_saved_and_a_check_finds_what_is_wrong() {
+    let world = World::new().await;
+    let old: Config = toml::from_str(&world.config).unwrap();
+    let folder = world.dir.path().join("settings");
+    std::fs::create_dir(&folder).unwrap();
+    let answers = |git: Git| Answers {
+        listen: "100.64.0.1:8630".parse().unwrap(),
+        data: world.dir.path().join("new"),
+        git,
+        model_url: old.thoughty().unwrap().url,
+        model: "test".to_owned(),
+        model_key: "secret-key".to_owned(),
+        context_tokens: 65_536,
+    };
+    let file = setup::save(answers(old.git.clone()), &folder).unwrap();
+    let text = std::fs::read_to_string(&file).unwrap();
+    let config = Config::read(&file).unwrap();
+    let token = config.token().unwrap();
+    assert!(!text.contains("secret-key") && !text.contains(&token), "secrets belong in their own files");
+    assert_eq!(64, token.len());
+    for secret in ["settings.toml", "token", "model-key"] {
+        let mode = std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(folder.join(secret)).unwrap().permissions());
+        assert_eq!(0o600, mode & 0o777, "{secret}");
+    }
+    assert!(setup::save(answers(old.git.clone()), &folder).is_err(), "a second setup must not replace the first");
+
+    world.model_says(json!({ "tool_calls": [{ "index": 0, "id": "c", "function": { "name": "agenda", "arguments": "{}" } }] }));
+    assert!(check::model(&config.model().unwrap()).await.unwrap());
+    assert!(!check::model(&config.model().unwrap()).await.unwrap(), "this answer uses no tool");
+    let before = git(&world.dir.path().join("remote.git"), &["rev-parse", "main"]);
+    assert_eq!(1, check::git(&config.git, &config.data).await.unwrap());
+    assert_eq!(before, git(&world.dir.path().join("remote.git"), &["rev-parse", "main"]), "a check must not push");
+    let wrong = Git { branch: "other".to_owned(), ..config.git.clone() };
+    assert!(format!("{:#}", check::git(&wrong, &config.data).await.unwrap_err()).contains("no branch named"));
+
+    let shown = check::pair(&config, None).unwrap();
+    assert!(shown.contains("http://100.64.0.1:8630") && shown.contains(&token));
+    assert!(check::pair(&old, None).unwrap_err().to_string().contains("--address"), "a phone can't reach 127.0.0.1");
 }
 
 #[tokio::test]

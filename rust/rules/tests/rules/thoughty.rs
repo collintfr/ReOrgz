@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use orgzly::{DateTime, Document, Side, Way};
 use rules::alarms::{self, NotifyStyle, StopMethod};
-use rules::link::Plans;
+use rules::link::{Pairing, Plans};
 use rules::notebook::find;
 use rules::thoughty::tools::TOOLS;
 use rules::thoughty::wire::{Collector, read_text_calls, request};
@@ -675,6 +675,15 @@ fn reviews_run_on_schedule_and_a_reminder_starts_its_own_chat() {
     assert_eq!(runs.iter().map(|t| t.date).collect::<Vec<_>>(), (1..=9).map(days_on).collect::<Vec<_>>());
     assert!(reviews.iter().all(|t| t.time.hour() == 18) && runs.iter().all(|t| t.time.hour() == 7));
     assert_eq!((reminders, plans.coming), (vec![reminder], vec![]));
+}
+
+#[test]
+fn a_code_from_the_server_connects_the_app_and_other_codes_do_not() {
+    let pairing = Pairing { url: "http://100.64.0.1:8630".to_owned(), token: "ab#c=1".to_owned() };
+    assert_eq!(Pairing::parse(&format!(" {}\n", pairing.text())), Some(pairing));
+    for other in ["", "reorgz:", "https://example.com#x", "reorgz:ftp://a#b", "reorgz:http://#b", "reorgz:http://a#", "reorgz:http://a b#c"] {
+        assert_eq!(Pairing::parse(other), None, "{other}");
+    }
 }
 
 #[test]
