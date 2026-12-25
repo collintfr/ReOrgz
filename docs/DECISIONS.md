@@ -925,7 +925,7 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **What changes:** The service now starts with `reorgz-server run`.
 - **Other option:** A settings page in the browser. It needs its own sign-in, and can't change what NixOS wrote.
 - **To change it later:** Easy
-- **Status:** Waiting for you
+- **Status:** Approved
 
 ### 111. Thoughty leaves the app and runs only on your server
 
@@ -952,7 +952,7 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **What changes:** Thoughty can read notebooks that you had hidden until you copy that setting to the server. The app says so.
 - **Other option:** Sending the old chats and the hidden notebooks to the server too.
 - **To change it later:** Easy for now. The old chats stay in the app's folder, but nothing shows them.
-- **Status:** Waiting for you
+- **Status:** Approved
 
 ### 114. Undo takes back an approved change from the phone
 
@@ -960,7 +960,7 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **Why:** Undo works as before, and the Git history shows both steps.
 - **Other option:** Letting the server take back its commit. That fails once anything newer is there.
 - **To change it later:** Easy
-- **Status:** Waiting for you
+- **Status:** Approved
 
 ### 115. Voice notes stay on the phone for now
 
@@ -968,4 +968,4 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **Why:** The recording starts on the phone, and most people use the microphone on their keyboard.
 - **Other option:** Sending recordings through the server, so that the key is there too.
 - **To change it later:** Easy
-- **Status:** Waiting for you
+- **Status:** Approved
