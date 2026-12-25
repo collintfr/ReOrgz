@@ -17,7 +17,7 @@ use super::ids::{IdBook, hash};
 use super::tasks::{ScheduledTask, TaskChange};
 use super::when;
 use super::wire::{ToolCall, object, text};
-use crate::agenda::{self, DateKind, Scope};
+use crate::agenda::{self, AgendaDay, DateKind, Scope};
 use crate::alarms::{self, ALARM, ALARM_AT, ALARM_DAYS, ALARM_DISMISS, ALARM_LEAD, ALARM_OFF, ALARM_SNOOZE, ALARM_SOUND, DAYS, StopMethod, TAGS};
 use crate::notebook::{ARCHIVE_ENDING, EntryRef, Found, Notebook, find};
 use crate::objects;
@@ -323,7 +323,7 @@ impl<'a> Context<'a> {
                     Some(from) => when::parse(&from, None).ok_or("'from' isn't a date.")?.date,
                     None => self.now.date,
                 };
-                let days = a.number("days").unwrap_or(7).clamp(1, 60) as u32;
+                let days = a.number("days").unwrap_or(7).clamp(1, 60) as usize;
                 ToolResult::Info(short(agenda_text(self.notebooks, from, days, self.now.date, ids)))
             }
             "create_entry" => {
@@ -402,7 +402,7 @@ impl<'a> Context<'a> {
         let wanted = a.trimmed("notebook").unwrap_or_default();
         let is = |name: &str, wanted: &str| eq_ignore_case(name, wanted);
         let short = |n: &'a Notebook| n.name.strip_suffix(".org").unwrap_or(&n.name);
-        let named = self.notebooks.iter().find(|n| is(&n.name, &wanted) || is(short(n), &wanted) || is(n.label(), &wanted));
+        let named = self.notebooks.iter().find(|n| is(&n.name, &wanted) || is(short(n), &wanted) || is(&n.label(), &wanted));
         // Small models also write "home archive" or "home_archive".
         let archive = || {
             let name = format!("{}.org{ARCHIVE_ENDING}", &ARCHIVE_NAME.captures(&wanted)?[1]);
@@ -609,8 +609,8 @@ impl<'a> Context<'a> {
             let unknown =
                 |names: &[String], saved: &[String]| -> Vec<String> { names.iter().filter(|n| !saved.iter().any(|s| eq_ignore_case(s, n))).cloned().collect() };
             let missing = match &stop {
-                StopMethod::Code(name) => unknown(std::slice::from_ref(name), &self.setup.codes),
-                StopMethod::Items(names) => unknown(names, &self.setup.items),
+                StopMethod::Code { name } => unknown(std::slice::from_ref(name), &self.setup.codes),
+                StopMethod::Items { names } => unknown(names, &self.setup.items),
                 _ => Vec::new(),
             };
             if !missing.is_empty() {
@@ -726,10 +726,10 @@ fn stop_from(text: &str, setup: &Setup) -> Option<StopMethod> {
     let (kind, name) = (trim(kind).to_lowercase(), trim(name));
     let item = setup.items.iter().find(|i| eq_ignore_case(i, name));
     match (kind.as_str(), item, objects::find(name)) {
-        ("object", Some(item), None) => Some(StopMethod::Items(vec![item.clone()])),
-        ("item", None, Some(thing)) => Some(StopMethod::Thing(thing)),
+        ("object", Some(item), None) => Some(StopMethod::Items { names: vec![item.clone()] }),
+        ("item", None, Some(thing)) => Some(StopMethod::Thing { category: thing.to_owned() }),
         ("code" | "item", ..) | (_, _, None) => StopMethod::parse(Some(text)),
-        (_, _, Some(thing)) => Some(StopMethod::Thing(thing)),
+        (_, _, Some(thing)) => Some(StopMethod::Thing { category: thing.to_owned() }),
     }
 }
 
@@ -760,9 +760,9 @@ fn line(ids: &mut IdBook, n: &Notebook, index: usize, indent: bool) -> String {
     line
 }
 
-pub fn agenda_text(notebooks: &[Notebook], from: Date, days: u32, today: Date, ids: &mut IdBook) -> String {
+pub fn agenda_text(notebooks: &[Notebook], from: Date, days: usize, today: Date, ids: &mut IdBook) -> String {
     let mut blocks: Vec<String> = Vec::new();
-    for (day, items) in agenda::build(notebooks, &Scope::new(from, days, today)) {
+    for AgendaDay { day, items } in agenda::build(notebooks, &Scope::new(from, days, today)) {
         if items.is_empty() {
             continue;
         }
@@ -776,7 +776,7 @@ pub fn agenda_text(notebooks: &[Notebook], from: Date, days: u32, today: Date, i
                 DateKind::Event => "event",
             };
             let state = i.entry.state().map_or(String::new(), |s| format!("{s} "));
-            let late = match (i.days_late(), i.days_left()) {
+            let late = match (i.days_late, i.days_left) {
                 (late, _) if late > 0 => format!(" ({late} days late)"),
                 (_, left) if left > 0 => format!(" (due in {left} days)"),
                 _ => String::new(),

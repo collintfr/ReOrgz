@@ -4,13 +4,18 @@ use std::collections::HashMap;
 
 use orgzly::text::trim_end;
 use orgzly::{Document, Entry};
+use serde::{Deserialize, Serialize};
 
 use crate::colors::NOTEBOOKS;
 
 pub(crate) const ARCHIVE_ENDING: &str = "_archive";
+/// The settings in the file that hold the look that the user picked.
+pub const COLOR: &str = "REORGZ_COLOR";
+pub const ICON: &str = "REORGZ_ICON";
 
 /// An org file. `name` is its path inside the notebooks folder, such as "home/bills.org".
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
 pub struct Notebook {
     pub name: String,
     pub doc: Document,
@@ -18,13 +23,16 @@ pub struct Notebook {
 
 /// Points to an entry even after other entries move. `copy` tells apart entries that have the
 /// same titles above them.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
 pub struct EntryRef {
     pub notebook: String,
     pub path: Vec<String>,
+    #[serde(default)]
     pub copy: usize,
 }
 
+#[cfg_attr(feature = "phone", uniffi::export)]
 impl EntryRef {
     /// A short name for the agent and for Android, which need plain text.
     pub fn handle(&self) -> String {
@@ -38,12 +46,15 @@ impl EntryRef {
         }
         digits.iter().map(|&d| char::from(d)).collect()
     }
+}
 
+impl EntryRef {
     pub fn title(&self) -> &str {
         self.path.last().map_or("", String::as_str)
     }
 }
 
+#[cfg_attr(feature = "phone", uniffi::export)]
 impl Notebook {
     pub fn is_archive(&self) -> bool {
         self.name.ends_with(ARCHIVE_ENDING)
@@ -51,16 +62,17 @@ impl Notebook {
 
     /// The color that the user picked.
     pub fn color(&self) -> Option<String> {
-        self.doc.setting("REORGZ_COLOR").map(str::to_lowercase).filter(|c| NOTEBOOKS.iter().any(|n| n.0 == c))
+        self.doc.setting(COLOR).map(str::to_lowercase).filter(|c| NOTEBOOKS.iter().any(|n| n.0 == c))
     }
 
     /// The icon that the user picked.
     pub fn icon(&self) -> Option<String> {
-        self.doc.setting("REORGZ_ICON").map(str::to_lowercase)
+        self.doc.setting(ICON).map(str::to_lowercase)
     }
 
-    pub fn label(&self) -> &str {
-        self.doc.title().unwrap_or(self.name.strip_suffix(".org").unwrap_or(&self.name))
+    /// The name that the user sees.
+    pub fn label(&self) -> String {
+        self.doc.title().unwrap_or(self.name.strip_suffix(".org").unwrap_or(&self.name)).to_owned()
     }
 
     pub fn entry_ref(&self, index: usize) -> EntryRef {

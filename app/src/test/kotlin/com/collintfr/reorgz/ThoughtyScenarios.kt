@@ -1,10 +1,10 @@
 package com.collintfr.reorgz
 
-import com.collintfr.reorgz.core.thoughty.Phase
-import com.collintfr.reorgz.core.thoughty.ThoughtySettings
+import com.collintfr.orgzly.*
+import com.collintfr.reorgz.core.*
+import com.collintfr.reorgz.data.*
 import com.collintfr.reorgz.data.Secrets
 import com.collintfr.reorgz.ui.Place
-import com.collintfr.reorgz.core.EntryRef
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
@@ -24,7 +24,7 @@ class ThoughtyScenarios : Scenario() {
     private val start = "* One\n* TODO Call :phone:\nDEADLINE: ${stamp(today)}\nAsk about the car.\nBring the keys.\n"
     private fun update(id: String, i: Int): String {
         val arguments = buildJsonObject {
-            put("id", EntryRef("home.org", listOf("Call")).handle)
+            put("id", EntryRef("home.org", listOf("Call"), 0).handle())
             put("title", "Call Ana"); put("deadline", "${today.plusDays(2)} 10:00"); put("body", "Ask about the trip.\nBring the keys.")
             putJsonArray("tags") { add("family") }
         }.toString()
@@ -36,7 +36,7 @@ class ThoughtyScenarios : Scenario() {
         MockWebServer().use { server ->
             server.start()
             val address = server.url("/v1").toString()
-            graph.settings.update { it.copy(thoughty = ThoughtySettings(url = address)) }
+            graph.settings.update { it.copy(thoughty = defaultThoughty().copy(url = address)) }
             graph.secrets[Secrets.MODEL] = "old key"
             open("home.org" to start)
             screen.runOnIdle { ui.root(Place.ThoughtySetup) }
@@ -84,7 +84,7 @@ class ThoughtyScenarios : Scenario() {
         MockWebServer().use { server ->
             server.start()
             graph.alarms.saveCode(com.collintfr.reorgz.alarm.SavedCode("Kitchen", "123"))
-            graph.settings.update { it.copy(thoughty = ThoughtySettings(url = server.url("/v1").toString(), model = "test")) }
+            graph.settings.update { it.copy(thoughty = defaultThoughty().copy(url = server.url("/v1").toString(), model = "test")) }
             open("home.org" to start)
             screen.runOnIdle { ui.root(Place.Thoughty) }
             fun say(text: String) { type("Ask Thoughty", text); tapIcon("Send") }
@@ -118,7 +118,7 @@ class ThoughtyScenarios : Scenario() {
             picture("chat-list")
             tap("Wake me at 7")
             see("Canceled: Wake up")
-            until("The first chat isn't open") { graph.thoughty.state.value.title == "Wake me at 7" && graph.thoughty.past.value.size == 2 }
+            until("The first chat isn't open") { chatTitle(graph.thoughty.state.value) == "Wake me at 7" && graph.thoughty.past.value.size == 2 }
 
             // The first chat goes on, and "Try again" asks the same thing once more.
             server.enqueue(stream("""{"choices":[{"delta":{"content":"Still nothing to do."}}]}"""))
@@ -154,7 +154,7 @@ class ThoughtyScenarios : Scenario() {
     fun `Thoughty schedules a task that you approve, and each run gets its own chat`() {
         MockWebServer().use { server ->
             server.start()
-            graph.settings.update { it.copy(thoughty = ThoughtySettings(url = server.url("/v1").toString(), model = "test")) }
+            graph.settings.update { it.copy(thoughty = defaultThoughty().copy(url = server.url("/v1").toString(), model = "test")) }
             open("home.org" to "* TODO Call Ana\n")
             screen.runOnIdle { ui.root(Place.Thoughty) }
             server.enqueue(stream("""{"choices":[{"delta":{"tool_calls":[${call("s", "schedule_task", """{"name":"Morning plan","prompt":"Plan my day","at":"${today.plusDays(1)} 07:00 ++1d"}""")}]}}]}"""))
@@ -186,8 +186,8 @@ class ThoughtyScenarios : Scenario() {
             val chat = runBlocking { graph.thoughty.run(graph.settings.value.tasks.single())!! }
             assertEquals(open.messages, graph.thoughty.state.value.messages)
             assertTrue("Plan my day well" in server.takeRequest().body!!.utf8())
-            graph.timers.tick(graph.settings.value.tasks.single().next!!.plusMinutes(1))
-            assertTrue(graph.settings.value.tasks.single().let { it.last != null && it.next!! > it.last!! })
+            graph.timers.tick(graph.settings.value.tasks.single().next()!!.plusMinutes(1))
+            assertTrue(graph.settings.value.tasks.single().let { it.last != null && it.next()!! > it.last!! })
             screen.runOnIdle { ui.root(Place.Thoughty) }
             tapIcon("Past chats")
             see("Scheduled")
@@ -203,7 +203,7 @@ class ThoughtyScenarios : Scenario() {
             server.enqueue(stream("""{"choices":[{"delta":{"content":"Here are four tasks.","tool_calls":[${add("a", 0, "Buy paint")},${add("b", 1, "Sell car")},${update("c", 2)},${add("d", 3, "Buy a boat")}]}}]}"""))
             server.enqueue(stream("""{"choices":[{"delta":{"content":"Pick the ones you like."}}]}"""))
             repeat(3) { server.enqueue(stream("""{"choices":[{"delta":{"content":"Fine."}}]}""")) }
-            graph.settings.update { it.copy(thoughty = ThoughtySettings(url = server.url("/v1").toString(), model = "test")) }
+            graph.settings.update { it.copy(thoughty = defaultThoughty().copy(url = server.url("/v1").toString(), model = "test")) }
             graph.secrets[Secrets.MODEL] = "key"
             open("home.org" to start)
             screen.runOnIdle { ui.root(Place.Thoughty) }
@@ -217,7 +217,7 @@ class ThoughtyScenarios : Scenario() {
 
             fun act(title: String, change: suspend (Int) -> Unit) { val id = graph.thoughty.state.value.openCards.first { title in it.change!!.after }.id; kotlinx.coroutines.runBlocking { change(id) } }
             picture("thoughty-cards")
-            act("Sell car") { graph.thoughty.send(com.collintfr.reorgz.core.thoughty.ChatEvent.Reject(it, "I need the car")) }
+            act("Sell car") { graph.thoughty.send(ChatEvent.Reject(it, "I need the car")) }
             until("Thoughty didn't answer") { graph.thoughty.state.value.phase == Phase.READY && server.requestCount >= 3 }
             assertTrue("I need the car" in server.takeRequest().body!!.utf8())
             tapIcon("Buy a boat")

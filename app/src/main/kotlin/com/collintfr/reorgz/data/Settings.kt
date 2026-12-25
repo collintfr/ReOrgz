@@ -1,12 +1,9 @@
 package com.collintfr.reorgz.data
 
-import com.collintfr.reorgz.core.thoughty.ScheduledTask
+import com.collintfr.orgzly.*
+import com.collintfr.reorgz.core.*
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
-import com.collintfr.reorgz.core.Moment
-import com.collintfr.reorgz.core.ReminderSettings
-import com.collintfr.reorgz.core.thoughty.SentReminder
-import com.collintfr.reorgz.core.thoughty.ThoughtySettings
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
@@ -50,7 +47,7 @@ data class AppSettings(
     val comingDays: Int = 14, val comingOpen: Boolean = true, val showText: Boolean = true,
     val agendaDone: Boolean = false, val calendarDone: Boolean = false,
     val weekStartsMonday: Boolean = true,
-    val reminders: ReminderSettings = ReminderSettings(), val thoughty: ThoughtySettings = ThoughtySettings(),
+    val reminders: SavedReminders = defaultReminders(), val thoughty: SavedThoughty = defaultThoughty(),
     val webDav: WebDavSettings = WebDavSettings(), val git: GitSettings = GitSettings(), val syncthing: SyncthingSettings = SyncthingSettings(),
     val syncMinutes: Int = 30, val checkUpdates: Boolean = true,
     val recentTags: List<String> = emptyList(),
@@ -58,8 +55,8 @@ data class AppSettings(
     val widgets: Map<Int, WidgetLook> = emptyMap(),
     val lastSummary: Moment? = null, val lastReview: Moment? = null,
     /** Reminders from Thoughty that are still to come. */
-    val coming: List<SentReminder> = emptyList(),
-    val tasks: List<ScheduledTask> = emptyList(),
+    val coming: List<SavedSentReminder> = emptyList(),
+    val tasks: List<SavedTask> = emptyList(),
 )
 
 /** Locks and unlocks small pieces of data. */

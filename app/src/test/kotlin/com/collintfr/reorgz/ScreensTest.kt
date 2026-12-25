@@ -1,9 +1,8 @@
 package com.collintfr.reorgz
 
-import com.collintfr.reorgz.core.EntryRef
-import com.collintfr.reorgz.core.find
-import com.collintfr.reorgz.core.ref
-import com.collintfr.reorgz.core.thoughty.Card
+import com.collintfr.orgzly.*
+import com.collintfr.reorgz.core.*
+import com.collintfr.reorgz.data.*
 import com.collintfr.reorgz.data.SavedSearch
 import com.collintfr.reorgz.data.ThemeMode
 import com.collintfr.reorgz.ui.Place
@@ -44,7 +43,7 @@ class ScreensTest : Scenario() {
     private fun tour(theme: ThemeMode, name: String) {
         graph.settings.update { it.copy(theme = theme, searches = listOf(SavedSearch("Errands", "t.errand"))) }
         open("home.org" to home, "work.org" to work)
-        val rent = EntryRef("home.org", listOf("Bills", "Pay rent"))
+        val rent = EntryRef("home.org", listOf("Bills", "Pay rent"), 0)
         listOf(
             "agenda" to Place.Agenda, "calendar" to Place.Calendar(), "notebooks" to Place.Notebooks, "outline" to Place.Outline("home.org"), "note" to Place.Note(rent),
             "editor" to Place.Editor("home.org"), "search" to Place.Search("it.todo"), "thoughty" to Place.Thoughty, "sync" to Place.Sync, "webdav" to Place.WebDavSetup,

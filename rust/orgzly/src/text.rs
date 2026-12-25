@@ -1,4 +1,4 @@
-//! Text rules that match the Kotlin library. Rust and Java differ on what counts as a space, how
+//! Text rules that match Kotlin. Rust and Java differ on what counts as a space, how
 //! to ignore case, where a line ends and how long a text is. Those differences would change files.
 
 use std::cmp::Ordering;

@@ -5,7 +5,7 @@ use std::sync::LazyLock;
 use orgzly::text::{compile, lines, trim};
 use regex::Regex;
 use semver::Version;
-use serde::{Deserialize, Deserializer};
+use serde::{Deserialize, Deserializer, Serialize};
 
 /// Reads a version such as "v1.2.3". A test version such as "1.2.3-beta" doesn't count.
 pub fn version(text: &str) -> Option<Version> {
@@ -15,7 +15,8 @@ pub fn version(text: &str) -> Option<Version> {
 }
 
 /// A newer app. `sha256` is empty if GitHub doesn't give it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
 pub struct Update {
     pub version: String,
     pub notes: String,

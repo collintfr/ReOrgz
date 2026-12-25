@@ -12,6 +12,7 @@ use crate::time::{Date, DateTime, Time};
 const DAY_NAMES: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "phone", derive(uniffi::Enum))]
 pub enum TimeUnit {
     Hour,
     Day,
@@ -38,6 +39,7 @@ impl TimeUnit {
 
 /// What happens to a repeating date when you finish the task.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "phone", derive(uniffi::Enum))]
 pub enum RepeatKind {
     /// "+": move the date by one step, even if the result is in the past.
     FromDate,
@@ -59,6 +61,7 @@ impl RepeatKind {
 
 /// `habit_limit` keeps the "/3d" part of a habit such as ".+2d/3d".
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
 pub struct Repeater {
     pub kind: RepeatKind,
     pub value: i32,
@@ -75,6 +78,7 @@ impl fmt::Display for Repeater {
 
 /// "-3d" warns before a deadline or delays a scheduled task. "--3d" does so only the first time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
 pub struct Delay {
     pub first_only: bool,
     pub value: i32,
@@ -88,6 +92,8 @@ impl fmt::Display for Delay {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
+#[cfg_attr(feature = "phone", uniffi::export(Display))]
 pub struct Timestamp {
     pub date: Date,
     pub time: Option<Time>,
@@ -275,6 +281,7 @@ impl fmt::Display for Timestamp {
 
 /// Two dates joined by "--".
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
 pub struct TimeRange {
     pub from: Timestamp,
     pub to: Option<Timestamp>,

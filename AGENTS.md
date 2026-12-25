@@ -27,9 +27,9 @@ Run every command through it:
     nix run .#build      # build the app
     nix run .#test       # run all tests and checks
     nix run .#rust       # check only the Rust code
-    nix run .#compare    # compare the Rust code with the Kotlin code
-    nix run .#fuzz       # look for rare differences, until you stop it
-    nix run .#mutate     # find tests that catch nothing
+    nix run .#fuzz       # try the Rust code on many new random cases
+    nix build .#server   # build the server
+    nix build .#checks.x86_64-linux.server  # test the server on a NixOS machine
     nix run .#install    # install the app on a connected phone
     nix run .#setup-key  # make the signing key and give it to GitHub
 
@@ -39,13 +39,14 @@ Use a well-kept library before you write your own code.
 
 ## 3. Keep logic pure
 
-- `:liborgzly` parses and edits org text. `:core` makes decisions. Both are pure Kotlin.
-- `rust/orgzly` is the Rust copy of `:liborgzly`, and `rust/rules` is the Rust copy of `:core`. The
-  server will use them, and later the app. Until the app does, change both copies together. `nix run
-  .#compare` checks that they match.
-- `:app` is a thin outer layer. It reads files, calls the network and talks to Android.
+- `rust/orgzly` parses and edits org text. `rust/rules` makes decisions. Both are pure Rust, and the
+  app and the server share them.
+- `rust/phone` builds them into one library for Android. UniFFI writes the Kotlin code that calls it.
+- `rust/server` runs Thoughty on the user's own server. It is a thin outer layer too. See `docs/SERVER.md`.
+- `:app` is a thin outer layer in Kotlin. It reads files, calls the network and talks to Android.
+- Each call from Kotlin into Rust copies its data. In a list, ask once for all rows, not once for each.
 - Pure code takes the time and random values as inputs. `./gradlew checkPurity` checks this.
-- A decision that needs a test belongs in `:core` or `:liborgzly`, not in `:app`.
+- A decision that needs a test belongs in `rust/rules` or `rust/orgzly`, not in `:app`.
 
 ## 4. Choose the right test
 

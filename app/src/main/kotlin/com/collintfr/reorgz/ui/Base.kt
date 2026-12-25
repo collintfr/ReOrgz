@@ -70,9 +70,9 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.collintfr.reorgz.Graph
 import com.collintfr.reorgz.R
-import com.collintfr.reorgz.core.EntryRef
-import com.collintfr.reorgz.core.LinkTarget
-import com.collintfr.reorgz.core.Links
+import com.collintfr.orgzly.*
+import com.collintfr.reorgz.core.*
+import com.collintfr.reorgz.data.*
 import androidx.core.net.toUri
 import com.collintfr.reorgz.data.AppSettings
 import com.collintfr.reorgz.data.ThemeMode
@@ -131,11 +131,11 @@ class Ui(val graph: Graph, val context: Context, val scope: CoroutineScope) {
     }
     /** Opens an org link from the notebook [from]. */
     fun open(link: String, from: String) {
-        when (val t = Links.resolve(link, from, graph.notes.notebooks.value)) {
-            is LinkTarget.Note -> go(Place.Note(t.ref))
-            is LinkTarget.Book -> go(Place.Outline(t.name))
-            is LinkTarget.Web -> view(Intent(Intent.ACTION_VIEW, t.address.toUri()))
-            is LinkTarget.File -> graph.folder?.share(t.name)?.let { view(Intent(Intent.ACTION_VIEW).setDataAndType(it, context.contentResolver.getType(it)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) } ?: say(R.string.link_gone)
+        when (val t = resolveLink(link, from, graph.notes.notebooks.value)) {
+            is LinkTarget.Note -> go(Place.Note(t.v1))
+            is LinkTarget.Book -> go(Place.Outline(t.v1))
+            is LinkTarget.Web -> view(Intent(Intent.ACTION_VIEW, t.v1.toUri()))
+            is LinkTarget.File -> graph.folder?.share(t.v1)?.let { view(Intent(Intent.ACTION_VIEW).setDataAndType(it, context.contentResolver.getType(it)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) } ?: say(R.string.link_gone)
             null -> say(R.string.link_gone)
         }
     }

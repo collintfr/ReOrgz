@@ -51,10 +51,10 @@ import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBars
 import com.collintfr.reorgz.Graph
 import com.collintfr.reorgz.R
-import com.collintfr.reorgz.core.thoughty.ChatKind
+import com.collintfr.orgzly.*
+import com.collintfr.reorgz.core.*
+import com.collintfr.reorgz.data.*
 import com.collintfr.reorgz.app
-import com.collintfr.reorgz.core.find
-import com.collintfr.reorgz.core.ref
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
@@ -113,7 +113,7 @@ fun ReOrgz(graph: Graph, incoming: MutableStateFlow<Intent?> = MutableStateFlow(
         if (!settings.ready) return@LaunchedEffect
         i.getStringExtra(MainActivity.OPEN)?.let { handle ->
             graph.notes.loaded.first { it }
-            graph.notes.notebooks.value.find(handle)?.let { ui.root(Place.Agenda); ui.go(Place.Note(it.notebook.ref(it.index))) } ?: ui.say(R.string.note_gone)
+            graph.notes.notebooks.value.let { findHandle(it, handle) }?.let { ui.root(Place.Agenda); ui.go(Place.Note(it)) } ?: ui.say(R.string.note_gone)
         }
         i.getStringExtra(MainActivity.DAY)?.let { ui.root(Place.Calendar(LocalDate.parse(it))) }
         when (i.getStringExtra(MainActivity.SCREEN)) {

@@ -1,0 +1,838 @@
+use std::collections::BTreeMap;
+
+use orgzly::{DateTime, Document, Side, Way};
+use rules::alarms::{self, NotifyStyle, StopMethod};
+use rules::link::Plans;
+use rules::notebook::find;
+use rules::thoughty::tools::TOOLS;
+use rules::thoughty::wire::{Collector, read_text_calls, request};
+use rules::thoughty::*;
+use serde_json::{Value, json};
+
+use crate::make::{Make, at, each};
+use crate::{Notebook, book, days_on, named, notebook, now, own, today};
+
+const HOME: &str = "* TODO Pay rent\nDEADLINE: <2026-12-20 Sun +1m>\n* TODO Call Ann\n* Ideas\n** Garden\n";
+
+fn test_settings() -> Settings {
+    Settings { model: "test".to_owned(), ..Settings::default() }
+}
+
+fn call(name: &str, arguments: Value) -> ToolCall {
+    ToolCall { id: format!("c-{name}"), name: name.to_owned(), arguments: arguments.to_string() }
+}
+
+fn has(text: &str, part: &str) {
+    assert!(text.contains(part), "{part:?} isn't in {text:?}");
+}
+
+/// What the app sent to the model.
+struct Sent {
+    system: String,
+    messages: Vec<Message>,
+    native_tools: bool,
+}
+
+/// Plays the part of the app: keeps the notebooks and does what Thoughty decides.
+struct App {
+    books: Vec<Notebook>,
+    settings: Settings,
+    setup: Setup,
+    chat: Chat,
+    now: DateTime,
+    sent: Vec<Sent>,
+    reminders: Vec<SentReminder>,
+}
+
+impl App {
+    fn new(books: Vec<Notebook>, settings: Settings) -> App {
+        let setup = Setup { codes: own(&["Kitchen"]), items: own(&["Pills"]), ..Setup::default() };
+        App { books, settings, setup, chat: Chat::default(), now: now(), sent: Vec::new(), reminders: Vec::new() }
+    }
+
+    fn home() -> App {
+        App::new(vec![book(HOME)], test_settings())
+    }
+
+    fn thoughty(&self) -> Thoughty<'_> {
+        Thoughty { notebooks: &self.books, settings: &self.settings, now: self.now, setup: &self.setup }
+    }
+
+    fn send(&mut self, event: ChatEvent) -> Vec<ChatEffect> {
+        let (next, effects) = self.thoughty().step(&self.chat, event);
+        // The app can close after any step, so the chat must read back the same.
+        self.chat = serde_json::from_str(&serde_json::to_string(&next).unwrap()).unwrap();
+        assert_eq!(self.chat, next);
+        for effect in effects.clone() {
+            match effect {
+                ChatEffect::CallModel { system, messages, native_tools } => self.sent.push(Sent { system, messages, native_tools }),
+                ChatEffect::Remind(reminder) => self.reminders.push(reminder),
+                ChatEffect::Schedule(change) => self.setup.tasks = with(std::mem::take(&mut self.setup.tasks), change),
+                ChatEffect::Write(documents) => {
+                    for (name, doc) in documents {
+                        self.books.retain(|n| n.name != name);
+                        self.books.push(Notebook { name, doc });
+                    }
+                }
+            }
+        }
+        effects
+    }
+
+    fn say(&mut self, text: &str) {
+        self.send(ChatEvent::Said { text: text.to_owned(), note: String::new(), review: false });
+    }
+
+    /// Starts a new turn.
+    fn ask(&mut self, text: &str) {
+        self.send(ChatEvent::Stop);
+        self.say(text);
+    }
+
+    fn model(&mut self, text: &str, calls: Vec<ToolCall>) {
+        self.send(ChatEvent::Replied(Reply { text: text.to_owned(), calls, ..Reply::default() }));
+    }
+
+    /// What the model hears after one call in a new turn.
+    fn answer(&mut self, name: &str, arguments: Value) -> String {
+        self.ask("x");
+        self.model("", vec![call(name, arguments)]);
+        self.chat.messages.iter().rfind(|m| m.role == Role::Tool).unwrap().text.clone()
+    }
+
+    fn approve(&mut self, card: usize) -> Vec<ChatEffect> {
+        self.send(ChatEvent::Approve { card, edited: None })
+    }
+
+    fn approve_many(&mut self, approve: &[usize], reject: &[usize]) -> Vec<ChatEffect> {
+        let approve = approve.iter().map(|&card| Approval { card, edited: None }).collect();
+        self.send(ChatEvent::ApproveMany { approve, reject: reject.to_vec() })
+    }
+
+    fn open(&self) -> Vec<usize> {
+        self.chat.open_cards().map(|c| c.id).collect()
+    }
+
+    fn statuses(&self) -> Vec<CardStatus> {
+        self.chat.cards.iter().map(|c| c.status).collect()
+    }
+
+    /// The only open card, which must be a change to a note.
+    fn change(&self) -> Change {
+        let cards: Vec<&Card> = self.chat.open_cards().collect();
+        let [Card { asks: Asks::Edit(change), .. }] = cards[..] else { panic!("{cards:?}") };
+        change.clone()
+    }
+
+    fn ids(&self) -> Vec<String> {
+        self.books.iter().flat_map(|n| (0..n.doc.entries().len()).map(|i| n.entry_ref(i).handle())).collect()
+    }
+
+    fn id(&self, title: &str) -> String {
+        let of = |n: &Notebook| n.doc.entries().iter().position(|e| e.title() == title).map(|i| n.entry_ref(i).handle());
+        self.books.iter().find_map(of).unwrap()
+    }
+
+    fn text(&self, name: &str) -> String {
+        self.books.iter().find(|n| n.name == name).unwrap().doc.text()
+    }
+
+    fn texts(&self) -> BTreeMap<String, String> {
+        self.books.iter().map(|n| (n.name.clone(), n.doc.text())).collect()
+    }
+
+    /// The last words that the model reads.
+    fn heard(&self) -> &str {
+        &self.sent.last().unwrap().messages.last().unwrap().text
+    }
+}
+
+fn any_call(m: &mut Make, app: &App) -> ToolCall {
+    let mut ids = app.ids();
+    ids.push("nothere".to_owned());
+    let parents = [own(&["", ""]), ids.clone()].concat();
+    let mut names: Vec<&str> = TOOLS.iter().map(|t| t.name).collect();
+    names.push("no_such_tool");
+    let arguments = json!({
+        "id": m.of(&ids), "notebook": m.of(&["home", "work.org", "none"]), "parent_id": m.of(&parents), "title": m.of(&["New", ""]),
+        "state": m.of(&["TODO", "done", "HMM", ""]), "deadline": m.of(&["2026-12-30", "", "soon"]), "body": "text\n* line",
+        "query": m.of(&["it.todo", "Pay"]), "text": "Hello", "question": "Why?", "name": m.of(&["Plan", "Review"]), "prompt": "Plan",
+        "at": m.of(&["in 5 min", "2027-01-01 08:00 ++1d", "soon"]),
+    });
+    call(m.of(&names), arguments)
+}
+
+#[test]
+fn notes_change_only_when_you_approve_and_a_hidden_notebook_stays_hidden() {
+    each(600, |m| {
+        let books = vec![notebook(m, "home.org"), notebook(m, "work.org"), notebook(m, "secret.org")];
+        let mut app = App::new(books, Settings { hidden_notebooks: own(&["secret"]), ..test_settings() });
+        for _ in 0..12 {
+            let card = 1 + m.below(7);
+            let event = match m.below(9) {
+                0 | 1 => ChatEvent::Said { text: "Hi".to_owned(), note: String::new(), review: false },
+                2..=4 => ChatEvent::Replied(Reply { text: m.of(&["", "ok"]).to_owned(), calls: m.many(0, 3, |m| any_call(m, &app)), ..Reply::default() }),
+                5 if m.chance(50) => ChatEvent::Approve { card, edited: None },
+                5 => {
+                    let approve = m.many(3, 3, |m| Approval { card: 1 + m.below(7), edited: None });
+                    ChatEvent::ApproveMany { approve, reject: m.many(2, 2, |m| 1 + m.below(7)) }
+                }
+                6 => ChatEvent::Reject { card, reason: m.of(&["", "No"]).to_owned() },
+                7 => m.of(&[ChatEvent::Stop, ChatEvent::Retry, ChatEvent::Failed("x".to_owned()), ChatEvent::NoToolSupport, ChatEvent::Clear]),
+                _ => ChatEvent::Answer { card, text: "Because".to_owned() },
+            };
+            let approved = match &event {
+                ChatEvent::Approve { card, .. } => vec![*card],
+                ChatEvent::ApproveMany { approve, .. } => approve.iter().map(|a| a.card).collect(),
+                _ => Vec::new(),
+            };
+            let waiting: Vec<Card> = app.chat.open_cards().cloned().collect();
+            for effect in app.send(event) {
+                match effect {
+                    ChatEffect::Write(documents) => {
+                        assert!(waiting.iter().any(|c| approved.contains(&c.id) && matches!(c.asks, Asks::Edit(_))));
+                        assert!(documents.keys().all(|name| !name.starts_with("secret")));
+                    }
+                    ChatEffect::Schedule(_) => assert!(waiting.iter().any(|c| approved.contains(&c.id) && matches!(c.asks, Asks::Task(_)))),
+                    _ => {}
+                }
+            }
+            assert!(app.reminders.len() <= app.settings.reminders_per_day && app.chat.steps < app.settings.max_steps);
+        }
+        assert!(app.sent.iter().all(|s| !s.system.contains("secret") && s.messages.iter().all(|m| !m.text.contains("secret"))));
+    });
+}
+
+#[test]
+fn approving_a_batch_does_the_same_as_approving_each_change_alone() {
+    each(500, |m| {
+        let mut app = App::new(vec![notebook(m, "home.org"), notebook(m, "work.org")], test_settings());
+        app.say("Hi");
+        let calls = m.many(5, 5, |m| any_call(m, &app));
+        app.model("", calls);
+        let (chat, books, tasks) = (app.chat.clone(), app.books.clone(), app.setup.tasks.clone());
+        let cards = app.chat.open_cards().filter(|c| !matches!(c.asks, Asks::Question { .. })).map(|c| c.id);
+        let (yes, no): (Vec<usize>, Vec<usize>) = cards.partition(|_| m.chance(70));
+        let effects = app.approve_many(&yes, &no);
+        assert!(effects.iter().filter(|e| matches!(e, ChatEffect::Write(_))).count() <= 1);
+        let together = (app.texts(), app.chat.cards.clone());
+        (app.chat, app.books, app.setup.tasks) = (chat, books, tasks);
+        yes.iter().for_each(|&card| drop(app.approve(card)));
+        no.iter().for_each(|&card| drop(app.send(ChatEvent::Reject { card, reason: String::new() })));
+        assert_eq!((app.texts(), &app.chat.cards), (together.0, &together.1));
+        // A card also closes if an approved one deleted its note.
+        assert!(app.chat.cards.iter().filter(|c| no.contains(&c.id)).all(|c| matches!(c.status, CardStatus::Rejected | CardStatus::Expired)));
+    });
+}
+
+#[test]
+fn a_preview_shows_every_part_of_a_change() {
+    each(500, |m| {
+        let (a, b) = (notebook(m, "a").doc.entries()[0].clone(), notebook(m, "b").doc.entries()[0].clone());
+        let p = Preview::between(&a, &b);
+        assert!(Preview::between(&a, &a).is_empty());
+        for (face, e) in [(&p.old, &a), (&p.new, &b)] {
+            assert_eq!((face.title.as_str(), face.state.as_deref(), &face.start, &face.due), (e.title(), e.state(), &e.scheduled(), &e.deadline()));
+        }
+        let tags = |skip| p.tags.iter().filter(|t| t.side != skip).map(|t| t.tag.clone()).collect::<Vec<_>>();
+        let mut wanted = b.tags().to_vec();
+        let mut new = tags(Side::Removed);
+        wanted.sort();
+        new.sort();
+        assert_eq!((tags(Side::Added).as_slice(), new), (a.tags(), wanted));
+        let text: Vec<&str> = p.text.iter().filter(|l| l.side != Side::Removed).map(|l| l.text.as_str()).collect();
+        assert_eq!(text.join("\n").trim(), b.text().trim());
+        for name in ["ALARM_LEAD", "ALARM_DAYS"] {
+            assert_eq!(a.property(name) != b.property(name), p.properties.iter().any(|c| c.name == name && c.old != c.new));
+        }
+    });
+}
+
+#[test]
+fn three_suggestions_one_rejected_with_a_reason() {
+    let mut app = App::home();
+    app.say("Move my tasks to Friday");
+    app.model(
+        "",
+        vec![
+            call("update_entry", json!({"id": app.id("Pay rent"), "deadline": "2026-12-25 +1m"})),
+            call("update_entry", json!({"id": app.id("Call Ann"), "scheduled": "2026-12-25 10:00"})),
+            call("create_entry", json!({"notebook": "home", "parent_id": app.id("Ideas"), "title": "Trip", "state": "TODO", "body": "Ask Bo"})),
+        ],
+    );
+    assert_eq!(app.text("home.org"), HOME);
+    app.model("Here are three suggestions.", vec![]);
+    assert_eq!(app.chat.phase, Phase::Ready);
+    app.approve(1);
+    app.approve(3);
+    let count = app.sent.len();
+    app.send(ChatEvent::Reject { card: 2, reason: "Ann is away".to_owned() });
+    assert_eq!(app.sent.len(), count + 1);
+    has(app.heard(), "Ann is away");
+    assert_eq!(app.text("home.org"), "* TODO Pay rent\nDEADLINE: <2026-12-25 Fri +1m>\n* TODO Call Ann\n* Ideas\n** Garden\n** TODO Trip\nAsk Bo\n");
+}
+
+#[test]
+fn a_suggestion_keeps_your_own_change_and_expires_only_if_both_changed_the_same_part() {
+    let mut app = App::home();
+    app.say("Finish it");
+    app.model("", vec![call("update_entry", json!({"id": app.id("Call Ann"), "state": "DONE"}))]);
+    has(&app.change().after, "CLOSED: [2026-12-23 Wed 10:00]");
+    app.books = vec![book(&HOME.replace("Call Ann\n", "Call Ann\nShe moved\n"))];
+    app.approve(1);
+    has(&app.text("home.org"), "* DONE Call Ann\nCLOSED: [2026-12-23 Wed 10:00]\nShe moved\n");
+
+    let calls = vec![call("update_entry", json!({"id": app.id("Pay rent"), "deadline": "2026-12-30"})), call("delete_entry", json!({"id": app.id("Ideas")}))];
+    app.model("", calls);
+    let changed = app.text("home.org").replace("12-20 Sun", "12-21 Mon").replace("Garden\n", "Garden\nNew plan\n");
+    app.books = vec![book(&changed)];
+    app.approve_many(&[2, 3], &[]);
+    assert_eq!(app.statuses(), [CardStatus::Approved, CardStatus::Expired, CardStatus::Expired]);
+    assert_eq!(app.text("home.org"), changed);
+}
+
+#[test]
+fn you_can_edit_a_suggestion_but_it_must_stay_one_entry() {
+    let mut app = App::home();
+    app.say("x");
+    app.model("", vec![call("update_entry", json!({"id": app.id("Garden"), "title": "Plants"}))]);
+    assert!(app.send(ChatEvent::Approve { card: 1, edited: Some("no heading".to_owned()) }).is_empty());
+    app.send(ChatEvent::Approve { card: 1, edited: Some("** Roses\n".to_owned()) });
+    assert!(app.text("home.org").ends_with("* Ideas\n** Roses\n"));
+    has(&app.chat.messages.last().unwrap().text, "after editing");
+}
+
+#[test]
+fn move_archive_delete_and_create_keep_the_rest_of_the_file() {
+    let mut app = App::new(vec![book(HOME), named("work.org", "* Later\n")], test_settings());
+    app.say("Tidy up");
+    app.model(
+        "",
+        vec![
+            call("move_entry", json!({"id": app.id("Ideas"), "notebook": "work", "parent_id": app.id("Later")})),
+            // One call can name several entries, and each gets its own card.
+            call("archive_entry", json!({"ids": [app.id("Call Ann"), "zzz"]})),
+            call("delete_entry", json!({"id": app.id("Pay rent")})),
+        ],
+    );
+    (1..=3).for_each(|card| drop(app.approve(card)));
+    assert_eq!((app.text("work.org").as_str(), app.text("home.org").as_str()), ("* Later\n** Ideas\n*** Garden\n", ""));
+    has(&app.text("home.org_archive"), "* TODO Call Ann");
+
+    // The file has no line break at its end.
+    let mut app = App::new(vec![named("a.org", "* A\nlast line")], test_settings());
+    app.say("x");
+    app.model("", vec![call("create_entry", json!({"notebook": "a", "title": "B", "repeat_until": "2027-01-01", "deadline": "2026-12-24 +1d"}))]);
+    app.approve(1);
+    let expected = "* A\nlast line\n* B\nDEADLINE: <2026-12-24 Thu +1d>\n:PROPERTIES:\n:REPEAT_UNTIL: [2027-01-01 Fri]\n:END:\n";
+    assert_eq!(app.text("a.org"), expected);
+}
+
+#[test]
+fn tools_give_the_model_useful_answers_and_errors() {
+    let mut app = App::new(vec![book(HOME)], Settings { hidden_notebooks: own(&["secret"]), ..test_settings() });
+    let (garden, ideas) = (app.id("Garden"), app.id("Ideas"));
+    let cases = [
+        ("app_help", json!({"topic": "Alarms"}), "Saved codes: Kitchen"),
+        ("app_help", json!({"topic": "zzz"}), "the topics are"),
+        ("list_notebooks", json!({}), "home.org: 4 entries, 2 open tasks"),
+        ("read_notebook", json!({"notebook": "HOME.org"}), &format!("  [{garden}] Garden")),
+        ("agenda", json!({}), "(3 days late)"),
+        ("read_entry", json!({"id": ideas}), "Garden"),
+        ("search", json!({"query": "it.todo .d.today"}), "Call Ann"),
+        ("read_entry", json!({"id": "zzz"}), "no entry has this id"),
+        ("create_entry", json!({"notebook": "home"}), "'title' is missing"),
+        ("update_entry", json!({"id": garden, "deadline": "soon"}), "isn't a date"),
+        ("update_entry", json!({"id": garden, "state": "WAIT"}), "must be one of: TODO, DONE"),
+        ("update_entry", json!({"id": garden, "title": "Garden"}), "changes nothing"),
+        ("move_entry", json!({"id": ideas, "notebook": "home", "parent_id": garden}), "into itself"),
+        ("agenda", json!("{oops"), "aren't valid JSON"),
+    ];
+    for (name, arguments, part) in cases {
+        has(&app.answer(name, arguments), part);
+    }
+    // Archives stay out of the way until someone asks for them. A long one comes in parts.
+    let boilers = (1..=900).map(|n| format!("* DONE Fix boiler {n}\nCLOSED: [2025-03-04 Tue]\n")).collect::<String>();
+    app.books.extend([named("home.org_archive", &boilers), named("secret.org_archive", "* DONE Boiler secret\n")]);
+    has(&app.answer("list_notebooks", json!({})), "home.org_archive: 900 entries, archive");
+    let system = &app.sent.last().unwrap().system;
+    assert!(system.contains("home.org_archive") && !system.contains("secret"));
+    let hint = "Nothing matches.\n(The archives hold 900 more. To see them, search again with archives set to true.)";
+    assert_eq!(app.answer("search", json!({"query": "boiler"})), hint);
+    has(&app.answer("search", json!({"query": "boiler", "archives": "true"})), "Fix boiler 1 CLOSED: [2025-03-04 Tue] in home.org_archive");
+    let mut read = 0;
+    loop {
+        let part = app.answer("read_notebook", json!({"notebook": "home archive", "skip": read.to_string()}));
+        has(&part, &format!("Fix boiler {} ", read + 1));
+        let Some((_, rest)) = part.split_once("with skip ") else { break };
+        read = rest.split(|c: char| !c.is_ascii_digit()).next().unwrap().parse().unwrap();
+    }
+    assert!(read > 0);
+    // A message brings the notes that it may be about.
+    let before = |app: &App| app.chat.messages[app.chat.messages.len() - 2].text.clone();
+    app.ask("What about gardening?");
+    has(&before(&app), &format!("[{garden}] Garden in home.org"));
+    app.ask("Hello there");
+    assert!(!before(&app).contains("may be about"));
+}
+
+#[test]
+fn the_model_stops_after_too_many_steps_and_you_can_always_speak_again() {
+    let mut app = App::new(vec![book(HOME)], Settings { max_steps: 7, ..test_settings() });
+    app.say("Loop");
+    (0..40).for_each(|_| app.model("", vec![call("agenda", json!({}))]));
+    assert_eq!((app.chat.phase, app.sent.len()), (Phase::Ready, 7));
+    app.say("Again");
+    assert_eq!(app.chat.phase, Phase::Thinking);
+    // New suggestions don't use up steps, so a large request gets done. A model that never ends still stops.
+    let create = |app: &mut App| (0..60).for_each(|i| app.model("", vec![call("create_entry", json!({"notebook": "home", "title": format!("Task {i}")}))]));
+    create(&mut app);
+    assert_eq!((app.chat.phase, app.open().len()), (Phase::Thinking, 60));
+    create(&mut app);
+    assert_eq!(app.chat.phase, Phase::Ready);
+    // One turn has its own limit, however much the whole chat may hold.
+    let steps = |turn_tokens, context_tokens| {
+        let mut app = App::new(vec![book(HOME)], Settings { max_steps: 50, turn_tokens, context_tokens, ..test_settings() });
+        app.say(&"x".repeat(3000));
+        app.model("ok", vec![]);
+        app.say("Loop");
+        (0..60).for_each(|_| app.model("", vec![call("agenda", json!({"note": "y".repeat(3000)}))]));
+        assert_eq!(app.chat.phase, Phase::Ready);
+        app.sent.len() - 1
+    };
+    assert!((4..=6).contains(&steps(5_000, 500_000)));
+    assert_eq!(steps(400_000, 500_000), 50);
+    assert!(steps(400_000, 32_000) < 25);
+}
+
+#[test]
+fn questions_wait_for_an_answer_and_failures_allow_a_retry() {
+    let mut app = App::home();
+    app.say("Review");
+    app.model("One question.", vec![call("ask_user", json!({"question": "Still calling Ann?", "choices": ["Yes", "No"]}))]);
+    app.model("Done.", vec![]);
+    assert_eq!(app.chat.cards[0].asks, Asks::Question { text: "Still calling Ann?".to_owned(), choices: own(&["Yes", "No"]) });
+    app.send(ChatEvent::Answer { card: 1, text: "No".to_owned() });
+    has(app.heard(), "\"Still calling Ann?\": No");
+    app.send(ChatEvent::Failed("offline".to_owned()));
+    assert_eq!((app.chat.phase, app.chat.error.as_str()), (Phase::Failed, "offline"));
+    app.send(ChatEvent::Retry);
+    assert_eq!(app.chat.phase, Phase::Thinking);
+    app.send(ChatEvent::NoToolSupport);
+    assert!(!app.sent.last().unwrap().native_tools);
+}
+
+#[test]
+fn your_next_message_cancels_open_cards_and_each_card_stays_with_its_own_turn() {
+    let mut app = App::home();
+    app.say("Tidy up");
+    app.model("", vec![call("archive_entry", json!({"id": app.id("Call Ann")})), call("ask_user", json!({"question": "Which one?"}))]);
+    app.model("Two things.", vec![call("read_notebook", json!({"notebook": "home"}))]);
+    app.model("Done.", vec![]);
+    let review = app.thoughty().review();
+    app.send(review);
+    assert_eq!(app.open(), [1, 2]);
+    app.ask("The second one");
+    assert_eq!(app.statuses(), [CardStatus::Canceled; 2]);
+    let heard = &app.sent.last().unwrap().messages;
+    has(&heard[heard.len() - 2].text, "suggestion 1, question 2");
+    app.model("", vec![call("delete_entry", json!({"id": app.id("Garden")}))]);
+    app.model("Here it is.", vec![]);
+    let all = turns(&app.chat);
+    assert_eq!(all.iter().map(|t| t.cards.iter().map(|c| c.id).collect::<Vec<_>>()).collect::<Vec<_>>(), [vec![1, 2], vec![], vec![3]]);
+    assert_eq!(all[0].replies.iter().map(|m| m.text.as_str()).collect::<Vec<_>>(), ["Two things.", "Done."]);
+    assert_eq!(all[0].steps, [Step { look: Look::Notebook, what: "home".to_owned() }]);
+
+    app.approve(3);
+    app.send(ChatEvent::SayAgain("The first one".to_owned()));
+    assert_eq!(app.heard(), "The first one");
+    let heard = &app.sent.last().unwrap().messages;
+    assert!(heard.iter().all(|m| m.text != "The second one" && m.text != "Here it is."));
+    assert!(heard.iter().any(|m| m.text.contains("approved suggestion 3")));
+}
+
+#[test]
+fn an_id_still_finds_its_note_after_moves_new_titles_and_approved_changes() {
+    each(500, |m| {
+        // Each note has its own words, so the test can tell which one it is.
+        let numbered = |n: Notebook| {
+            let raw = n.doc.entries().iter().enumerate().map(|(i, e)| e.with_text(&format!("{} note {i}", n.name)).terminated().raw().to_owned());
+            named(&n.name, &raw.collect::<String>())
+        };
+        let mut app = App::new(vec![numbered(notebook(m, "home.org")), numbered(notebook(m, "work.org"))], test_settings());
+        app.say("Hi");
+        app.model("", vec![call("read_notebook", json!({"notebook": "home"})), call("read_notebook", json!({"notebook": "work"}))]);
+        let text = |app: &App, id: &str| {
+            let known = app.chat.ids.iter().find(|k| k.id == id)?;
+            find(&app.books, &known.entry_ref).map(|f| f.entry().text())
+        };
+        let wanted: Vec<(String, String)> = app.chat.ids.iter().map(|k| (k.id.clone(), text(&app, &k.id).unwrap())).collect();
+        assert_eq!(wanted.len(), app.ids().len());
+        let calls = m.many(4, 4, |m| {
+            let id = &wanted[m.below(wanted.len())].0;
+            match m.below(4) {
+                0 => call("update_entry", json!({"id": id, "title": m.of(&["Pay1", "Renamed", "Other"])})),
+                1 => call("create_entry", json!({"notebook": m.of(&["home", "work"]), "title": m.of(&["Pay1", "Call2"]), "body": "new"})),
+                2 => call("archive_entry", json!({"id": id})),
+                _ => call("move_entry", json!({"id": id, "notebook": m.of(&["home", "work"]), "parent_id": ""})),
+            }
+        });
+        app.model("", calls);
+        // Another app renames and moves notes while the cards wait.
+        for n in &mut app.books {
+            let i = m.below(n.doc.entries().len());
+            let renamed = n.doc.entries()[i].with_title(&format!("Outside {}", n.name));
+            n.doc = if m.chance(50) { n.doc.replace(i, renamed) } else { n.doc.arrange(&[i], m.of(&[Way::Up, Way::Down])).doc };
+        }
+        let mut cards = app.open();
+        while !cards.is_empty() {
+            let count = app.ids().len();
+            let card = cards.remove(m.below(cards.len()));
+            app.approve(card);
+            assert!(app.ids().len() >= count);
+            wanted.iter().for_each(|(id, old)| assert_eq!(text(&app, id).as_ref(), Some(old), "Lost {id} after card {card}"));
+        }
+        // Only a title that both sides changed can stop a card.
+        let expired = |c: &&Card| c.status != CardStatus::Approved;
+        assert!(app.chat.cards.iter().filter(expired).all(|c| matches!(&c.asks, Asks::Edit(e) if e.kind == ChangeKind::Update)));
+    });
+}
+
+#[test]
+fn every_reminder_field_reaches_the_file_and_the_card_says_what_will_ring() {
+    each(500, |m| {
+        let mut app = App::home();
+        app.say("Hi");
+        let style = m.of(&REMINDERS.map(|r| r.0));
+        let (lead, sound, snooze) = (m.of(&["10min", "1h", "1d 2h"]), m.of(&SOUNDS), m.below(121));
+        let stop = m.of(&["code:kitchen", "item:Pills", "object:toothbrush", "slider", "numbers", "reason", "button"]);
+        let day = 24 + m.below(7);
+        let mut args = json!({"reminder": style, "remind_before": lead, "remind_days": "Mon, fri", "scheduled": format!("2026-12-{day} 07:30 ++1d")});
+        if style == "alarm" {
+            args["alarm_stop"] = json!(stop);
+            args["alarm_sound"] = json!(sound);
+            args["alarm_snooze"] = json!(snooze.to_string());
+        }
+        let title = m.of(&["Up", "Garden"]);
+        if title == "Up" {
+            args["notebook"] = json!("home");
+            args["title"] = json!("Up");
+        } else {
+            args["id"] = json!(app.id("Garden"));
+        }
+        app.model("", vec![call(if title == "Up" { "create_entry" } else { "update_entry" }, args)]);
+        let effect = Effect::of(&app.change(), &app.books, &app.setup.reminders, now()).unwrap();
+        let new = effect.new.unwrap();
+        app.approve(1);
+        let ring = alarms::build(&app.books, now(), &app.setup.reminders, 1).into_iter().find(|r| r.entry_ref.title() == title).unwrap();
+        assert_eq!(
+            (effect.old, new.at, new.style, &new.stop, &new.sound, new.snooze),
+            (None, Some(ring.at), ring.style, &ring.stop, &ring.sound, ring.snooze_minutes)
+        );
+        let styles = [("alarm", NotifyStyle::Alarm), ("nag", NotifyStyle::Nag), ("silent", NotifyStyle::Silent)];
+        assert_eq!(ring.style, styles.iter().find(|s| s.0 == style).map_or(NotifyStyle::Standard, |s| s.1));
+        assert!([0, 4].contains(&ring.due.date.weekday()));
+        assert_eq!(new.leads.iter().max(), alarms::parse_lead(lead).iter().max());
+        if style == "alarm" {
+            let expected = StopMethod::parse(Some(&stop.replace("button", "none"))).unwrap().text();
+            assert_eq!((ring.stop.text(), ring.sound.as_str(), ring.snooze_minutes), (expected, sound, snooze as i32));
+        }
+    });
+}
+
+#[test]
+fn alarm_fields_that_cant_work_tell_the_model_what_can() {
+    let mut app = App::home();
+    let (rent, garden) = (app.id("Pay rent"), app.id("Garden"));
+    let mut update = |id: &str, mut args: Value| {
+        args["id"] = json!(id);
+        app.answer("update_entry", args)
+    };
+    has(&update(&rent, json!({"alarm_stop": "code:Garage"})), "Saved codes: Kitchen");
+    has(&update(&rent, json!({"alarm_sound": "duck"})), "rooster");
+    has(&update(&rent, json!({"reminder": "loud"})), "must be one of: alarm, nag");
+    has(&update(&garden, json!({"reminder": "alarm"})), "needs a date");
+    // An alarm in the past would never ring, so the model hears what time it is.
+    let late = update(&rent, json!({"deadline": "2026-12-23 00:01", "reminder": "alarm"}));
+    has(&late, "would never ring");
+    has(&late, "10:00");
+    has(
+        &app.answer("create_entry", json!({"notebook": "home", "title": "Pills", "scheduled": "2026-12-24", "repeat_until": "2027-01-31"})),
+        "date that repeats",
+    );
+    // New tags never drop an alarm, and a way to stop only makes sense for an alarm.
+    app.answer("update_entry", json!({"id": rent, "alarm_stop": "slider", "tags": "money"}));
+    let after = app.change().after;
+    assert!(after.starts_with("* TODO Pay rent") && after.lines().next().unwrap().ends_with(":money:alarm:"), "{after}");
+}
+
+#[test]
+fn the_model_finds_a_way_to_stop_an_alarm_by_everyday_words() {
+    let mut app = App::home();
+    let rent = app.id("Pay rent");
+    for (text, expected) in [
+        ("object:toothbrush", "object:toothbrush"),
+        ("a toothbrush", "object:toothbrush"),
+        ("item:mug", "object:cup"),
+        ("photo:Fridge", "object:refrigerator"),
+        ("object:pills", "item:Pills"),
+    ] {
+        app.answer("update_entry", json!({"id": rent, "deadline": "2026-12-24 07:00", "alarm_stop": text}));
+        assert_eq!(Document::parse(&app.change().after).entries()[0].property("ALARM_DISMISS"), Some(expected), "{text}");
+    }
+    has(&app.answer("update_entry", json!({"id": rent, "deadline": "2026-12-24 07:00", "alarm_stop": "object:unicorn"})), "find_alarm_stop");
+    // The model gets a few examples, and searches the rest by name, everyday name, kind or place.
+    assert!(!app.sent[0].system.contains("giraffe"));
+    for (words, thing) in [
+        ("something in the kitchen", "object:refrigerator"),
+        ("in the bathroom", "object:toothbrush"),
+        ("fruits", "object:banana"),
+        ("an animal", "object:dog"),
+        ("the fridge", "object:refrigerator"),
+        ("kitchen code", "code:Kitchen"),
+        ("pills", "item:Pills"),
+    ] {
+        has(&app.answer("find_alarm_stop", json!({"query": words})), thing);
+    }
+    assert!(!app.answer("find_alarm_stop", json!({"query": "something in the kitchen"})).contains("object:giraffe"));
+    let nothing = app.answer("find_alarm_stop", json!({"query": "unicorn"}));
+    ["Nothing fits", "object:giraffe", "code"].iter().for_each(|part| has(&nothing, part));
+}
+
+#[test]
+fn a_time_from_now_counts_from_your_message_and_rings_even_if_you_approve_late() {
+    let mut app = App::new(vec![book("* Alarms\n")], test_settings());
+    let later = |minutes, seconds| now().plus_minutes(minutes).unwrap().plus_seconds(seconds).unwrap();
+    app.now = later(0, 20);
+    app.say("Wake me in 5 minutes and remind me to drink");
+    app.now = later(1, 50);
+    let wake = call("create_entry", json!({"notebook": "home", "title": "Wake", "scheduled": "in 5 min", "reminder": "alarm"}));
+    app.model("", vec![wake, call("send_reminder", json!({"text": "Drink", "at": "in 5 min"}))]);
+    // Org dates have no seconds, so it rounds up and never rings early.
+    assert_eq!(app.reminders, [SentReminder { text: "Drink".to_owned(), at: later(6, 0) }]);
+    let (chat, books) = (app.chat.clone(), app.books.clone());
+    let rings = |app: &App| alarms::build(&app.books, app.now.plus_minutes(-1).unwrap(), &app.setup.reminders, 3).iter().map(|r| r.at).collect::<Vec<_>>();
+    app.approve(1);
+    assert_eq!(rings(&app), [later(6, 0)]);
+    (app.chat, app.books, app.now) = (chat, books, later(9, 5));
+    app.approve(1);
+    assert_eq!(rings(&app), [later(10, 0)]);
+}
+
+#[test]
+fn reminders_come_at_the_first_time_you_allow_or_not_at_all() {
+    each(1000, |m| {
+        let wanted = now().plus_minutes(m.below(5500) as i64 - 500).unwrap();
+        let (from, to, limit, sent) = (m.below(24), m.below(24), m.below(4), m.below(4));
+        let is_quiet = |hour: usize| (hour + 24 - from) % 24 < (to + 24 - from) % 24;
+        let mut best = wanted.max(now());
+        while is_quiet(best.time.hour() as usize) {
+            best = best.plus_minutes(60 - best.time.minute()).unwrap();
+        }
+        let sent = vec![SentReminder { text: String::new(), at: best }; sent];
+        assert_eq!(place_reminder(wanted, now(), &sent, (from, to), limit), (sent.len() < limit).then_some(best));
+    });
+}
+
+#[test]
+fn thoughty_reminds_you_without_a_card_up_to_your_limit() {
+    let mut app = App::new(vec![], Settings { reminders_per_day: 2, ..test_settings() });
+    let remind = |text: &str, at: &str| call("send_reminder", json!({"text": text, "at": at}));
+    app.say("Remind me");
+    app.model("", vec![remind("Call Ana", "2026-12-24 17:30"), remind("Pack", "2026-12-24"), remind("Too many", "2026-12-24 18:00")]);
+    let sent: Vec<_> = app.reminders.iter().map(|r| (r.text.as_str(), r.at)).collect();
+    assert_eq!(sent, [("Call Ana", at(days_on(1), 17, 30)), ("Pack", at(days_on(1), 9, 0))]);
+    assert!(app.chat.messages.last().unwrap().text.starts_with("Not sent") && app.open().is_empty());
+    has(&app.answer("send_reminder", json!({"text": "Bad", "at": "soon"})), "isn't a time");
+}
+
+#[test]
+fn reviews_run_on_schedule_and_a_reminder_starts_its_own_chat() {
+    let s = Settings { review_every_days: 3, review_hour: 18, ..test_settings() };
+    assert_eq!(Settings { review_every_days: 0, ..s.clone() }.next_review(None, now()), None);
+    assert_eq!(s.next_review(None, now()), Some(at(today(), 18, 0)));
+    assert_eq!(s.next_review(None, at(today(), 19, 0)), Some(at(days_on(1), 18, 0)));
+    assert_eq!(s.next_review(now().plus_days(-2), now()), Some(at(days_on(1), 18, 0)));
+    let ChatEvent::Said { note, .. } = App::home().thoughty().review() else { panic!("a review starts with a message") };
+    has(&note, "Pay rent");
+    let reminder = SentReminder { text: "Call Ana".to_owned(), at: now() };
+    let chat = reminder_chat(&reminder);
+    assert_eq!((chat.title(), &chat.id), ("Call Ana", &reminder_chat(&reminder).id));
+    assert_eq!(turns(&chat).iter().flat_map(|t| &t.replies).map(|r| r.text.as_str()).collect::<Vec<_>>(), ["Call Ana"]);
+
+    // The server looks every few minutes, and everything runs exactly once.
+    let task = json!({"id": "t", "name": "Plan", "prompt": "Plan my day", "at": "2026-12-23 07:00 ++1d", "made": now()});
+    let mut plans = Plans { tasks: vec![serde_json::from_value(task).unwrap()], coming: vec![reminder.clone()], ..Plans::default() };
+    let (mut time, mut reviews, mut runs, mut reminders) = (now(), Vec::new(), Vec::new(), Vec::new());
+    while time < now().plus_days(9).unwrap() {
+        let due = plans.take_due(&s, time);
+        reviews.extend(due.review.then_some(time));
+        runs.extend(due.tasks.iter().map(|_| time));
+        reminders.extend(due.reminders);
+        time = time.plus_minutes(7).unwrap();
+    }
+    assert_eq!(reviews.iter().map(|t| t.date).collect::<Vec<_>>(), [today(), days_on(3), days_on(6)]);
+    assert_eq!(runs.iter().map(|t| t.date).collect::<Vec<_>>(), (1..=9).map(days_on).collect::<Vec<_>>());
+    assert!(reviews.iter().all(|t| t.time.hour() == 18) && runs.iter().all(|t| t.time.hour() == 7));
+    assert_eq!((reminders, plans.coming), (vec![reminder], vec![]));
+}
+
+#[test]
+fn thoughty_schedules_a_task_only_when_you_approve_and_it_runs_once_for_each_time() {
+    let mut app = App::home();
+    let plan = |at: &str, prompt: &str| call("schedule_task", json!({"name": "Morning plan", "prompt": prompt, "at": at, "days": "mon tue wed thu fri"}));
+    app.say("Plan my day each morning");
+    app.model("", vec![plan("2026-12-23 07:00 ++1d", "Plan my day")]);
+    assert!(app.setup.tasks.is_empty());
+    app.approve(1);
+    let mut task = app.setup.tasks[0].clone();
+    // Follow it for a month, with the server off at times.
+    let (mut ran, mut time) = (Vec::new(), now());
+    while time < now().plus_days(30).unwrap() {
+        if let Some(due) = task.next().filter(|due| *due <= time) {
+            ran.push(due);
+            task.last = Some(time);
+        }
+        time = time.plus_minutes(60 * if time.date.parts().2 % 9 == 0 { 60 } else { 5 }).unwrap();
+    }
+    assert!(ran.len() > 10 && ran.is_sorted_by(|a, b| a < b));
+    assert!(ran.iter().all(|r| r.date.weekday() < 5 && r.time.hour() == 7 && *r > now()));
+    assert_eq!(ScheduledTask { at: "2026-12-23 07:00".to_owned(), ..task.clone() }.next(), None);
+    assert_eq!(task.turn(false, time).next(), None);
+    assert!(task.turn(true, time).next().unwrap() > time);
+
+    // The same name changes the task, and the model knows which tasks there are.
+    app.ask("Make it 8");
+    has(&app.sent.last().unwrap().system, "\"Morning plan\"");
+    app.model("", vec![plan("2026-12-23 08:00 ++1d", "Plan it well")]);
+    app.approve(2);
+    assert_eq!(app.setup.tasks.iter().map(|t| t.prompt.as_str()).collect::<Vec<_>>(), ["Plan it well"]);
+    let task = &app.setup.tasks[0];
+    assert_eq!(app.thoughty().step(&task_chat(task, &app.chat, now()), task.run()).0.title(), "Morning plan");
+    app.ask("Stop it");
+    app.model("", vec![call("remove_task", json!({"name": "morning plan"}))]);
+    app.approve_many(&[3], &[]);
+    assert!(app.setup.tasks.is_empty());
+}
+
+#[test]
+fn dates_from_the_model_parse_in_common_forms() {
+    let parse = |text: &str| when::parse(text, None).map(|s| s.to_string()).unwrap_or_default();
+    assert_eq!(parse("2026-12-24"), "<2026-12-24 Thu>");
+    assert_eq!(parse("<2026-12-24 Thu 10:00 +1w>"), "<2026-12-24 Thu 10:00 +1w>");
+    assert_eq!(parse("2026-12-24T10:00:00Z"), "<2026-12-24 Thu 10:00>");
+    assert_eq!(parse("next week"), "");
+    let from_now = |text: &str| when::parse(text, Some(now()));
+    for text in ["in 90 min", "+90m", "in 1h 30min", "1 hour and 30 minutes from now", "In 1.5 hours", "in 5400 seconds"] {
+        assert_eq!(from_now(text).map(|s| s.start()), now().plus_minutes(90), "{text}");
+    }
+    assert_eq!(from_now("in 3 days").unwrap().to_string(), "<2026-12-26 Sat>");
+    assert_eq!(from_now("in 5 min ++1d").unwrap().to_string(), "<2026-12-23 Wed 10:05 ++1d>");
+    assert!(["in a while", "5", "in", "in 5 min or so", "in 5 months"].iter().all(|t| from_now(t).is_none()));
+}
+
+#[test]
+fn requests_follow_the_openai_format_and_each_starts_with_the_last_one() {
+    let mut app = App::home();
+    app.say("Hi");
+    app.model("", vec![call("agenda", json!({}))]);
+    let read = |native| {
+        let s = app.sent.last().unwrap();
+        serde_json::from_str::<Value>(&request("m", &s.system, &s.messages, native, true, false)).unwrap()
+    };
+    let roles = |request: &Value| request["messages"].as_array().unwrap().iter().map(|m| m["role"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
+    assert_eq!(roles(&read(true)), ["system", "user", "user", "assistant", "tool"]);
+    assert_eq!(read(true)["tools"].as_array().unwrap().len(), TOOLS.len());
+    let plain = read(false);
+    assert!(plain.get("tools").is_none() && !plain["messages"].to_string().contains("tool_calls") && !has_role(&roles(&plain), "tool"));
+
+    // Servers keep their work on the start of a request, so each request must start with the last one.
+    app.model("", vec![call("ask_user", json!({"question": "Why?"}))]);
+    app.model("Done.", vec![]);
+    let good = Reply { text: "Good.".to_owned(), ..Reply::default() };
+    let answer = ChatEvent::Answer { card: 1, text: "Because".to_owned() };
+    let bye = ChatEvent::Said { text: "Bye".to_owned(), note: String::new(), review: false };
+    for event in [answer, ChatEvent::Failed("offline".to_owned()), ChatEvent::Retry, ChatEvent::Replied(good), bye] {
+        app.now = app.now.plus_minutes(540).unwrap();
+        app.send(event);
+    }
+    for pair in app.sent.windows(2) {
+        assert!(pair[1].system == pair[0].system && pair[1].messages.starts_with(&pair[0].messages));
+    }
+    let time = &app.sent.last().unwrap().messages.iter().rfind(|m| m.text.starts_with("Now:")).unwrap().text;
+    has(time, &app.now.date.to_string());
+    has(time, "07:00");
+}
+
+fn has_role(roles: &[String], role: &str) -> bool {
+    roles.iter().any(|r| r == role)
+}
+
+fn collect(lines: &[&str]) -> (String, Collector) {
+    let mut collector = Collector::default();
+    let shown = lines.iter().map(|l| collector.line(l)).collect();
+    (shown, collector)
+}
+
+#[test]
+fn reads_streamed_whole_and_text_replies() {
+    let reply = |text: &str, id: &str, name: &str, arguments: &str| {
+        let call = ToolCall { id: id.to_owned(), name: name.to_owned(), arguments: arguments.to_owned() };
+        Reply { text: text.to_owned(), calls: vec![call], ..Reply::default() }
+    };
+    let (shown, streamed) = collect(&[
+        ": keep-alive",
+        r#"data: {"choices":[{"delta":{"content":"Let me "}}]}"#,
+        r#"data: {"choices":[{"delta":{"content":"look."}}]}"#,
+        r#"data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"a","function":{"name":"agenda","arguments":"{\"da"}}]}}]}"#,
+        r#"data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"ys\":3}"}}]}}]}"#,
+        "data: [DONE]",
+    ]);
+    assert_eq!((shown.as_str(), streamed.reply(1)), ("Let me look.", reply("Let me look.", "a", "agenda", r#"{"days":3}"#)));
+    let (_, thinks) = collect(&[
+        r#"data: {"choices":[{"delta":{"reasoning_content":"Hmm. "}}]}"#,
+        r#"data: {"choices":[{"delta":{"content":"<think>Maybe</think>Yes"}}]}"#,
+        r#"data: {"choices":[],"usage":{"prompt_tokens":70}}"#,
+    ]);
+    assert_eq!(thinks.reply(1), Reply { text: "Yes".to_owned(), calls: vec![], reasoning: "Hmm. Maybe".to_owned(), tokens: 70 });
+    let (_, whole) = collect(&[r#"{"choices":[{"message":{"content":null,"tool_calls":[{"id":"b","function":{"name":"agenda","arguments":{"days":1}}}]}}]}"#]);
+    assert_eq!(whole.reply(1), reply("", "b", "agenda", r#"{"days":1}"#));
+
+    let text = "Sure.\n```json\n{\"tool\": \"search\", \"arguments\": {\"query\": \"x\"}}\n```";
+    assert_eq!(read_text_calls(text, 5), reply("Sure.", "text-5", "search", r#"{"query":"x"}"#));
+    assert_eq!(read_text_calls(r#"{"tool":"agenda"}"#, 1).calls.len(), 1);
+    assert_eq!(read_text_calls("Use ```json {\"a\":1} ```", 1).text, "Use ```json {\"a\":1} ```");
+    assert!(collect(&[r#"data: {"error":{"message":"Slow down"}}"#]).1.error.is_some());
+}
+
+#[test]
+fn long_chats_drop_old_messages_but_keep_tool_calls_with_their_results() {
+    let size = |s: &Sent| request("", &s.system, &s.messages, true, false, true).len();
+    // The server counts the tokens, and its count decides how much of the chat fits.
+    let play = |context_tokens: i32, per_token: usize| {
+        let mut app = App::new(vec![book(HOME)], Settings { context_tokens, ..test_settings() });
+        for i in 0..30 {
+            app.say(&"x".repeat(9000));
+            for (text, name) in [("", Some("agenda")), ("ok", None)] {
+                let calls = name.map(|n| ToolCall { id: i.to_string(), ..call(n, json!({})) }).into_iter().collect();
+                let tokens = (size(app.sent.last().unwrap()) / per_token) as i32;
+                app.send(ChatEvent::Replied(Reply { text: text.to_owned(), calls, tokens, ..Reply::default() }));
+            }
+        }
+        app
+    };
+    for per_token in [2, 4] {
+        let app = play(40_000, per_token);
+        assert!(app.sent.iter().skip(2).all(|s| size(s) / per_token <= (f64::from(app.settings.room()) * 1.02) as usize));
+        for s in &app.sent {
+            assert!(s.messages[0].text.starts_with("Now:"));
+            let calls: Vec<&String> = s.messages.iter().flat_map(|m| m.calls.iter().map(|c| &c.id)).collect();
+            assert_eq!(calls, s.messages.iter().filter_map(|m| m.call_id.as_ref()).collect::<Vec<_>>());
+        }
+        // Each cut makes the server read the chat again, so cuts are rare.
+        let cuts = app.sent.windows(2).filter(|w| w[0].messages[0] != w[1].messages[0] || w[1].messages.len() < w[0].messages.len()).count();
+        assert!((1..=8).contains(&cuts), "{cuts}");
+        assert!(app.chat.from > 0);
+    }
+    assert_eq!(play(500_000, 4).chat.from, 0);
+}

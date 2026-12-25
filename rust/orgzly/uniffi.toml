@@ -1,0 +1,25 @@
+# How the Rust types look in Kotlin.
+[bindings.kotlin]
+package_name = "com.collintfr.orgzly"
+android = true
+generate_immutable_records = true
+
+[bindings.kotlin.custom_types.usize]
+type_name = "kotlin.Int"
+into_custom = "{}"
+from_custom = "{}"
+
+[bindings.kotlin.custom_types.Date]
+type_name = "java.time.LocalDate"
+into_custom = "java.time.LocalDate.ofEpochDay({})"
+from_custom = "{}.toEpochDay()"
+
+[bindings.kotlin.custom_types.Time]
+type_name = "java.time.LocalTime"
+into_custom = "java.time.LocalTime.ofNanoOfDay({})"
+from_custom = "{}.toNanoOfDay()"
+
+[bindings.kotlin.custom_types.DateTime]
+type_name = "java.time.LocalDateTime"
+into_custom = "java.time.LocalDateTime.parse({})"
+from_custom = "{}.toString()"

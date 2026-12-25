@@ -16,8 +16,9 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.collintfr.reorgz.alarm.Notifications
 import com.collintfr.reorgz.app
-import com.collintfr.reorgz.core.Update
-import com.collintfr.reorgz.core.Updates
+import com.collintfr.orgzly.*
+import com.collintfr.reorgz.core.*
+import com.collintfr.reorgz.data.*
 import com.collintfr.reorgz.data.Store
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -34,7 +35,7 @@ import java.util.concurrent.TimeUnit
 
 /** [told] is the version that the user got a notification about, so that each one tells them once. */
 @Serializable
-data class UpdateData(val found: Update? = null, val told: String = "")
+data class UpdateData(val found: SavedUpdate? = null, val told: String = "")
 
 enum class UpdateStep { IDLE, CHECKING, CURRENT, DOWNLOADING, INSTALLING, NO_ANSWER, BAD_FILE, NOT_INSTALLED }
 
@@ -46,7 +47,7 @@ class Updater(private val http: OkHttpClient, private val data: Store<UpdateData
     val state = data.flow
 
     /** The new version, if there is one. The app may already have it, because the user can install it another way. */
-    fun newer(data: UpdateData = this.data.value): Update? = data.found?.takeIf { Updates.isNewer(it.version, current) }
+    fun newer(data: UpdateData = this.data.value): Update? = data.found?.takeIf { isNewer(it.version, current) }
 
     suspend fun check(): Unit = withContext(Dispatchers.IO) {
         if (step.value in BUSY) return@withContext
@@ -55,7 +56,7 @@ class Updater(private val http: OkHttpClient, private val data: Store<UpdateData
             http.newCall(Request.Builder().url(address).header("Accept", "application/vnd.github+json").build()).execute().use { r ->
                 // GitHub answers 404 until the first release.
                 if (!r.isSuccessful && r.code != 404) throw IOException("GitHub answered ${r.code}")
-                val found = if (r.code == 404) null else Updates.find(r.body.string(), current)
+                val found = if (r.code == 404) null else findUpdate(r.body.string(), current)
                 data.update { it.copy(found = found) }
                 if (found == null) UpdateStep.CURRENT else UpdateStep.IDLE
             }

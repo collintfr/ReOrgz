@@ -1,9 +1,8 @@
 package com.collintfr.reorgz
 
-import com.collintfr.orgzly.Keep
-import com.collintfr.reorgz.core.Failure
-import com.collintfr.reorgz.core.Notice
-import com.collintfr.reorgz.core.Trigger
+import com.collintfr.orgzly.*
+import com.collintfr.reorgz.core.*
+import com.collintfr.reorgz.data.*
 import com.collintfr.reorgz.data.GitSettings
 import com.collintfr.reorgz.data.Notes
 import com.collintfr.reorgz.data.PlainFolder
@@ -104,7 +103,7 @@ class SyncServersTest {
         assertTrue("B wins" in b.text()!! && "A wins" !in b.text()!!)
         val conflict = b.data.value.conflicts.single()
         assertEquals("home.org", conflict.notebook)
-        val id = com.collintfr.orgzly.Merger.merge(conflict.base, b.text()!!, conflict.theirs).conflicts.single().id
+        val id = com.collintfr.orgzly.merge(conflict.base, b.text()!!, conflict.theirs).conflicts.single().id
         assertTrue(runBlocking { b.merging.settle(b.notes, conflict, mapOf(id to Keep.BOTH)) })
         b.ok(); a.ok()
         assertEquals(a.text(), b.text())
@@ -263,7 +262,7 @@ class SyncServersTest {
         phone.ok()
         assertTrue(conflictFile.exists())
         val c = phone.data.value.conflicts.single()
-        val ids = com.collintfr.orgzly.Merger.merge(null, phone.text()!!, c.theirs).conflicts.map { it.id }
+        val ids = com.collintfr.orgzly.merge(null, phone.text()!!, c.theirs).conflicts.map { it.id }
         assertTrue(runBlocking { phone.merging.settle(phone.notes, c, ids.associateWith { Keep.THEIRS }) })
         phone.ok()
         assertEquals(false, conflictFile.exists())

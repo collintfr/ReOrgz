@@ -43,7 +43,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        tasks: ${{ fromJSON(github.event_name == 'push' && '[":liborgzly:test :core:test", ":app:testDebugUnitTest"]' || '["check"]') }}
+        tasks: ${{ fromJSON(github.event_name == 'push' && '[":app:testDebugUnitTest"]' || '["check"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -67,7 +67,6 @@ jobs:
         with:
           name: reports-${{ strategy.job-index }}
           path: "**/build/reports/"
-  # The Rust code must give the same results as the Kotlin code. Each run tries new cases.
   rust:
     needs: tested
     if: needs.tested.outputs.same != 'true'
@@ -78,17 +77,19 @@ jobs:
       - uses: cachix/install-nix-action@v31
       - name: Check the Rust code
         run: nix run .#rust
-      - name: Compare it with Kotlin
-        run: nix run .#compare -- 300000 ${{ github.run_number }}
-      - name: Look for rare cases
+      - name: Try new random cases
         if: github.event_name != 'push'
-        run: nix run .#fuzz -- -max_total_time=1200
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: rust-cases
-          path: rust/fuzz/artifacts/
-          if-no-files-found: ignore
+        run: nix run .#fuzz
+  server:
+    needs: tested
+    if: needs.tested.outputs.same != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      - name: Test the server on a NixOS machine
+        run: nix build -L .#checks.x86_64-linux.server
   build:
     needs: tested
     if: needs.tested.outputs.same != 'true'
@@ -174,10 +175,10 @@ jobs:
           path: build/phone/
           if-no-files-found: ignore
   release:
-    needs: [tested, check, compile, phone]
+    needs: [tested, check, rust, server, compile, phone]
     if: >-
       !cancelled() && github.ref == 'refs/heads/main' && github.event_name == 'push' &&
-      (needs.tested.outputs.same == 'true' || (needs.check.result == 'success' && needs.phone.result == 'success'))
+      (needs.tested.outputs.same == 'true' || (needs.check.result == 'success' && needs.rust.result == 'success' && needs.server.result == 'success' && needs.phone.result == 'success'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:

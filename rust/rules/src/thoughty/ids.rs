@@ -5,16 +5,21 @@ use std::ops::Range;
 
 use orgzly::Entry;
 use orgzly::text::is_blank;
+use serde::{Deserialize, Serialize};
 
 use crate::notebook::{EntryRef, Found, Notebook, find, find_handle};
 
 /// An id that Thoughty knows, and the note it stands for. `head` and `rest` are short prints of the
 /// note's heading and of everything under it. They find the note again after it moves.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
 pub struct KnownId {
     pub id: String,
+    #[serde(rename = "ref")]
     pub entry_ref: EntryRef,
+    #[serde(default)]
     pub head: i32,
+    #[serde(default)]
     pub rest: i32,
 }
 

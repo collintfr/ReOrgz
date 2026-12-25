@@ -95,15 +95,11 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
-import com.collintfr.orgzly.Query
+import com.collintfr.orgzly.*
+import com.collintfr.reorgz.core.*
+import com.collintfr.reorgz.data.*
 import com.collintfr.reorgz.R
 import com.collintfr.reorgz.alarm.Notifications
-import com.collintfr.reorgz.core.Agenda
-import com.collintfr.reorgz.core.AgendaItem
-import com.collintfr.reorgz.core.AppTags
-import com.collintfr.reorgz.core.DayPart
-import com.collintfr.reorgz.core.Notebook
-import com.collintfr.reorgz.core.Notice
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.Month
@@ -138,7 +134,7 @@ fun AgendaScreen(capture: (Capture) -> Unit) {
     val today = LocalDate.now()
     // Groups that the user opened or closed. "Repeating" starts closed on later days.
     var turned by rememberSaveable { mutableStateOf(emptyList<String>()) }
-    val page = remember(books, search, today, settings.agendaDays, settings.comingDays, settings.agendaDone) { Agenda.page(books, settings.agendaDays, today, settings.comingDays, search.takeIf { it.isNotEmpty() }?.let { Query.parse(it) }, settings.agendaDone) }
+    val page = remember(books, search, today, settings.agendaDays, settings.comingDays, settings.agendaDone) { agendaPage(books, settings.agendaDays, today, settings.comingDays, search.takeIf { it.isNotEmpty() }, settings.agendaDone) }
     val names = DayPart.entries.associateWith { stringResource(partName(it)) }
     Page(
         stringResource(R.string.agenda), back = false, fab = { AddButton { capture(Capture()) } },
@@ -155,7 +151,8 @@ fun AgendaScreen(capture: (Capture) -> Unit) {
             }
             group("coming", { stringResource(R.string.coming_up) }, page.coming, settings.comingOpen, { ui.graph.settings.update { it.copy(comingOpen = !it.comingOpen) } })
             group("late", { stringResource(R.string.late) }, page.late, "late" !in turned, { turned = turned.turn("late") }, isLate = true)
-            page.days.forEach { (day, parts) ->
+            page.days.forEach { (day, all) ->
+                val parts = all.groupBy { it.part }
                 if (parts.isEmpty() && day != today) return@forEach
                 stickyHeader(day.toString()) {
                     Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.background) {
@@ -227,7 +224,7 @@ private fun LazyListScope.group(key: String, name: @Composable () -> String, ite
             }
         }
     }
-    if (open) items(items.size, { "$key${items[it].ref.handle}${items[it].kind}${items[it].time}" }, { "task" }) { i ->
+    if (open) items(items.size, { "$key${items[it].ref.handle()}${items[it].kind}${items[it].time}" }, { "task" }) { i ->
         val item = items[i]
         val box = if (isLate) LocalMarks.current.lateRow else MaterialTheme.colorScheme.surfaceContainer
         Box(Modifier.fillMaxWidth().bracket(Piece.MIDDLE, isLate).padding(start = 26.dp, end = 20.dp, bottom = 6.dp)) { EntryRow(item.entry, item.ref, agendaNote(item), lines = 2, box = box) }
@@ -343,7 +340,7 @@ private fun rememberDays(first: LocalDate, count: Int): Map<LocalDate, List<Agen
     val books by ui.graph.notes.notebooks.collectAsState()
     val settings by ui.graph.settings.flow.collectAsState()
     val today = LocalDate.now()
-    return remember(books, first, count, today, settings.calendarDone) { Agenda.build(books, first, count, today, everyDate = true, showDone = settings.calendarDone) }
+    return remember(books, first, count, today, settings.calendarDone) { calendarDays(books, first, count, today, settings.calendarDone).associate { it.day to it.items } }
 }
 
 @Composable
@@ -397,7 +394,7 @@ private fun MonthPage(day: LocalDate, first: LocalDate, drag: Drag?, onDrop: () 
                         if (items.isEmpty()) Hint(R.string.agenda_empty, Modifier.padding(top = 6.dp))
                     }
                 }
-                items(items.size, { "$date${items[it].ref.handle}${items[it].kind}${items[it].time}" }) { i -> Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp)) { TaskBox(items[i], drag, onDrop) } }
+                items(items.size, { "$date${items[it].ref.handle()}${items[it].kind}${items[it].time}" }) { i -> Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp)) { TaskBox(items[i], drag, onDrop) } }
             }
             item { Column { if (listed.any { days.getValue(it).isNotEmpty() }) Hint(R.string.drag_hint, Modifier.padding(16.dp)); Spacer(Modifier.height(80.dp)) } }
         }
@@ -479,7 +476,7 @@ private fun MonthCell(date: LocalDate, items: List<AgendaItem>, books: Map<Strin
             Text(date.dayOfMonth.toString(), color = if (isToday) colors.onPrimary else if (inMonth) colors.onSurface else colors.outline, style = MaterialTheme.typography.labelLarge)
         }
         val open = items.filter { !it.entry.isDone }
-        open.take(2).forEach { Text(plain(it.entry.title), Modifier.fillMaxWidth(), if (it.isFuture || it.due >= LocalDate.now()) notebookColor(books[it.ref.notebook]?.color) ?: colors.onSurface else LocalMarks.current.late, maxLines = 1, overflow = TextOverflow.Clip, style = MaterialTheme.typography.labelSmall.copy(fontSize = androidx.compose.ui.unit.TextUnit(9f, androidx.compose.ui.unit.TextUnitType.Sp), lineHeight = androidx.compose.ui.unit.TextUnit(11f, androidx.compose.ui.unit.TextUnitType.Sp))) }
+        open.take(2).forEach { Text(plain(it.entry.title), Modifier.fillMaxWidth(), if (it.isFuture || it.due >= LocalDate.now()) notebookColor(books[it.ref.notebook]?.color()) ?: colors.onSurface else LocalMarks.current.late, maxLines = 1, overflow = TextOverflow.Clip, style = MaterialTheme.typography.labelSmall.copy(fontSize = androidx.compose.ui.unit.TextUnit(9f, androidx.compose.ui.unit.TextUnitType.Sp), lineHeight = androidx.compose.ui.unit.TextUnit(11f, androidx.compose.ui.unit.TextUnitType.Sp))) }
         if (open.size > 2) Text("+${open.size - 2}", color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall.copy(fontSize = androidx.compose.ui.unit.TextUnit(9f, androidx.compose.ui.unit.TextUnitType.Sp), lineHeight = androidx.compose.ui.unit.TextUnit(10f, androidx.compose.ui.unit.TextUnitType.Sp)))
     }
 }
@@ -495,7 +492,7 @@ private fun ColumnScope.DayHours(items: List<AgendaItem>) = Column(Modifier.weig
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).border(0.5.dp, MaterialTheme.colorScheme.surfaceContainerHighest)) {
             Text(Notifications.clock(LocalDate.now().atTime(hour, 0)), Modifier.width(72.dp).padding(8.dp), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
             Column(Modifier.weight(1f)) {
-                timed.filter { it.time!!.hour == hour }.forEach { item -> EntryRow(item.entry, item.ref, agendaNote(item), lines = 2, lead = { if (AppTags.ALARM in item.entry.tags) Icon(Icons.Default.Alarm, stringResource(R.string.alarm), Modifier.size(18.dp), MaterialTheme.colorScheme.primary) }) }
+                timed.filter { it.time!!.hour == hour }.forEach { item -> EntryRow(item.entry, item.ref, agendaNote(item), lines = 2, lead = { if (ORG.alarm in item.entry.tags) Icon(Icons.Default.Alarm, stringResource(R.string.alarm), Modifier.size(18.dp), MaterialTheme.colorScheme.primary) }) }
             }
         }
     }

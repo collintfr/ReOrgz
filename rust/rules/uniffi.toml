@@ -1,0 +1,30 @@
+# How the Rust types look in Kotlin.
+[bindings.kotlin]
+package_name = "com.collintfr.reorgz.core"
+android = true
+generate_immutable_records = true
+
+[bindings.kotlin.custom_types.usize]
+type_name = "kotlin.Int"
+into_custom = "{}"
+from_custom = "{}"
+
+[bindings.kotlin.custom_types.char]
+type_name = "kotlin.String"
+into_custom = "{}"
+from_custom = "{}"
+
+[bindings.kotlin.custom_types.Weekdays]
+type_name = "Set<java.time.DayOfWeek>"
+into_custom = "{}.map { java.time.DayOfWeek.of(it + 1) }.toSet()"
+from_custom = "{}.map { it.ordinal }"
+
+[bindings.kotlin.rename]
+Settings = "ThoughtySettings"
+Place = "Found"
+"AgendaItem.entry_ref" = "ref"
+"Ring.entry_ref" = "ref"
+"AlarmLine.entry_ref" = "ref"
+"KnownId.entry_ref" = "ref"
+"Hit.entry_ref" = "ref"
+"Notebook.entry_ref" = "ref"

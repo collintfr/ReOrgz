@@ -4,10 +4,9 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.collintfr.reorgz.app
-import com.collintfr.reorgz.core.AlarmEvent
-import com.collintfr.reorgz.core.EntryRef
-import com.collintfr.reorgz.core.Proof
-import com.collintfr.reorgz.core.StopMethod
+import com.collintfr.orgzly.*
+import com.collintfr.reorgz.core.*
+import com.collintfr.reorgz.data.*
 import com.collintfr.reorgz.data.Store
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -39,7 +38,7 @@ class ActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val app = context.app
         val key = intent.getStringExtra(KEY).orEmpty()
-        val ref = intent.getStringExtra(REF)?.let { Store.json.decodeFromString(EntryRef.serializer(), it) }
+        val ref = intent.getStringExtra(REF)?.let { Store.json.decodeFromString(EntryRefJson, it) }
         when (intent.action) {
             STOP -> if (app.alarms.data.state.ringing?.stop == StopMethod.Button) app.alarms.send(AlarmEvent.Stop(Proof.Pressed))
             SNOOZE_RING -> app.alarms.send(AlarmEvent.Snooze)

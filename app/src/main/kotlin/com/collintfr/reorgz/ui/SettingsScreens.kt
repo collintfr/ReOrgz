@@ -11,7 +11,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.ui.res.pluralStringResource
-import com.collintfr.reorgz.core.WaysOut
+import com.collintfr.orgzly.*
+import com.collintfr.reorgz.core.*
+import com.collintfr.reorgz.data.*
 import com.collintfr.reorgz.data.PickedFolder
 import android.os.PowerManager
 import android.provider.Settings
@@ -51,13 +53,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import com.collintfr.orgzly.TimeUnit
 import com.collintfr.reorgz.R
 import com.collintfr.reorgz.alarm.Notifications
-import com.collintfr.reorgz.core.NotifyRule
-import com.collintfr.reorgz.core.NotifyStyle
-import com.collintfr.reorgz.core.ReminderSettings
-import com.collintfr.reorgz.core.thoughty.ThoughtySettings
 import com.collintfr.reorgz.data.AppSettings
 import com.collintfr.reorgz.data.Secrets
 import com.collintfr.reorgz.data.ThemeMode
@@ -176,11 +173,11 @@ fun ReminderScreen() {
     var picking by remember { mutableStateOf("") }
     var adding by remember { mutableStateOf(false) }
     when (picking) {
-        "day" -> TimeDialog(s.allDayTime, { picking = "" }) { t -> change { it.copy(allDayHour = t.hour, allDayMinute = t.minute) } }
-        "summary" -> TimeDialog(LocalTime.of(s.summaryHour ?: 8, s.summaryMinute), { picking = "" }) { t -> change { it.copy(summaryHour = t.hour, summaryMinute = t.minute) } }
+        "day" -> TimeDialog(s.allDayTime, { picking = "" }) { t -> change { it.copy(allDayTime = t) } }
+        "summary" -> TimeDialog(s.summary ?: LocalTime.of(8, 0), { picking = "" }) { t -> change { it.copy(summary = t) } }
     }
     if (adding) RuleSheet({ adding = false }) { r -> change { it.copy(rules = it.rules + r) }; adding = false }
-    fun time(h: Int, m: Int) = Notifications.clock(LocalDate.now().atTime(h, m))
+    fun time(at: LocalTime) = Notifications.clock(LocalDate.now().atTime(at))
     ColumnPage(stringResource(R.string.reminders_and_alarms)) {
         Heading(R.string.remind_about)
         Toggle(R.string.remind_start, s.remindScheduled) { v -> change { it.copy(remindScheduled = v) } }
@@ -191,7 +188,7 @@ fun ReminderScreen() {
         Heading(R.string.how_early)
         LeadPicker(s.leadMinutes) { v -> change { it.copy(leadMinutes = v) } }
         Heading(R.string.no_time)
-        Row2 { Text(stringResource(R.string.no_time_text), Modifier.weight(1f)); AssistChip({ picking = "day" }, { Text(time(s.allDayHour, s.allDayMinute)) }) }
+        Row2 { Text(stringResource(R.string.no_time_text), Modifier.weight(1f)); AssistChip({ picking = "day" }, { Text(time(s.allDayTime)) }) }
 
         Heading(R.string.rules)
         Hint(R.string.rules_hint)
@@ -205,8 +202,8 @@ fun ReminderScreen() {
         OutlinedButton({ adding = true }) { Text(stringResource(R.string.add_rule)) }
 
         Heading(R.string.morning_summary)
-        Toggle(R.string.show_summary, s.summaryHour != null, R.string.summary_hint) { v -> change { it.copy(summaryHour = if (v) 8 else null) } }
-        s.summaryHour?.let { h -> AssistChip({ picking = "summary" }, { Text(time(h, s.summaryMinute)) }) }
+        Toggle(R.string.show_summary, s.summary != null, R.string.summary_hint) { v -> change { it.copy(summary = if (v) LocalTime.of(8, 0) else null) } }
+        s.summary?.let { at -> AssistChip({ picking = "summary" }, { Text(time(at)) }) }
 
         Heading(R.string.alarms)
         Text(stringResource(R.string.sound), style = MaterialTheme.typography.titleSmall)
@@ -231,10 +228,10 @@ private fun RuleSheet(onClose: () -> Unit, onSave: (NotifyRule) -> Unit) {
     Sheet(stringResource(R.string.add_rule), onClose) {
         Row2 { FilterChip(byTag, { byTag = true; name = "" }, { Text(stringResource(R.string.by_tag)) }); FilterChip(!byTag, { byTag = false; name = "" }, { Text(stringResource(R.string.by_notebook)) }) }
         if (byTag) Field(R.string.tag, name) { name = it.trim().trim(':') }
-        else FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { books.filterNot { it.isArchive }.forEach { n -> FilterChip(name == n.name.removeSuffix(".org"), { name = n.name.removeSuffix(".org") }, { Text(n.label) }) } }
+        else FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { books.filterNot { it.isArchive() }.forEach { n -> FilterChip(name == n.name.removeSuffix(".org"), { name = n.name.removeSuffix(".org") }, { Text(n.label()) }) } }
         StylePicker(style) { style = it }
         LeadPicker(lead) { lead = it }
-        Button({ onSave(if (byTag) NotifyRule(tag = name, style = style, leadMinutes = lead) else NotifyRule(notebook = name, style = style, leadMinutes = lead)) }, Modifier.fillMaxWidth(), enabled = name.isNotBlank()) { Text(stringResource(R.string.save_rule)) }
+        Button({ onSave(NotifyRule(if (byTag) name else "", if (byTag) "" else name, style, lead)) }, Modifier.fillMaxWidth(), enabled = name.isNotBlank()) { Text(stringResource(R.string.save_rule)) }
     }
 }
 
@@ -291,10 +288,10 @@ fun ColumnScope.ThoughtyParts(all: Boolean) {
     if (all) {
         Heading(R.string.behavior)
         Field(R.string.instructions, s.instructions, R.string.instructions_hint, lines = 4) { change(s.copy(instructions = it)) }
-        if (s.instructions != ThoughtySettings.DEFAULT_INSTRUCTIONS) TextButton({ change(s.copy(instructions = ThoughtySettings.DEFAULT_INSTRUCTIONS)) }) { Text(stringResource(R.string.use_default_text)) }
+        if (s.instructions != defaultThoughty().instructions) TextButton({ change(s.copy(instructions = defaultThoughty().instructions)) }) { Text(stringResource(R.string.use_default_text)) }
         Text(stringResource(R.string.hidden_notebooks), style = MaterialTheme.typography.titleSmall)
         Hint(R.string.hidden_hint)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { books.filterNot { it.isArchive }.forEach { n -> FilterChip(n.name in s.hiddenNotebooks, { change(s.copy(hiddenNotebooks = if (n.name in s.hiddenNotebooks) s.hiddenNotebooks - n.name else s.hiddenNotebooks + n.name)) }, { Text(n.label) }) } }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { books.filterNot { it.isArchive() }.forEach { n -> FilterChip(n.name in s.hiddenNotebooks, { change(s.copy(hiddenNotebooks = if (n.name in s.hiddenNotebooks) s.hiddenNotebooks - n.name else s.hiddenNotebooks + n.name)) }, { Text(n.label()) }) } }
     }
 
     if (all) {
@@ -308,7 +305,7 @@ fun ColumnScope.ThoughtyParts(all: Boolean) {
     if (s.reviewEveryDays > 0) {
         Stepper(s.reviewHour, 0..23, stringResource(R.string.at_time, Notifications.clock(LocalDate.now().atTime(s.reviewHour, 0)))) { change(s.copy(reviewHour = it)) }
         Field(R.string.review_text, s.reviewPrompt, lines = 4) { change(s.copy(reviewPrompt = it)) }
-        if (s.reviewPrompt != ThoughtySettings.DEFAULT_REVIEW) TextButton({ change(s.copy(reviewPrompt = ThoughtySettings.DEFAULT_REVIEW)) }) { Text(stringResource(R.string.use_default_text)) }
+        if (s.reviewPrompt != defaultThoughty().reviewPrompt) TextButton({ change(s.copy(reviewPrompt = defaultThoughty().reviewPrompt)) }) { Text(stringResource(R.string.use_default_text)) }
     }
 
     Heading(R.string.thoughty_reminders)
@@ -321,8 +318,8 @@ fun ColumnScope.ThoughtyParts(all: Boolean) {
     Heading(R.string.limits)
     Hint(R.string.limits_hint)
     Stepper(s.maxSteps, 4..50, pluralStringResource(R.plurals.steps, s.maxSteps, s.maxSteps), 2) { change(s.copy(maxSteps = it)) }
-    TokenField(R.string.context_tokens, R.string.context_tokens_hint, s.contextTokens, ThoughtySettings.CONTEXT) { change(s.copy(contextTokens = it)) }
-    TokenField(R.string.turn_tokens, R.string.turn_tokens_hint, s.turnTokens, ThoughtySettings.TURN) { change(s.copy(turnTokens = it)) }
+    TokenField(R.string.context_tokens, R.string.context_tokens_hint, s.contextTokens, 16_000..10_000_000) { change(s.copy(contextTokens = it)) }
+    TokenField(R.string.turn_tokens, R.string.turn_tokens_hint, s.turnTokens, 2_000..10_000_000) { change(s.copy(turnTokens = it)) }
 
     if (all) {
         Heading(R.string.voice_notes)

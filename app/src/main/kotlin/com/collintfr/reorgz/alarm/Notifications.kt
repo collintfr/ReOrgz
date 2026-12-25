@@ -11,12 +11,9 @@ import android.content.pm.PackageManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.collintfr.reorgz.R
-import com.collintfr.reorgz.core.DateKind
-import com.collintfr.reorgz.core.EntryRef
-import com.collintfr.reorgz.core.Notice
-import com.collintfr.reorgz.core.NotifyStyle
-import com.collintfr.reorgz.core.Ring
-import com.collintfr.reorgz.core.StopMethod
+import com.collintfr.orgzly.*
+import com.collintfr.reorgz.core.*
+import com.collintfr.reorgz.data.*
 import com.collintfr.reorgz.data.Store
 import com.collintfr.reorgz.sync.Service
 import com.collintfr.reorgz.ui.MainActivity
@@ -92,7 +89,7 @@ object Notifications {
     fun action(context: Context, action: String, key: String = "", ref: EntryRef? = null): PendingIntent = PendingIntent.getBroadcast(
         context, (action + key).hashCode(),
         Intent(context, ActionReceiver::class.java).setAction(action).putExtra(ActionReceiver.KEY, key)
-            .apply { ref?.let { putExtra(ActionReceiver.REF, Store.json.encodeToString(EntryRef.serializer(), it)) } },
+            .apply { ref?.let { putExtra(ActionReceiver.REF, Store.json.encodeToString(EntryRefJson, it)) } },
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
@@ -106,22 +103,22 @@ object Notifications {
         }
         val sticky = ring.style == NotifyStyle.PERSISTENT || ring.style == NotifyStyle.NAG
         val n = base(context, channel).setContentTitle(ring.ref.title).setContentText(whenText(context, ring))
-            .setContentIntent(open(context, ring.key.hashCode()) { putExtra(MainActivity.OPEN, ring.ref.handle) })
+            .setContentIntent(open(context, ring.key().hashCode()) { putExtra(MainActivity.OPEN, ring.ref.handle()) })
             .setAutoCancel(!sticky).setOngoing(sticky).setCategory(NotificationCompat.CATEGORY_REMINDER)
-            .setDeleteIntent(action(context, ActionReceiver.SEEN, ring.key))
-        if (ring.hasTask) n.addAction(0, context.getString(R.string.mark_done), action(context, ActionReceiver.DONE, ring.key, ring.ref))
-        else if (sticky) n.addAction(0, context.getString(R.string.dismiss), action(context, ActionReceiver.SEEN, ring.key))
-        n.addAction(0, context.getString(R.string.snooze_hour), action(context, ActionReceiver.SNOOZE, ring.key))
-        if (ring.kind != DateKind.EVENT) n.addAction(0, context.getString(R.string.move_to_tomorrow), action(context, ActionReceiver.TOMORROW, ring.key, ring.ref))
-        post(context, ring.key, 0, n.build())
+            .setDeleteIntent(action(context, ActionReceiver.SEEN, ring.key()))
+        if (ring.hasTask) n.addAction(0, context.getString(R.string.mark_done), action(context, ActionReceiver.DONE, ring.key(), ring.ref))
+        else if (sticky) n.addAction(0, context.getString(R.string.dismiss), action(context, ActionReceiver.SEEN, ring.key()))
+        n.addAction(0, context.getString(R.string.snooze_hour), action(context, ActionReceiver.SNOOZE, ring.key()))
+        if (ring.kind != DateKind.EVENT) n.addAction(0, context.getString(R.string.move_to_tomorrow), action(context, ActionReceiver.TOMORROW, ring.key(), ring.ref))
+        post(context, ring.key(), 0, n.build())
     }
 
     fun remove(context: Context, key: String) = NotificationManagerCompat.from(context).cancel(key, 0)
 
     fun missed(context: Context, ring: Ring) = post(
-        context, ring.key, 0,
+        context, ring.key(), 0,
         base(context, STANDARD).setContentTitle(context.getString(R.string.missed_alarm, ring.ref.title)).setContentText(whenText(context, ring))
-            .setContentIntent(open(context, ring.key.hashCode()) { putExtra(MainActivity.OPEN, ring.ref.handle) }).setAutoCancel(true).build(),
+            .setContentIntent(open(context, ring.key().hashCode()) { putExtra(MainActivity.OPEN, ring.ref.handle()) }).setAutoCancel(true).build(),
     )
 
     fun ringing(context: Context, ring: Ring?): Notification {

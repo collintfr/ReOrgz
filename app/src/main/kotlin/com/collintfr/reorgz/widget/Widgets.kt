@@ -55,17 +55,13 @@ import androidx.glance.text.TextAlign
 import androidx.glance.text.TextDecoration
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
-import com.collintfr.orgzly.Query
+import com.collintfr.orgzly.*
+import com.collintfr.reorgz.core.*
+import com.collintfr.reorgz.data.*
 import com.collintfr.reorgz.Graph
 import com.collintfr.reorgz.R
 import com.collintfr.reorgz.alarm.Notifications
 import com.collintfr.reorgz.app
-import com.collintfr.reorgz.core.Agenda
-import com.collintfr.reorgz.core.AgendaItem
-import com.collintfr.reorgz.core.AppTags
-import com.collintfr.reorgz.core.EntryRef
-import com.collintfr.reorgz.core.Palette
-import com.collintfr.reorgz.core.Shade
 import com.collintfr.reorgz.data.Store
 import com.collintfr.reorgz.data.WidgetLook
 import com.collintfr.reorgz.ui.MainActivity
@@ -136,8 +132,8 @@ class AgendaWidget : GlanceAppWidget() {
         val settings by graph.settings.flow.collectAsState()
         val look = settings.widgets[number] ?: WidgetLook()
         val today = LocalDate.now()
-        val query = look.search.takeIf { it.isNotBlank() }?.let { Query.parse(it) }
-        val page = Agenda.page(books, look.days, today, settings.comingDays, query, look.showDone)
+        val query = look.search.takeIf { it.isNotBlank() }
+        val page = agendaPage(books, look.days, today, settings.comingDays, query, look.showDone)
         var left = if (look.rows > 0) look.rows else 200
         fun group(name: Int, items: List<AgendaItem>, isLate: Boolean = false): List<Line> {
             val shown = items.take(left)
@@ -145,7 +141,7 @@ class AgendaWidget : GlanceAppWidget() {
             return if (shown.isEmpty()) emptyList() else listOf(Line.Group(context.getString(name), isLate)) + shown.map { Line.Item(it, isLate) }
         }
         val lines = group(R.string.coming_up, page.coming) + group(R.string.late, page.late, isLate = true) + page.days.flatMap { (day, parts) ->
-            parts.flatMap { (part, items) -> group(com.collintfr.reorgz.ui.partName(part), items) }.let { if (it.isEmpty()) it else listOf(Line.Day(day)) + it }
+            parts.groupBy { it.part }.flatMap { (part, items) -> group(com.collintfr.reorgz.ui.partName(part), items) }.let { if (it.isEmpty()) it else listOf(Line.Day(day)) + it }
         }
         val size = LocalSize.current
         val small = size.height < 90.dp
@@ -169,11 +165,11 @@ class AgendaWidget : GlanceAppWidget() {
                             modifier = GlanceModifier.padding(top = 8.dp, bottom = 2.dp),
                         ) else Spacer(GlanceModifier.height(2.dp))
                         is Line.Group -> Text(
-                            line.name, style = style((look.textSize - 2).coerceAtLeast(9), if (line.isLate) color(Palette.late) else GlanceTheme.colors.onSurfaceVariant, bold = true), maxLines = 1,
-                            modifier = GlanceModifier.fillMaxWidth().padding(start = 8.dp, top = 5.dp, bottom = 1.dp).let { if (line.isLate) it.background(color(Palette.lateBack)) else it },
+                            line.name, style = style((look.textSize - 2).coerceAtLeast(9), if (line.isLate) color(SHADES.late) else GlanceTheme.colors.onSurfaceVariant, bold = true), maxLines = 1,
+                            modifier = GlanceModifier.fillMaxWidth().padding(start = 8.dp, top = 5.dp, bottom = 1.dp).let { if (line.isLate) it.background(color(SHADES.lateBack)) else it },
                         )
                         // A widget can't draw a bracket, so a plain line holds each group together.
-                        is Line.Item -> Row(GlanceModifier.fillMaxWidth().let { if (line.isLate) it.background(color(Palette.lateBack)) else it }) {
+                        is Line.Item -> Row(GlanceModifier.fillMaxWidth().let { if (line.isLate) it.background(color(SHADES.lateBack)) else it }) {
                             Box(GlanceModifier.width(2.dp).fillMaxHeight().background(GlanceTheme.colors.outline)) {}
                             Spacer(GlanceModifier.width(6.dp))
                             ItemRow(line.item, look.textSize, narrow)
@@ -192,31 +188,33 @@ class AgendaWidget : GlanceAppWidget() {
             if (i.entry.state != null) {
                 Image(
                     ImageProvider(if (i.entry.isDone) R.drawable.ic_done else R.drawable.ic_open), context.getString(R.string.mark_done),
-                    GlanceModifier.size((size + 8).dp).clickable(actionRunCallback<DoneCallback>(actionParametersOf(DoneCallback.REF to Store.json.encodeToString(EntryRef.serializer(), i.ref)))),
-                    colorFilter = ColorFilter.tint(color(if (i.entry.isDone) Palette.done else if (i.entry.state == "TODO") Palette.todo else Palette.otherState)),
+                    GlanceModifier.size((size + 8).dp).clickable(actionRunCallback<DoneCallback>(actionParametersOf(DoneCallback.REF to Store.json.encodeToString(EntryRefJson, i.ref)))),
+                    colorFilter = ColorFilter.tint(color(if (i.entry.isDone) SHADES.done else if (i.entry.state == "TODO") SHADES.todo else SHADES.otherState)),
                 )
                 Spacer(GlanceModifier.width(6.dp))
             }
-            Column(GlanceModifier.defaultWeight().clickable(actionStartActivity(Widgets.open(context, "open" + i.ref.handle) { putExtra(MainActivity.OPEN, i.ref.handle) }))) {
+            Column(GlanceModifier.defaultWeight().clickable(actionStartActivity(Widgets.open(context, "open" + i.ref.handle()) { putExtra(MainActivity.OPEN, i.ref.handle()) }))) {
                 Text(com.collintfr.reorgz.ui.plain(i.entry.title), style = style(size, strike = i.entry.isDone), maxLines = if (narrow) 1 else 2)
                 val note = listOfNotNull(
                     i.time?.let { Notifications.clock(i.due.atTime(it)) },
                     if (late) context.resources.getQuantityString(R.plurals.days_late, i.daysLate.toInt(), i.daysLate.toInt()) else null,
                     if (i.daysLeft > 0) context.resources.getQuantityString(R.plurals.due_in_days, i.daysLeft.toInt(), i.daysLeft.toInt()) else null,
                 ).joinToString(" · ")
-                if (note.isNotEmpty()) Text(note, style = style((size - 3).coerceAtLeast(9), if (late) color(Palette.late) else GlanceTheme.colors.onSurfaceVariant), maxLines = 1)
+                if (note.isNotEmpty()) Text(note, style = style((size - 3).coerceAtLeast(9), if (late) color(SHADES.late) else GlanceTheme.colors.onSurfaceVariant), maxLines = 1)
             }
-            if (AppTags.ALARM in i.entry.tags && !narrow) Image(ImageProvider(R.drawable.ic_alarm), context.getString(R.string.alarm), GlanceModifier.size((size + 2).dp), colorFilter = ColorFilter.tint(GlanceTheme.colors.primary))
+            if (ORG.alarm in i.entry.tags && !narrow) Image(ImageProvider(R.drawable.ic_alarm), context.getString(R.string.alarm), GlanceModifier.size((size + 2).dp), colorFilter = ColorFilter.tint(GlanceTheme.colors.primary))
         }
     }
 }
+
+private val SHADES = shades()
 
 private fun dayName(context: Context, day: LocalDate, today: LocalDate): String =
     if (day == today.plusDays(1)) context.getString(R.string.tomorrow) else day.format(DateTimeFormatter.ofPattern("EEEE, d MMMM"))
 
 class DoneCallback : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
-        parameters[REF]?.let { context.app.graph.actions.toggle(Store.json.decodeFromString(EntryRef.serializer(), it)) }
+        parameters[REF]?.let { context.app.graph.actions.toggle(Store.json.decodeFromString(EntryRefJson, it)) }
         AgendaWidget().update(context, glanceId)
     }
 
@@ -244,7 +242,7 @@ class CalendarWidget : GlanceAppWidget() {
         val offset = month.atDay(1).dayOfWeek.value.let { if (settings.weekStartsMonday) it - 1 else it % 7 }
         val first = month.atDay(1).minusDays(offset.toLong())
         val weeks = (offset + month.lengthOfMonth() + 6) / 7
-        val days = Agenda.build(books, first, weeks * 7, today, everyDate = true, showDone = settings.widgets[number]?.showDone == true)
+        val days = calendarDays(books, first, weeks * 7, today, settings.widgets[number]?.showDone == true).associate { it.day to it.items }
         val size = LocalSize.current
         val cell = (size.height - 64.dp) / weeks
         val titles = if (size.width < 220.dp) 0 else ((cell.value - 18) / 13).toInt().coerceIn(0, 5)

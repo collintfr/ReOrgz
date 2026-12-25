@@ -101,24 +101,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.collintfr.orgzly.Entry
-import com.collintfr.orgzly.Timestamp
+import com.collintfr.orgzly.*
+import com.collintfr.reorgz.core.*
+import com.collintfr.reorgz.data.*
 import com.collintfr.reorgz.alarm.Notifications
 import com.collintfr.reorgz.R
 import com.collintfr.reorgz.agent.PastChat
-import com.collintfr.reorgz.core.thoughty.Block
-import com.collintfr.reorgz.core.thoughty.CardStatus
-import com.collintfr.reorgz.core.thoughty.ChatEvent
-import com.collintfr.reorgz.core.thoughty.ChatKind
-import com.collintfr.reorgz.core.thoughty.Look
-import com.collintfr.reorgz.core.thoughty.SentReminder
-import com.collintfr.reorgz.core.thoughty.Phase
-import com.collintfr.reorgz.core.thoughty.Prose
-import com.collintfr.reorgz.core.thoughty.Step
-import com.collintfr.reorgz.core.thoughty.Thoughty
-import com.collintfr.reorgz.core.thoughty.Turn
-import com.collintfr.reorgz.core.thoughty.Turns
-import com.collintfr.reorgz.core.thoughty.Wire
 import com.collintfr.reorgz.data.Secrets
 import kotlinx.coroutines.launch
 import java.io.File
@@ -139,7 +127,7 @@ fun ThoughtyScreen() {
     val keyboard = LocalSoftwareKeyboardController.current
     val list = rememberLazyListState()
     var follow by remember { mutableStateOf(true) }
-    val turns = remember(chat) { Turns.of(chat) }
+    val turns = remember(chat) { chatTurns(chat) }
     val busy = chat.phase == Phase.THINKING
     // Only what arrives while this screen is open counts as new.
     val seen = remember(chat.id) { chat.messages.size to chat.nextId }
@@ -157,7 +145,7 @@ fun ThoughtyScreen() {
     fun newChat() { editing = false; follow = true; ui.run { ui.graph.thoughty.fresh() }; scope.launch { drawer.close() }; if (ready) type() }
 
     // Stay at the end while Thoughty writes, but only if the user hasn't gone up to read.
-    val shown = typing.let { t -> remember(t) { Wire.visible(t) } }
+    val shown = typing.let { t -> remember(t) { visibleText(t) } }
     LaunchedEffect(turns, shown.length, busy, list.layoutInfo.viewportSize.height) {
         if (!follow || list.isScrollInProgress) return@LaunchedEffect
         withFrameNanos { }
@@ -183,7 +171,7 @@ fun ThoughtyScreen() {
                         TextButton({ newChat() }) { Text(stringResource(R.string.new_chat)) }
                     }
                     InputBox(text, { text = it }, focus, ready, busy, editing, { editing = false; text = "" }, { send(ChatEvent.Stop) }) {
-                        send(if (editing) ChatEvent.SayAgain(text) else ChatEvent.Said(text))
+                        send(if (editing) ChatEvent.SayAgain(text) else ChatEvent.Said(text, note = "", review = false))
                         text = ""
                         editing = false
                     }
@@ -198,7 +186,7 @@ fun ThoughtyScreen() {
                             Welcome(Modifier.fillParentMaxSize(), R.string.thoughty_hello) {
                                 listOf(R.string.try_plan, R.string.try_wake, R.string.try_late, R.string.try_tidy).forEach { t ->
                                     val ask = stringResource(t)
-                                    Surface({ send(ChatEvent.Said(ask)) }, Modifier.widthIn(max = 420.dp).fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer) { Text(ask, Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) }
+                                    Surface({ send(ChatEvent.Said(ask, note = "", review = false)) }, Modifier.widthIn(max = 420.dp).fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer) { Text(ask, Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) }
                                 }
                             }
                         }
@@ -267,7 +255,7 @@ private fun com.collintfr.reorgz.data.Store<com.collintfr.reorgz.data.AppSetting
 private fun TurnView(turn: Turn, live: Boolean, typing: String, isNew: (Int) -> Boolean, isNewCard: (Int) -> Boolean, send: (ChatEvent) -> Unit, onEdit: (() -> Unit)?, onAgain: (() -> Unit)?) = Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
     val ui = LocalUi.current
     turn.said?.let { Said(it.text, onEdit) }
-    if (!live && turn.reasoning.isNotBlank()) Quiet(Icons.Default.Lightbulb, stringResource(R.string.reasoning)) { Hint(turn.reasoning) }
+    if (!live && turn.reasoning().isNotBlank()) Quiet(Icons.Default.Lightbulb, stringResource(R.string.reasoning)) { Hint(turn.reasoning()) }
     if (!live && turn.steps.isNotEmpty()) {
         val one = turn.steps.distinct().singleOrNull()
         if (one != null) QuietLine(Icons.Default.AutoAwesome, stepText(one, done = true)) else {
@@ -318,7 +306,7 @@ private fun saveToInbox(ui: Ui, words: String) = ui.run {
     val now = LocalDateTime.now()
     val title = words.lineSequence().first().let { if (it.length <= 60) it else it.take(60).substringBeforeLast(' ') + "…" }
     val made = ui.graph.actions.add(ui.graph.settings.value.inbox, null) { k ->
-        Entry.create(1, title, keywords = k).withProperty("CREATED", Timestamp(now.toLocalDate(), now.toLocalTime().withSecond(0).withNano(0), active = false).toString()).let { if (title == words) it else it.withText(words) }
+        createEntry(title, emptyList(), k).withProperty("CREATED", inactiveStamp(now).toString()).let { if (title == words) it else it.withText(words) }
     }
     ui.sayWithUndo(if (made == null) R.string.not_saved else R.string.note_saved)
 }
@@ -327,16 +315,16 @@ private fun saveToInbox(ui: Ui, words: String) = ui.run {
 @Composable
 private fun Reply(text: String) = Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
     val body = MaterialTheme.typography.bodyLarge.copy(lineHeight = 26.sp)
-    remember(text) { Prose.blocks(text) }.forEach { b ->
+    remember(text) { proseBlocks(text) }.forEach { b ->
         when (b) {
-            is Block.Heading -> Text(rich(b.text, ""), Modifier.padding(top = 6.dp), style = MaterialTheme.typography.titleMedium)
-            is Block.Paragraph -> Text(rich(b.text, ""), style = body)
+            is Block.Heading -> Text(rich(b.v1, ""), Modifier.padding(top = 6.dp), style = MaterialTheme.typography.titleMedium)
+            is Block.Paragraph -> Text(rich(b.v1, ""), style = body)
             is Block.Item -> Row(Modifier.padding(start = (4 + b.depth.coerceAtMost(4) * 16).dp)) {
                 Text(b.mark.ifEmpty { "•" }, Modifier.widthIn(min = 20.dp).padding(end = 6.dp), MaterialTheme.colorScheme.onSurfaceVariant, style = body)
                 Text(rich(b.text, ""), style = body)
             }
             is Block.Code -> Surface(Modifier.fillMaxWidth(), RoundedCornerShape(12.dp), MaterialTheme.colorScheme.surfaceContainer) {
-                Text(b.text, Modifier.horizontalScroll(rememberScrollState()).padding(12.dp), style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace))
+                Text(b.v1, Modifier.horizontalScroll(rememberScrollState()).padding(12.dp), style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace))
             }
         }
     }

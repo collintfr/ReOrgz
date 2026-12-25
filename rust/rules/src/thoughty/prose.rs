@@ -7,6 +7,7 @@ use orgzly::text::{compile, is_blank, lines, trim, trim_start};
 use regex::{Captures, Regex};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "phone", derive(uniffi::Enum))]
 pub enum Block {
     Heading(String),
     Paragraph(String),

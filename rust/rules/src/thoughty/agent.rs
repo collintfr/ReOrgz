@@ -11,7 +11,7 @@ use super::ids::{self, IdBook, KnownId, hash};
 use super::tasks::ScheduledTask;
 use super::tools::{self, Context, ToolResult, or_none};
 use super::wire::{self, Message, Reply, Role};
-use super::{Asks, Card, CardStatus, Chat, ChatEffect, ChatEvent, ChatKind, Phase, SentReminder, Settings, Setup, guide};
+use super::{Approval, Asks, Card, CardStatus, Chat, ChatEffect, ChatEvent, ChatKind, Phase, SentReminder, Settings, Setup, guide};
 use crate::alarms::DAYS;
 use crate::notebook::{ARCHIVE_ENDING, EntryRef, Notebook, find};
 
@@ -76,7 +76,7 @@ impl Thoughty<'_> {
                 }
             }
             ChatEvent::Approve { card, edited } => match open(&chat, card) {
-                Some(Card { asks: Asks::Change(change), .. }) => self.approve(chat, card, &change, edited),
+                Some(Card { asks: Asks::Edit(change), .. }) => self.approve(chat, card, &change, edited),
                 Some(Card { asks: Asks::Task(task), .. }) => {
                     chat.close(card, CardStatus::Approved, "", format!("The user approved suggestion {card}."));
                     (chat, vec![ChatEffect::Schedule(task)])
@@ -159,7 +159,7 @@ impl Thoughty<'_> {
                 let how = if is_edited { " after editing it" } else { "" };
                 chat.close(card, CardStatus::Approved, "", format!("The user approved suggestion {card}{how}."));
                 self.follow(&mut chat, &done);
-                (chat, vec![ChatEffect::Write(done)])
+                (chat, vec![ChatEffect::Write(done.documents)])
             }
             Err(Refused::Expired) => {
                 chat.close(card, CardStatus::Expired, "", format!("Suggestion {card} expired because the entry changed."));
@@ -169,19 +169,16 @@ impl Thoughty<'_> {
         }
     }
 
-    fn approve_many(&self, mut chat: Chat, approve: Vec<(usize, Option<String>)>, reject: Vec<usize>) -> Next {
+    fn approve_many(&self, mut chat: Chat, approve: Vec<Approval>, reject: Vec<usize>) -> Next {
         let mut documents: BTreeMap<String, Document> = BTreeMap::new();
-        let (mut last, mut tasks) = (None, Vec::new());
-        for (card, edited) in approve {
+        let mut tasks = Vec::new();
+        for Approval { card, edited } in approve {
             let books = replaced(self.notebooks, &documents);
             let (next, effects) = Thoughty { notebooks: &books, ..*self }.act(chat, ChatEvent::Approve { card, edited });
             chat = next;
             for effect in effects {
                 match effect {
-                    ChatEffect::Write(done) => {
-                        documents.extend(done.documents.clone());
-                        last = Some(done);
-                    }
+                    ChatEffect::Write(new) => documents.extend(new),
                     other => tasks.push(other),
                 }
             }
@@ -189,7 +186,7 @@ impl Thoughty<'_> {
         for card in reject {
             chat = self.act(chat, ChatEvent::Reject { card, reason: String::new() }).0;
         }
-        let write = last.map(|done| ChatEffect::Write(Done { documents, ..done }));
+        let write = (!documents.is_empty()).then_some(ChatEffect::Write(documents));
         (chat, write.into_iter().chain(tasks).collect())
     }
 
@@ -281,7 +278,7 @@ impl Thoughty<'_> {
         if calls.is_empty() || is_full(&chat, fixed, self.settings) || !is_progress && chat.steps + 1 >= self.settings.max_steps {
             return (Chat { phase: Phase::Ready, ..chat }, effects);
         }
-        chat.steps += u32::from(!is_progress);
+        chat.steps += usize::from(!is_progress);
         let (chat, more) = self.ask(chat);
         effects.extend(more);
         (chat, effects)
@@ -296,7 +293,7 @@ impl Thoughty<'_> {
                 match same {
                     Some(same) => format!("This is already suggestion {same}."),
                     None => {
-                        let id = self.add_card(chat, call, Asks::Change(change));
+                        let id = self.add_card(chat, call, Asks::Edit(change));
                         format!(
                             "Suggestion {id} is on the user's screen. The notes don't change until the user approves it. Carry on with any other suggestions."
                         )
@@ -364,12 +361,12 @@ fn replaced(notebooks: &[Notebook], documents: &BTreeMap<String, Document>) -> V
 }
 
 /// Moves a reminder out of the `quiet` hours. Returns `None` if that day already has enough.
-pub fn place_reminder(wanted: DateTime, now: DateTime, sent: &[SentReminder], quiet: (u32, u32), per_day: usize) -> Option<DateTime> {
+pub fn place_reminder(wanted: DateTime, now: DateTime, sent: &[SentReminder], quiet: (usize, usize), per_day: usize) -> Option<DateTime> {
     let mut at = wanted.max(now);
-    let ((from, to), hour) = (quiet, at.time.hour() as u32);
+    let ((from, to), hour) = (quiet, at.time.hour() as usize);
     let is_quiet = if from <= to { (from..to).contains(&hour) } else { hour >= from || hour < to };
     if is_quiet {
-        let end = at.date.at(Time::new(to, 0).unwrap_or(Time::MIDNIGHT));
+        let end = at.date.at(Time::new(to as u32, 0).unwrap_or(Time::MIDNIGHT));
         at = if end > at { end } else { end.plus_days(1)? };
     }
     (sent.iter().filter(|r| r.at.date == at.date).count() < per_day).then_some(at)
@@ -460,9 +457,9 @@ impl Settings {
         if self.review_every_days == 0 {
             return None;
         }
-        let time = Time::new(self.review_hour, 0)?;
+        let time = Time::new(self.review_hour as u32, 0)?;
         let Some(last) = last else { return Some(now.date.at(time)).filter(|at| *at > now).or_else(|| now.date.at(time).plus_days(1)) };
-        last.date.at(time).plus_days(i64::from(self.review_every_days))
+        last.date.at(time).plus_days(self.review_every_days as i64)
     }
 }
 

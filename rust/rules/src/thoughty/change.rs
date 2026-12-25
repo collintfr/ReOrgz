@@ -4,12 +4,15 @@ use std::collections::{BTreeMap, HashMap};
 
 use orgzly::text::{is_blank, trim_end};
 use orgzly::{DateTime, Document, Entry, Plan, Timestamp, merge};
+use serde::{Deserialize, Serialize};
 
 use super::ids::Shift;
 use super::when;
 use crate::notebook::{EntryRef, Notebook, find};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+#[cfg_attr(feature = "phone", derive(uniffi::Enum))]
 pub enum ChangeKind {
     Create,
     Update,
@@ -20,15 +23,22 @@ pub enum ChangeKind {
 
 /// `before` is the entry's text when Thoughty suggested the change. If the entry differs later, the
 /// change no longer applies.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
 pub struct Change {
     pub kind: ChangeKind,
     pub notebook: String,
+    #[serde(default)]
     pub target: Option<EntryRef>,
+    #[serde(default)]
     pub parent: Option<EntryRef>,
+    #[serde(default)]
     pub before: String,
+    #[serde(default)]
     pub after: String,
     /// The date counts from the user's message, such as "in 5 min". It must still ring if the approval comes late.
+    #[serde(default)]
     pub is_timer: bool,
 }
 

@@ -8,6 +8,7 @@ use super::{Card, Chat};
 use orgzly::text::is_blank;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "phone", derive(uniffi::Enum))]
 pub enum Look {
     Notebooks,
     Notebook,
@@ -20,6 +21,7 @@ pub enum Look {
 
 /// Something that Thoughty looked at. `what` is a name, a title or a search.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
 pub struct Step {
     pub look: Look,
     pub what: String,
@@ -28,6 +30,7 @@ pub struct Step {
 /// What the user said and everything that Thoughty did about it. The cards belong to the turn that
 /// made them, so they always show below its text.
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
 pub struct Turn {
     pub said: Option<Message>,
     pub replies: Vec<Message>,
@@ -36,6 +39,7 @@ pub struct Turn {
     pub key: usize,
 }
 
+#[cfg_attr(feature = "phone", uniffi::export)]
 impl Turn {
     pub fn reasoning(&self) -> String {
         self.replies.iter().map(|r| r.reasoning.as_str()).filter(|r| !is_blank(r)).collect::<Vec<_>>().join("\n\n")

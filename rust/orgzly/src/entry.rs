@@ -12,6 +12,7 @@ use crate::timestamp::{TimeRange, Timestamp, any_date};
 
 /// The words that mark a task as open or done, in order.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
 pub struct Keywords {
     pub todo: Vec<String>,
     pub done: Vec<String>,
@@ -59,6 +60,7 @@ impl Keywords {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
 pub struct Property {
     pub name: String,
     pub value: String,
@@ -66,6 +68,7 @@ pub struct Property {
 
 /// The three dates that org keeps on the line under a heading.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "phone", derive(uniffi::Enum))]
 pub enum Plan {
     Scheduled,
     Deadline,
@@ -124,6 +127,13 @@ struct Parts {
 /// in four parts, and [`Entry::raw`] holds them together. A clone shares the text.
 #[derive(Clone, Debug)]
 pub struct Entry(Arc<Parts>);
+
+impl Entry {
+    /// True if both share one place in memory. Equal entries can still give false.
+    pub(crate) fn is_same(&self, other: &Entry) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
 
 impl PartialEq for Entry {
     fn eq(&self, other: &Self) -> bool {

@@ -10,6 +10,7 @@ use crate::notebook::{Notebook, find};
 
 /// How the phone reminds the user of one note. It comes from the alarm plan, so it is what really happens.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
 pub struct Reminding {
     pub style: NotifyStyle,
     pub at: Option<DateTime>,
@@ -25,16 +26,20 @@ pub struct Reminding {
 
 /// The reminder before and after a change. `None` means there is no reminder.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
 pub struct Effect {
     pub old: Option<Reminding>,
     pub new: Option<Reminding>,
 }
 
+#[cfg_attr(feature = "phone", uniffi::export)]
 impl Effect {
     pub fn is_alarm(&self) -> bool {
         self.new.as_ref().or(self.old.as_ref()).is_some_and(|r| r.style == NotifyStyle::Alarm)
     }
+}
 
+impl Effect {
     pub fn of(change: &Change, notebooks: &[Notebook], reminders: &ReminderSettings, now: DateTime) -> Option<Effect> {
         let target = change.target.as_ref().and_then(|t| find(notebooks, t));
         let old = target.and_then(|f| reminding(f.notebook, f.index, reminders, now));

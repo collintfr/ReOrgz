@@ -1,16 +1,8 @@
 package com.collintfr.reorgz.agent
 
-import com.collintfr.reorgz.core.thoughty.TaskChange
-import com.collintfr.reorgz.core.thoughty.ScheduledTask
-import com.collintfr.reorgz.core.thoughty.Chat
-import com.collintfr.reorgz.core.thoughty.ChatEffect
-import com.collintfr.reorgz.core.thoughty.ChatEvent
-import com.collintfr.reorgz.core.thoughty.ChatKind
-import com.collintfr.reorgz.core.thoughty.Phase
-import com.collintfr.reorgz.core.thoughty.SentReminder
-import com.collintfr.reorgz.core.thoughty.Setup
-import com.collintfr.reorgz.core.thoughty.Thoughty
-import com.collintfr.reorgz.core.thoughty.ThoughtySettings
+import com.collintfr.orgzly.*
+import com.collintfr.reorgz.core.*
+import com.collintfr.reorgz.data.*
 import com.collintfr.reorgz.data.Notes
 import com.collintfr.reorgz.data.Store
 import com.collintfr.reorgz.data.writeSafely
@@ -27,7 +19,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.LocalDateTime
 
-/** Carries out what [Thoughty] decides: calls the model, writes approved changes and sends reminders. */
+/** Carries out what the Rust code decides: calls the model, writes approved changes and sends reminders. */
 class ThoughtyRunner(
     private val files: ChatFiles, private val setup: () -> Setup,
     private val chat: Store<Chat>, private val notes: Notes, private val client: ModelClient, private val scope: CoroutineScope,
@@ -53,7 +45,7 @@ class ThoughtyRunner(
     @Synchronized
     private fun list(others: List<PastChat>) {
         val now = chat.value
-        history.value = (others.filter { it.id != now.id && it.id.isNotEmpty() } + listOfNotNull(if (now.title.isEmpty()) null else PastChat(now))).sortedByDescending { it.last }
+        history.value = (others.filter { it.id != now.id && it.id.isNotEmpty() } + listOfNotNull(if (chatTitle(now).isEmpty()) null else PastChat(now))).sortedByDescending { it.last }
     }
 
     /** Puts the open chat away and shows [next] in its place. */
@@ -61,8 +53,8 @@ class ThoughtyRunner(
         lock.withLock {
             val new = next() ?: return@withLock
             request?.cancel(); partial.value = ""
-            val old = Thoughty.step(chat.value, ChatEvent.Stop, notes.notebooks.value, settings(), clock(), setup()).first
-            if (old.title.isNotEmpty()) files.save(old.copy(id = old.id.ifEmpty { "chat-" + clock().toString().filter { it.isLetterOrDigit() } }, last = old.last ?: clock()))
+            val old = stepChat(chat.value, ChatEvent.Stop, notes.notebooks.value, settings(), clock(), setup()).chat
+            if (chatTitle(old).isNotEmpty()) files.save(old.copy(id = old.id.ifEmpty { "chat-" + clock().toString().filter { it.isLetterOrDigit() } }, last = old.last ?: clock()))
             // These belong to Thoughty as a whole, not to one chat.
             chat.update { new.copy(reminders = old.reminders, nativeTools = old.nativeTools, perToken = old.perToken) }
             if (new.id.isNotEmpty()) files.delete(new.id)
@@ -70,7 +62,7 @@ class ThoughtyRunner(
         }
     }
 
-    suspend fun fresh() = show { Chat() }
+    suspend fun fresh() = show { newChat() }
     suspend fun open(id: String) { if (id != chat.value.id) show { files.open(id) } }
     suspend fun delete(id: String) {
         if (id == chat.value.id) send(ChatEvent.Clear) else withContext(Dispatchers.IO) { lock.withLock { files.delete(id) } }
@@ -84,15 +76,15 @@ class ThoughtyRunner(
             // Check and write in one step, so the entry can't change in between.
             val before = chat.value
             val saved = notes.edit(mark = true) { books ->
-                val (next, more) = Thoughty.step(chat.value, event, books, settings(), clock(), setup())
+                val (next, more) = stepChat(chat.value, event, books, settings(), clock(), setup())
                 chat.update { next }
                 effects += more
-                more.filterIsInstance<ChatEffect.Write>().fold(emptyMap()) { all, w -> all + w.applied.documents }
+                more.filterIsInstance<ChatEffect.Write>().fold(emptyMap()) { all, w -> all + w.v1 }
             }
             // Keep the card if the file didn't save, so the user can try again.
             if (!saved && effects.any { it is ChatEffect.Write }) chat.update { before }
         } else {
-            val (next, more) = Thoughty.step(chat.value, event, notes.notebooks.value, settings(), clock(), setup())
+            val (next, more) = stepChat(chat.value, event, notes.notebooks.value, settings(), clock(), setup())
             chat.update { next }
             effects += more
         }
@@ -100,8 +92,8 @@ class ThoughtyRunner(
         effects.forEach { e ->
             when (e) {
                 is ChatEffect.CallModel -> call(e)
-                is ChatEffect.Remind -> remind(e.reminder)
-                is ChatEffect.Schedule -> schedule(e.change)
+                is ChatEffect.Remind -> remind(e.v1)
+                is ChatEffect.Schedule -> schedule(e.v1)
                 is ChatEffect.Write -> Unit
             }
         }
@@ -126,19 +118,19 @@ class ThoughtyRunner(
     }
 
     /** Runs a review in its own chat, away from the open one. Returns that chat, or null if there is no model. */
-    suspend fun review(): Chat? = alone(Thoughty.reviewChat(chat.value, clock()), Thoughty.review(settings(), notes.notebooks.value, clock()))
+    suspend fun review(): Chat? = alone(reviewChat(chat.value, clock()), reviewMessage(notes.notebooks.value, settings(), clock(), setup()))
 
     /** Runs a scheduled task in a chat of its own. */
-    suspend fun run(task: ScheduledTask): Chat? = alone(Thoughty.taskChat(task, chat.value, clock()), Thoughty.runTask(task))
+    suspend fun run(task: ScheduledTask): Chat? = alone(taskChat(task, chat.value, clock()), taskMessage(task))
 
     private suspend fun alone(start: Chat, first: ChatEvent): Chat? {
         if (settings().model.isBlank()) return null
         var c = start
         var event: ChatEvent? = first
         while (event != null) {
-            val (next, effects) = Thoughty.step(c, event, notes.notebooks.value, settings(), clock(), setup())
+            val (next, effects) = stepChat(c, event, notes.notebooks.value, settings(), clock(), setup())
             c = next
-            effects.filterIsInstance<ChatEffect.Remind>().forEach { remind(it.reminder) }
+            effects.filterIsInstance<ChatEffect.Remind>().forEach { remind(it.v1) }
             event = effects.filterIsInstance<ChatEffect.CallModel>().firstOrNull()?.let { ask(it, c) {} }
         }
         return withContext(Dispatchers.IO) {
@@ -153,7 +145,7 @@ class ThoughtyRunner(
 
     /** Puts a reminder that came due in its own chat, and returns the chat's id. */
     fun deliver(reminder: SentReminder): String {
-        val c = Thoughty.reminderChat(reminder)
+        val c = reminderChat(reminder)
         if (c.id != chat.value.id && files.open(c.id) == null) { files.save(c); list(files.all()) }
         return c.id
     }
@@ -161,7 +153,7 @@ class ThoughtyRunner(
 
 /** One line in the list of past chats. */
 data class PastChat(val id: String, val title: String, val last: LocalDateTime?, val kind: ChatKind = ChatKind.USER, val waiting: Int = 0) {
-    constructor(c: Chat) : this(c.id, c.title, c.last, c.kind, c.openCards.size)
+    constructor(c: Chat) : this(c.id, chatTitle(c), c.last, c.kind, c.openCards.size)
 }
 
 /** The chats that aren't open now. Each one is a file on the phone, and none of them sync. */
@@ -170,11 +162,11 @@ class ChatFiles(private val folder: File) {
 
     private fun file(id: String) = File(folder, id.filter { it.isLetterOrDigit() || it == '-' } + ".json")
     fun open(id: String): Chat? = read(file(id))
-    private fun read(f: File): Chat? = if (!f.exists()) null else runCatching { Store.json.decodeFromString(Chat.serializer(), f.readText()) }.getOrNull()
+    private fun read(f: File): Chat? = if (!f.exists()) null else runCatching { Store.json.decodeFromString(ChatJson, f.readText()) }.getOrNull()
 
     @Synchronized
     fun save(chat: Chat) {
-        file(chat.id).writeSafely(Store.json.encodeToString(Chat.serializer(), chat).toByteArray())
+        file(chat.id).writeSafely(Store.json.encodeToString(ChatJson, chat).toByteArray())
         known[chat.id] = PastChat(chat)
     }
 

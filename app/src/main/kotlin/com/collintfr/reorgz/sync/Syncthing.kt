@@ -1,8 +1,9 @@
 package com.collintfr.reorgz.sync
 
 import android.annotation.SuppressLint
-import com.collintfr.reorgz.core.Failure
-import com.collintfr.reorgz.core.SyncPlan
+import com.collintfr.orgzly.*
+import com.collintfr.reorgz.core.*
+import com.collintfr.reorgz.data.*
 import com.collintfr.reorgz.data.Notes
 import com.collintfr.reorgz.data.Store
 import com.collintfr.reorgz.data.SyncthingSettings
@@ -46,10 +47,10 @@ class Syncthing(
     }
 
     suspend fun mergeConflictFiles() {
-        val names = notes.access { folder.list() }?.map { it.name }?.filter { n -> SyncPlan.conflictOf(n)?.let(Notes::isOurs) == true }?.sorted()
+        val names = notes.access { folder.list() }?.map { it.name }?.filter { n -> conflictOf(n)?.let(Notes::isOurs) == true }?.sorted()
             ?: throw SyncFailure(Failure.SETUP, "ReOrgz can't open your notebooks folder.")
         for (name in names) notes.access {
-            val notebook = SyncPlan.conflictOf(name)!!
+            val notebook = conflictOf(name)!!
             val theirs = Notes.decode(folder.read(name)).first
             val mine = text(notebook)
             // With no shared older version, a merge adds what is missing and asks about the rest.

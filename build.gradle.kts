@@ -1,6 +1,5 @@
 plugins {
     alias(libs.plugins.android.application) apply false
-    alias(libs.plugins.kotlin.jvm) apply false
     alias(libs.plugins.kotlin.serialization) apply false
     alias(libs.plugins.compose.compiler) apply false
 }
@@ -19,8 +18,8 @@ fun ruleCheck(name: String, about: String, script: String, vararg inputs: String
     }
 
 val checkPurity = ruleCheck(
-    "checkPurity", "Finds files, clocks, random values and Android calls in the pure modules.",
-    "scripts/check_purity.py", "liborgzly/src/main", "core/src/main", "rust/orgzly/src", "rust/rules/src",
+    "checkPurity", "Finds files, clocks, random values and Android calls in the pure code.",
+    "scripts/check_purity.py", "rust/orgzly/src", "rust/rules/src",
 )
 val checkWording = ruleCheck(
     "checkWording", "Finds text outside strings.xml and words that docs/WORDING.md tells us to avoid.",

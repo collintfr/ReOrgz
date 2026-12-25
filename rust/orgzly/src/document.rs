@@ -18,13 +18,16 @@ pub struct Document {
 
 impl PartialEq for Document {
     fn eq(&self, other: &Self) -> bool {
-        self.text() == other.text()
+        // Most copies share their entries, so check that first.
+        let shares = self.preamble == other.preamble && self.entries.len() == other.entries.len();
+        shares && self.entries.iter().zip(&other.entries).all(|(a, b)| a.is_same(b)) || self.text() == other.text()
     }
 }
 impl Eq for Document {}
 
 /// Past the entry before or after, under the entry before, or out to the parent's level.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "phone", derive(uniffi::Enum))]
 pub enum Way {
     Up,
     Down,

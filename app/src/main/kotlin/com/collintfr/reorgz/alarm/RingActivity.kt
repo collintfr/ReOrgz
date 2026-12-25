@@ -46,17 +46,9 @@ import com.collintfr.reorgz.camera.CodeReader
 import com.collintfr.reorgz.camera.ItemReader
 import com.collintfr.reorgz.camera.ObjectReader
 import com.collintfr.reorgz.camera.Sighting
-import com.collintfr.reorgz.core.AlarmEvent
-import com.collintfr.reorgz.core.Proof
-import com.collintfr.reorgz.core.Ring
-import com.collintfr.reorgz.core.StopMethod
-import com.collintfr.reorgz.core.isOnPhone
-import com.collintfr.reorgz.core.usesCamera
-import com.collintfr.reorgz.core.NumbersTask
-import com.collintfr.reorgz.core.SliderTask
-import com.collintfr.reorgz.core.WaysOut
-import com.collintfr.reorgz.core.recognition.ObjectCategories
-import com.collintfr.reorgz.core.recognition.WrittenReason
+import com.collintfr.orgzly.*
+import com.collintfr.reorgz.core.*
+import com.collintfr.reorgz.data.*
 import com.collintfr.reorgz.data.AppSettings
 import com.collintfr.reorgz.ui.CameraView
 import com.collintfr.reorgz.ui.Hint
@@ -108,10 +100,10 @@ class RingActivity : ComponentActivity() {
 fun RingScreen(ring: Ring, data: AlarmData, onStop: (Proof, Boolean) -> Unit, onSnooze: () -> Unit) {
     var time by remember { mutableStateOf(LocalDateTime.now()) }
     LaunchedEffect(Unit) { while (true) { delay(1000); time = LocalDateTime.now() } }
-    var checking by remember(ring.key) { mutableStateOf(false) }
-    var choosing by remember(ring.key) { mutableStateOf(false) }
-    var way by remember(ring.key) { mutableStateOf(ring.stop.takeIf { it != StopMethod.Button && !it.usesCamera }) }
-    var proof by remember(ring.key) { mutableStateOf<Proof?>(null) }
+    var checking by remember(ring.key()) { mutableStateOf(false) }
+    var choosing by remember(ring.key()) { mutableStateOf(false) }
+    var way by remember(ring.key()) { mutableStateOf(ring.stop.takeIf { it != StopMethod.Button && !it.usesCamera() }) }
+    var proof by remember(ring.key()) { mutableStateOf<Proof?>(null) }
     val context = LocalContext.current
     val method = ring.stop
     val isHere = remember(ring, data.codes, data.items) { method.isOnPhone(data.codes.map { it.name }, data.items.map { it.name }) }
@@ -127,12 +119,12 @@ fun RingScreen(ring: Ring, data: AlarmData, onStop: (Proof, Boolean) -> Unit, on
                 done != null -> Finish(ring) { onStop(done, it) }
                 chosen != null -> {
                     WayOut(chosen, data.waysOut) { proof = it }
-                    if (method.usesCamera) TextButton({ way = null }) { Text(stringResource(R.string.back)) }
+                    if (method.usesCamera()) TextButton({ way = null }) { Text(stringResource(R.string.back)) }
                 }
                 method == StopMethod.Button -> Finish(ring) { onStop(Proof.Pressed, it) }
                 choosing || !isHere -> {
                     Text(stringResource(if (isHere) R.string.choose_way_out else R.string.missing_stop_way), textAlign = TextAlign.Center)
-                    data.waysOut.offered.forEach { w -> OutlinedButton({ way = w }, Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(wayName(w)) } }
+                    data.waysOut.offered().forEach { w -> OutlinedButton({ way = w }, Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(wayName(w)) } }
                     if (isHere) TextButton({ choosing = false }) { Text(stringResource(R.string.back)) }
                 }
                 checking -> {
@@ -164,7 +156,7 @@ private fun WayOut(way: StopMethod, settings: WaysOut, onProof: (Proof) -> Unit)
 /** The idea comes from QRAlarm's emergency task. */
 @Composable
 private fun SliderWay(matches: Int, onDone: () -> Unit) {
-    val range = SliderTask.RANGE
+    val range = 1..100
     fun target(not: Int) = (range - not).random()
     var task by remember { mutableStateOf(SliderTask(target(range.first), matches)) }
     var value by remember { mutableStateOf(range.first.toFloat()) }
@@ -174,23 +166,23 @@ private fun SliderWay(matches: Int, onDone: () -> Unit) {
     val label = stringResource(R.string.stop_slider)
     Slider(value, { value = it }, Modifier.fillMaxWidth().semantics { contentDescription = label }, valueRange = range.first.toFloat()..range.last.toFloat(), onValueChangeFinished = {
         task = task.release(value.roundToInt(), target(value.roundToInt()))
-        if (task.isDone) onDone()
+        if (task.isDone()) onDone()
     })
     Text(pluralStringResource(R.plurals.matches_left, task.left, task.left))
 }
 
 @Composable
 private fun NumbersWay(onDone: () -> Unit) {
-    var task by remember { mutableStateOf(NumbersTask(NumbersTask.NUMBERS.shuffled())) }
+    var task by remember { mutableStateOf(NumbersTask((1..25).shuffled(), next = 1)) }
     Text(stringResource(R.string.numbers_hint, task.order.size), textAlign = TextAlign.Center)
     Text(stringResource(R.string.next_number, task.next), style = MaterialTheme.typography.headlineSmall)
     Column(Modifier.widthIn(max = 400.dp), Arrangement.spacedBy(8.dp)) {
-        task.order.chunked(NumbersTask.SIDE).forEach { row ->
+        task.order.chunked(5).forEach { row ->
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
                 row.forEach { n ->
                     val tapped = n < task.next
                     Surface(
-                        { task = task.tap(n); if (task.isDone) onDone() }, Modifier.weight(1f).aspectRatio(1f), enabled = !tapped, shape = CircleShape,
+                        { task = task.tap(n); if (task.isDone()) onDone() }, Modifier.weight(1f).aspectRatio(1f), enabled = !tapped, shape = CircleShape,
                         color = if (tapped) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.primaryContainer,
                         contentColor = if (tapped) MaterialTheme.colorScheme.outlineVariant else MaterialTheme.colorScheme.onPrimaryContainer,
                     ) { Box(contentAlignment = Alignment.Center) { Text(n.toString(), style = MaterialTheme.typography.titleLarge) } }
@@ -200,7 +192,7 @@ private fun NumbersWay(onDone: () -> Unit) {
     }
 }
 
-private fun target(m: StopMethod): String = when (m) { is StopMethod.Code -> m.name; is StopMethod.Thing -> ObjectCategories.displayName(m.category); is StopMethod.Items -> m.names.joinToString(", "); else -> "" }
+private fun target(m: StopMethod): String = when (m) { is StopMethod.Code -> m.name; is StopMethod.Thing -> thingName(m.category); is StopMethod.Items -> m.names.joinToString(", "); else -> "" }
 
 @Composable
 private fun Finish(ring: Ring, onStop: (Boolean) -> Unit) {
@@ -225,7 +217,7 @@ private fun Check(method: StopMethod, data: AlarmData, onProof: (Proof) -> Unit)
                 CodeReader(careful = false) { v -> main.execute { if (v == wanted.value) onProof(Proof.Scanned(wanted.name)) else hint = R.string.wrong_code } }
             }
             is StopMethod.Thing -> ObjectReader(context, method.category, { saw(it, Proof.Seen(method.category)) }, problem)
-            is StopMethod.Items -> ItemReader(method.names.associateWith { n -> data.items.first { it.name.equals(n, true) }.words }, { saw(it, Proof.SeenItems(it.found)) }, problem)
+            is StopMethod.Items -> ItemReader(method.names.associateWith { n -> data.items.first { it.name.equals(n, true) }.words }, { saw(it, Proof.SeenItems(it.found.toList())) }, problem)
             else -> error("No camera needed")
         }
     }
@@ -239,10 +231,10 @@ private fun Check(method: StopMethod, data: AlarmData, onProof: (Proof) -> Unit)
 @Composable
 private fun Reason(words: Int, onDone: () -> Unit) {
     var text by remember { mutableStateOf("") }
-    val result = remember(text) { WrittenReason.validate(text, Locale.getDefault(), words) }
-    Text(stringResource(R.string.reason_text, words, words + WrittenReason.EXTRA_WORDS), textAlign = TextAlign.Center)
+    val result = remember(text) { checkReason(text, Locale.getDefault().language == "en", words) }
+    Text(stringResource(R.string.reason_text, words, result.mostWords), textAlign = TextAlign.Center)
     OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), minLines = 6, label = { Text(stringResource(R.string.your_reason)) })
-    Hint(pluralStringResource(R.plurals.words, result.wordCount, result.wordCount))
-    if (!result.isValid && result.wordCount >= words) Text(stringResource(R.string.reason_problem), color = MaterialTheme.colorScheme.error)
+    Hint(pluralStringResource(R.plurals.words, result.words, result.words))
+    if (!result.isValid && result.words >= words) Text(stringResource(R.string.reason_problem), color = MaterialTheme.colorScheme.error)
     Button(onDone, Modifier.fillMaxWidth(), enabled = result.isValid) { Text(stringResource(R.string.use_reason)) }
 }

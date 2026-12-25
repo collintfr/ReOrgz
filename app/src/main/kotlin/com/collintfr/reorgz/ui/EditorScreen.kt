@@ -42,21 +42,10 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import com.collintfr.orgzly.Checker
-import com.collintfr.orgzly.Completer
-import com.collintfr.orgzly.Document
-import com.collintfr.orgzly.Highlighter
-import com.collintfr.orgzly.Keywords
-import com.collintfr.orgzly.Merger
-import com.collintfr.orgzly.Problem
-import com.collintfr.orgzly.Style
-import com.collintfr.orgzly.Vocabulary
-import com.collintfr.orgzly.Warning
+import com.collintfr.orgzly.*
+import com.collintfr.reorgz.core.*
+import com.collintfr.reorgz.data.*
 import com.collintfr.reorgz.R
-import com.collintfr.reorgz.core.AppTags
-import com.collintfr.reorgz.core.EntryRef
-import com.collintfr.reorgz.core.Recent
-import com.collintfr.reorgz.core.find
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -77,7 +66,7 @@ fun ColorScheme.style(style: Style): SpanStyle = when (style) {
     Style.CHECKBOX -> SpanStyle(primary, fontWeight = FontWeight.Bold)
 }
 
-fun colored(text: String, keywords: Keywords, colors: ColorScheme) = AnnotatedString(text, Highlighter.spans(text, keywords).filter { !it.range.isEmpty() }.map { AnnotatedString.Range(colors.style(it.style), it.range.first, it.range.last + 1) })
+fun colored(text: String, keywords: Keywords, colors: ColorScheme) = AnnotatedString(text, highlight(text, keywords).map { AnnotatedString.Range(colors.style(it.style), it.start, it.end) })
 
 /** Edits org text directly, for a whole notebook or for one entry with everything under it. */
 @Composable
@@ -86,11 +75,11 @@ fun EditorScreen(notebook: String, ref: EntryRef?) {
     val books by ui.graph.notes.notebooks.collectAsState()
     val loaded by ui.graph.notes.loaded.collectAsState()
     if (!loaded) return Page(notebook) { }
-    fun current(): String? = ui.graph.notes.notebooks.value.let { all -> if (ref == null) all.firstOrNull { it.name == notebook }?.doc?.text else all.find(ref)?.let { f -> f.notebook.doc.subtreeEntries(f.index).joinToString("") { it.raw } } }
+    fun current(): String? = ui.graph.notes.notebooks.value.let { all -> if (ref == null) all.firstOrNull { it.name == notebook }?.doc?.text() else findEntry(all, ref)?.let { f -> f.notebook.doc.subtreeText(f.index) } }
     val before = remember { current() } ?: return Page(notebook) { Text(stringResource(R.string.note_gone), Modifier.padding(it).padding(16.dp)) }
     var value by remember { mutableStateOf(TextFieldValue(before)) }
     var leaving by remember { mutableStateOf(false) }
-    val keywords = books.firstOrNull { it.name == notebook }?.doc?.keywords ?: Keywords()
+    val keywords = books.firstOrNull { it.name == notebook }?.doc?.keywords() ?: defaultKeywords()
     val colors = MaterialTheme.colorScheme
     val changed = value.text != before
     BackHandler(changed) { leaving = true }
@@ -98,9 +87,9 @@ fun EditorScreen(notebook: String, ref: EntryRef?) {
     fun save() = ui.run {
         val text = value.text.let { if (it.isEmpty() || it.endsWith("\n")) it else it + "\n" }
         val saved = if (ref != null) ui.graph.actions.replaceText(ref, before, text) else ui.graph.notes.edit { all ->
-            val now = all.firstOrNull { it.name == notebook }?.doc?.text.orEmpty()
+            val now = all.firstOrNull { it.name == notebook }?.doc?.text().orEmpty()
             // Another app may have changed the file while it was open here.
-            val merged = if (now == before) text else Merger.merge(before, text, now).takeIf { it.conflicts.isEmpty() }?.text
+            val merged = if (now == before) text else merge(before, text, now).takeIf { it.conflicts.isEmpty() }?.text
             if (merged == null) emptyMap() else mapOf(notebook to Document.parse(merged))
         }
         if (saved) { ui.back(); ui.sayWithUndo(R.string.note_saved) } else ui.say(if (ref != null) R.string.editor_entry_problem else R.string.editor_conflict)
@@ -109,13 +98,13 @@ fun EditorScreen(notebook: String, ref: EntryRef?) {
 
     val words = remember(books) {
         Vocabulary(
-            keywords, Recent.rank(ui.graph.settings.value.recentTags, Recent.countTags(books)) + AppTags.all,
-            listOf("REPEAT_UNTIL", AppTags.ALARM_AT, AppTags.ALARM_LEAD, AppTags.ALARM_DISMISS, AppTags.ALARM_SOUND, AppTags.ALARM_SNOOZE, AppTags.ALARM_DAYS),
-            books.flatMap { n -> n.doc.entries.map { it.title } }, LocalDate.now(),
+            keywords, (rankTags(books, ui.graph.settings.value.recentTags) + ORG.tags).distinct(),
+            listOf("REPEAT_UNTIL", ORG.alarmAt, ORG.alarmLead, ORG.alarmDismiss, ORG.alarmSound, ORG.alarmSnooze, ORG.alarmDays),
+            books.flatMap { n -> n.doc.entries().map { it.title } }, LocalDate.now(),
         )
     }
     var warnings by remember { mutableStateOf(emptyList<Warning>()) }
-    LaunchedEffect(value.text) { delay(400); warnings = withContext(Dispatchers.Default) { Checker.check(value.text, keywords) } }
+    LaunchedEffect(value.text) { delay(400); warnings = withContext(Dispatchers.Default) { checkText(value.text, keywords) } }
     val paint = remember(colors, keywords) { VisualTransformation { t -> TransformedText(colored(t.text, keywords, colors), OffsetMapping.Identity) } }
 
     Page(ref?.title?.let(::plain) ?: notebook, actions = { Press(Icons.Default.Save, R.string.save_note, enabled = changed) { save() } }) { space ->
@@ -128,10 +117,10 @@ fun EditorScreen(notebook: String, ref: EntryRef?) {
                 Card(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) { Text(stringResource(R.string.line_problem, w.line + 1, stringResource(problemText(w.problem))), Modifier.padding(10.dp), Color.Unspecified, style = MaterialTheme.typography.bodySmall) }
             }
             val cursor = value.selection.start
-            val offers = if (value.selection.collapsed) remember(value.text, cursor, words) { Completer.suggest(value.text, cursor, words) } else emptyList()
+            val offers = if (value.selection.collapsed) remember(value.text, cursor, words) { suggest(value.text, cursor, words) } else emptyList()
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), Arrangement.spacedBy(6.dp)) {
                 fun insert(text: String, from: Int = cursor, to: Int = cursor) { value = TextFieldValue(value.text.replaceRange(from, to, text), TextRange(from + text.length)) }
-                offers.forEach { s -> SuggestionChip({ insert(s.text, s.replace.first, s.replace.last + 1) }, { Text(s.label) }) }
+                offers.forEach { s -> SuggestionChip({ insert(s.text, s.start, s.end) }, { Text(s.label) }) }
                 if (offers.isEmpty()) {
                     val atStart = cursor == 0 || value.text[cursor - 1] == '\n'
                     AssistChip({ insert(if (atStart) "* " else "\n* ") }, { Text(stringResource(R.string.insert_heading)) })

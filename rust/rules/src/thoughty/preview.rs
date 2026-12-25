@@ -6,34 +6,54 @@ use orgzly::{Date, Document, Entry, Timestamp};
 
 use super::change::{Change, ChangeKind};
 
-/// An old and a new value. For a new note, both are the same.
+/// The parts of a note that have one value.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Values<T> {
-    pub old: T,
-    pub new: T,
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
+pub struct Face {
+    pub title: String,
+    pub state: Option<String>,
+    pub priority: Option<char>,
+    pub start: Option<Timestamp>,
+    pub due: Option<Timestamp>,
+    pub last_date: Option<Date>,
 }
 
-impl<T: PartialEq> Values<T> {
-    fn of<'e>(a: &'e Entry, b: &'e Entry, get: impl Fn(&'e Entry) -> T) -> Values<T> {
-        Values { old: get(a), new: get(b) }
-    }
-
-    pub fn changed(&self) -> bool {
-        self.old != self.new
+impl Face {
+    fn of(e: &Entry) -> Face {
+        Face {
+            title: e.title().to_owned(),
+            state: e.state().map(str::to_owned),
+            priority: e.priority(),
+            start: e.scheduled(),
+            due: e.deadline(),
+            last_date: e.repeat_until(),
+        }
     }
 }
 
-/// A change to one note: title, dates, tags and text.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
+pub struct TagChange {
+    pub tag: String,
+    pub side: Side,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
+pub struct PropertyChange {
+    pub name: String,
+    pub old: Option<String>,
+    pub new: Option<String>,
+}
+
+/// A change to one note: title, dates, tags and text. For a new note, `old` and `new` are the same.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
 pub struct Preview {
-    pub title: Values<String>,
-    pub state: Values<Option<String>>,
-    pub priority: Values<Option<char>>,
-    pub start: Values<Option<Timestamp>>,
-    pub due: Values<Option<Timestamp>>,
-    pub last_date: Values<Option<Date>>,
-    pub tags: Vec<(String, Side)>,
-    pub properties: Vec<(String, Values<Option<String>>)>,
+    pub old: Face,
+    pub new: Face,
+    pub tags: Vec<TagChange>,
+    pub properties: Vec<PropertyChange>,
     pub text: Vec<DiffLine>,
     /// Notes under this one. They move or go with it.
     pub inside: usize,
@@ -55,8 +75,10 @@ impl Preview {
                 names.push(name);
             }
         }
-        let kept = a.tags().iter().map(|t| (t.clone(), if b.tags().contains(t) { Side::Same } else { Side::Removed }));
-        let added = b.tags().iter().filter(|t| !a.tags().contains(t)).map(|t| (t.clone(), Side::Added));
+        let tag = |tag: &String, side| TagChange { tag: tag.clone(), side };
+        let kept = a.tags().iter().map(|t| tag(t, if b.tags().contains(t) { Side::Same } else { Side::Removed }));
+        let added = b.tags().iter().filter(|t| !a.tags().contains(t)).map(|t| tag(t, Side::Added));
+        let value = |e: &Entry, name: &str| e.property(name).map(str::to_owned);
         let (old, new) = (a.text(), b.text());
         let text = if old.is_empty() && new.is_empty() {
             Vec::new()
@@ -66,14 +88,10 @@ impl Preview {
             diff::lines(&old, &new)
         };
         Preview {
-            title: Values::of(a, b, |e| e.title().to_owned()),
-            state: Values::of(a, b, |e| e.state().map(str::to_owned)),
-            priority: Values::of(a, b, Entry::priority),
-            start: Values::of(a, b, Entry::scheduled),
-            due: Values::of(a, b, Entry::deadline),
-            last_date: Values::of(a, b, Entry::repeat_until),
+            old: Face::of(a),
+            new: Face::of(b),
             tags: kept.chain(added).collect(),
-            properties: names.into_iter().map(|n| (n.clone(), Values::of(a, b, |e| e.property(&n).map(str::to_owned)))).collect(),
+            properties: names.into_iter().map(|n| PropertyChange { old: value(a, &n), new: value(b, &n), name: n }).collect(),
             text,
             inside: 0,
         }
@@ -84,12 +102,6 @@ impl Preview {
     }
 
     pub fn is_empty(&self) -> bool {
-        let is_same = !(self.title.changed()
-            || self.state.changed()
-            || self.priority.changed()
-            || self.start.changed()
-            || self.due.changed()
-            || self.last_date.changed());
-        is_same && self.tags.iter().all(|t| t.1 == Side::Same) && !self.properties.iter().any(|p| p.1.changed()) && !self.changes_text()
+        self.old == self.new && self.tags.iter().all(|t| t.side == Side::Same) && self.properties.iter().all(|p| p.old == p.new) && !self.changes_text()
     }
 }

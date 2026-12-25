@@ -1,4 +1,6 @@
 import java.util.Properties
+import javax.inject.Inject
+import org.gradle.process.ExecOperations
 
 plugins {
     alias(libs.plugins.android.application)
@@ -16,10 +18,75 @@ val appVersion = (providers.gradleProperty("releaseVersion").orNull ?: providers
     isIgnoreExitValue = true
 }.standardOutput.asText.get()).trim().removePrefix("v").ifEmpty { "0.2.0" }
 
+/** Compiles the Rust code. Cargo finds out by itself what changed, and Gradle keeps the results. */
+abstract class Cargo : DefaultTask() {
+    @get:Inject abstract val exec: ExecOperations
+    @get:Internal abstract val folder: DirectoryProperty
+
+    /** The Rust code, and the lock file that sets the version of the compiler. */
+    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) abstract val source: ConfigurableFileCollection
+
+    protected fun run(vararg command: String) {
+        exec.exec {
+            workingDir(folder)
+            commandLine(*command)
+        }
+    }
+}
+
+/** Writes the Kotlin code that calls Rust, and builds the library for tests on this computer. */
+@CacheableTask
+abstract class RustForKotlin : Cargo() {
+    @get:OutputDirectory abstract val kotlin: DirectoryProperty
+    @get:OutputDirectory abstract val library: DirectoryProperty
+
+    @TaskAction fun build() {
+        run("cargo", "build", "--release", "--quiet", "--locked", "-p", "phone", "--features", "bindings")
+        val built = folder.file("target/release/${System.mapLibraryName("reorgz")}").get().asFile
+        run("target/release/bindings", "generate", built.path, "--language", "kotlin", "--no-format", "--out-dir", kotlin.get().asFile.path)
+        built.copyTo(library.file(built.name).get().asFile, overwrite = true)
+    }
+}
+
+/** Builds the library for phones. */
+@CacheableTask
+abstract class RustForPhones : Cargo() {
+    @get:Input abstract val processors: ListProperty<String>
+    @get:OutputDirectory abstract val libraries: DirectoryProperty
+
+    @TaskAction fun build() {
+        val targets = processors.get().flatMap { listOf("-t", it) }.toTypedArray()
+        val minSdk = "31"
+        run("cargo", "ndk", *targets, "-P", minSdk, "-o", libraries.get().asFile.path, "build", "--release", "--quiet", "--locked", "-p", "phone")
+    }
+}
+
+fun Cargo.rustCode() {
+    folder = rootProject.layout.projectDirectory.dir("rust")
+    source.from(rootProject.fileTree("rust") { include("Cargo.*", "*/Cargo.toml", "*/uniffi.toml", "orgzly/src/**", "rules/src/**", "phone/src/**") }, rootProject.file("flake.lock"))
+}
+
+val rustForKotlin = tasks.register<RustForKotlin>("rustForKotlin") {
+    rustCode()
+    kotlin = layout.buildDirectory.dir("generated/rust/kotlin")
+    library = layout.buildDirectory.dir("rust/computer")
+}
+
+androidComponents.onVariants { variant ->
+    val phones = tasks.register<RustForPhones>("rustForPhones${variant.name.replaceFirstChar(Char::uppercase)}") {
+        rustCode()
+        // The emulator uses x86_64.
+        processors = if (variant.buildType == "debug") listOf("arm64-v8a", "x86_64") else listOf("arm64-v8a")
+    }
+    variant.sources.jniLibs?.addGeneratedSourceDirectory(phones, RustForPhones::libraries)
+    variant.sources.kotlin?.addGeneratedSourceDirectory(rustForKotlin, RustForKotlin::kotlin)
+}
+
 android {
     namespace = "com.collintfr.reorgz"
     compileSdk = 37
     buildToolsVersion = "36.0.0"
+    ndkVersion = "29.0.14206865"
 
     defaultConfig {
         applicationId = "com.collintfr.reorgz"
@@ -70,6 +137,11 @@ android {
             all {
                 it.maxHeapSize = "3g"
                 it.maxParallelForks = 2
+                // The tests call the Rust code too.
+                it.inputs.files(rustForKotlin.map { rust -> rust.library })
+                it.systemProperty("jna.library.path", layout.buildDirectory.dir("rust/computer").get().asFile.path)
+                // Android's cleaner frees Rust memory. Here, it is Java's own cleaner, which is closed by default.
+                it.jvmArgs("--add-exports=java.base/jdk.internal.ref=ALL-UNNAMED")
                 it.environment("LC_ALL", "C.UTF-8")
                 it.systemProperty("robolectric.graphicsMode", "NATIVE")
                 it.systemProperty("screenshots", System.getProperty("screenshots") ?: "")
@@ -87,8 +159,8 @@ android {
 }
 
 dependencies {
-    implementation(project(":liborgzly"))
-    implementation(project(":core"))
+    // Calls the Rust code.
+    implementation(variantOf(libs.jna) { artifactType("aar") })
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
@@ -117,6 +189,7 @@ dependencies {
     implementation(libs.mediapipe.tasks.vision)
     implementation(libs.mlkit.text.recognition)
 
+    testImplementation(libs.jna)
     testImplementation(libs.junit)
     testImplementation(libs.kotlin.test.junit4)
     testImplementation(libs.robolectric)

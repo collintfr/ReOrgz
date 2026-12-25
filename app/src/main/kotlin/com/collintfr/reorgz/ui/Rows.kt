@@ -59,26 +59,23 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.clickable
-import com.collintfr.orgzly.Entry
+import com.collintfr.orgzly.*
+import com.collintfr.reorgz.core.*
+import com.collintfr.reorgz.data.*
 import com.collintfr.reorgz.R
 import com.collintfr.reorgz.alarm.Notifications
-import com.collintfr.reorgz.core.AgendaItem
-import com.collintfr.reorgz.core.AppTags
-import com.collintfr.reorgz.core.DateKind
-import com.collintfr.reorgz.core.EntryRef
-import com.collintfr.reorgz.core.Notebook
-import com.collintfr.reorgz.core.find
 
 private val LINK = Regex("""\[\[([^]]+)](?:\[([^]]+)])?]""")
 private val CHECKBOX = Regex("""^(\s*)[-+] \[([ xX-])] """)
 private val BULLET = Regex("""^(\s*)[-+] """)
+private val DATE = Regex("""<\d{4}-\d{2}-\d{2}[^>\n]*>""")
 /** A heading without org's link marks and dates. */
 fun plain(title: String): String = title.replace(LINK) { it.groupValues[2].ifEmpty { it.groupValues[1] } }
-    .replace(com.collintfr.orgzly.Timestamp.ACTIVE_PATTERN, "").replace("--", "").trim().ifEmpty { title }
+    .replace(DATE, "").replace("--", "").trim().ifEmpty { title }
 
 @Composable
 fun Tag(name: String) {
-    val acts = name in AppTags.all
+    val acts = name in ORG.tags
     Surface(shape = RoundedCornerShape(6.dp), color = if (acts) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest) {
         Text(name, Modifier.padding(horizontal = 6.dp, vertical = 1.dp), style = MaterialTheme.typography.labelMedium, color = if (acts) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -169,7 +166,7 @@ fun EntryRow(
 
 fun toggle(ui: Ui, ref: EntryRef, entry: Entry) = ui.run {
     val next = ui.graph.actions.toggle(ref) ?: return@run
-    val after = ui.graph.notes.notebooks.value.find(next)?.entry
+    val after = ui.graph.notes.notebooks.value.let { findEntry(it, next) }?.entry
     val date = after?.takeIf { !entry.isDone && !it.isDone }?.let { it.deadline ?: it.scheduled }
     // A repeating task stays open and moves to its next date.
     if (date != null) ui.sayWithUndo(R.string.done_next_date, shortDay(date.date)) else ui.sayWithUndo(if (entry.isDone) R.string.marked_open else R.string.marked_done)
@@ -225,7 +222,7 @@ fun EntryMenu(entry: Entry, ref: EntryRef, canOpen: Boolean = false, onClose: ()
             Action(Icons.Default.Alarm, R.string.set_alarm) { panel = Panel.ALARM }
             Action(Icons.AutoMirrored.Filled.DriveFileMove, R.string.move) { panel = Panel.MOVE }
             Action(Icons.Default.Code, R.string.edit_org_text) { onClose(); ui.go(Place.Editor(ref.notebook, ref)) }
-            if (ref.notebook.endsWith(Notebook.ARCHIVE_ENDING)) Action(Icons.Default.Unarchive, R.string.restore) { onClose(); ui.run { ui.graph.actions.restore(ref); ui.sayWithUndo(R.string.restored) } }
+            if (ref.notebook.endsWith(ORG.archiveEnding)) Action(Icons.Default.Unarchive, R.string.restore) { onClose(); ui.run { ui.graph.actions.restore(ref); ui.sayWithUndo(R.string.restored) } }
             else Action(Icons.Default.Archive, R.string.archive) { onClose(); ui.run { ui.graph.actions.archive(ref); ui.sayWithUndo(R.string.archived) } }
             Action(Icons.Default.Delete, R.string.delete) { deleting = true }
         }
@@ -246,14 +243,14 @@ fun EntryPanel(panel: Panel, entry: Entry, ref: EntryRef, onClose: () -> Unit, o
     val ui = LocalUi.current
     var alarm by remember { mutableStateOf<EntryRef?>(null) }
     alarm?.let { a ->
-        val now = ui.graph.notes.notebooks.value.find(a)?.entry ?: return onClose()
+        val now = ui.graph.notes.notebooks.value.let { findEntry(it, a) }?.entry ?: return onClose()
         return AlarmSheet(now, onClose) { e -> ui.run { onChange(ui.graph.actions.change(a) { e(it) }) }; onClose() }
     }
     when (panel) {
         Panel.WHEN -> WhenSheet(entry, onClose) { change -> ui.run { onChange(ui.graph.actions.change(ref, change)) }; onClose() }
         Panel.TAGS -> TagSheet(entry.tags, onClose) { tags ->
             // A new alarm needs settings, so show them next.
-            val askAlarm = AppTags.ALARM in tags && AppTags.ALARM !in entry.tags
+            val askAlarm = ORG.alarm in tags && ORG.alarm !in entry.tags
             ui.run {
                 val next = ui.graph.actions.setTags(ref, tags)
                 onChange(next)

@@ -40,9 +40,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.collintfr.reorgz.R
-import com.collintfr.reorgz.core.Notebook
-import com.collintfr.reorgz.core.Palette as Fixed
-import com.collintfr.reorgz.core.Shade
+import com.collintfr.orgzly.*
+import com.collintfr.reorgz.core.*
+import com.collintfr.reorgz.data.*
 
 /** ReOrgz's own colors for the screen now. See [Fixed] for what each one means. */
 data class Marks(
@@ -52,21 +52,24 @@ data class Marks(
 
 val LocalMarks = staticCompositionLocalOf<Marks> { error("No colors") }
 
+private val FIXED = shades()
+private val SHADES = FIXED.notebooks.associate { it.id to it.shade }
+
 private fun full(color: Int) = Color(0xFF000000L or color.toLong())
 private fun Shade.color(dark: Boolean) = Color(0xFF000000L or on(dark).toLong())
 
-fun marks(dark: Boolean, phone: Color): Marks = with(Fixed) {
+fun marks(dark: Boolean, phone: Color): Marks = with(FIXED) {
     Marks(
-        dark, todo.color(dark), otherState.color(dark), done.color(dark), late.color(dark), thoughtyBeside(phone.toArgb() and 0xFFFFFF).color(dark), fresh.color(dark),
+        dark, todo.color(dark), otherState.color(dark), done.color(dark), late.color(dark), thoughtyShade(phone.toArgb() and 0xFFFFFF).color(dark), fresh.color(dark),
         lateBack.color(dark), lateRow.color(dark), selected.color(dark), alongside.color(dark), full(delete), full(onDelete), full(archive), full(onArchive),
     )
 }
 
 @Composable
-fun notebookColor(name: String?): Color? = name?.let { Fixed.notebooks[it] }?.color(LocalMarks.current.dark)
+fun notebookColor(name: String?): Color? = name?.let { SHADES[it] }?.color(LocalMarks.current.dark)
 
 @Composable
-fun NotebookIcon(n: Notebook, size: Dp = 24.dp) = Icon(NotebookPictures.of(n.icon).icon, null, Modifier.size(size), notebookColor(n.color) ?: MaterialTheme.colorScheme.onSurfaceVariant)
+fun NotebookIcon(n: Notebook, size: Dp = 24.dp) = Icon(NotebookPictures.of(n.icon()).icon, null, Modifier.size(size), notebookColor(n.color()) ?: MaterialTheme.colorScheme.onSurfaceVariant)
 
 @Composable
 fun colorName(id: String): String = stringResource(when (id) {
@@ -79,12 +82,12 @@ fun colorName(id: String): String = stringResource(when (id) {
 @Composable
 fun LookSheet(n: Notebook, onClose: () -> Unit) {
     val ui = LocalUi.current
-    var color by remember { mutableStateOf(n.color) }
-    var icon by remember { mutableStateOf(n.icon) }
+    var color by remember { mutableStateOf(n.color()) }
+    var icon by remember { mutableStateOf(n.icon()) }
     Sheet(stringResource(R.string.color_and_icon), onClose) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             FilterChip(color == null, { color = null }, { Text(stringResource(R.string.no_color)) })
-            Fixed.notebooks.keys.forEach { id ->
+            SHADES.keys.forEach { id ->
                 val name = colorName(id)
                 val shade = notebookColor(id)!!
                 Box(Modifier.size(44.dp).background(shade, CircleShape).then(if (color == id) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier).clickable { color = id }.semantics { contentDescription = name }, Alignment.Center) {

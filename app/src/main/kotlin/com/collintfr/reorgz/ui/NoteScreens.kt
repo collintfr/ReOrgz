@@ -1,6 +1,8 @@
 package com.collintfr.reorgz.ui
 
-import com.collintfr.reorgz.core.AlarmPlan
+import com.collintfr.orgzly.*
+import com.collintfr.reorgz.core.*
+import com.collintfr.reorgz.data.*
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.selected
@@ -13,7 +15,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.lazy.rememberLazyListState
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.Mutex
-import com.collintfr.orgzly.Way
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -102,18 +103,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import com.collintfr.orgzly.Entry
-import com.collintfr.orgzly.Query
-import com.collintfr.orgzly.Timestamp
-import com.collintfr.orgzly.repeatUntil
-import com.collintfr.orgzly.splitLines
-import com.collintfr.orgzly.toggleCheckbox
 import com.collintfr.reorgz.R
-import com.collintfr.reorgz.core.AppTags
-import com.collintfr.reorgz.core.Notebook
-import com.collintfr.reorgz.core.EntryRef
-import com.collintfr.reorgz.core.find
-import com.collintfr.reorgz.core.ref
 import com.collintfr.reorgz.data.SavedSearch
 import java.time.LocalDate
 
@@ -130,9 +120,9 @@ fun NotebooksScreen(capture: (Capture) -> Unit) {
         actions = { SyncButton(); Press(Icons.Default.Search, R.string.search) { ui.go(Place.Search()) }; Press(Icons.Default.Add, R.string.new_notebook) { adding = true } },
     ) { space ->
         LazyColumn(Modifier.fillMaxSize().padding(space)) {
-            val main = books.filterNot { it.isArchive }
+            val main = books.filterNot { it.isArchive() }
             if (main.isEmpty()) item { Text(stringResource(R.string.no_notebooks), Modifier.padding(16.dp)) }
-            items(main.size, { main[it].name }) { i -> NotebookRow(main[i], books.any { it.name == main[i].name + Notebook.ARCHIVE_ENDING }) }
+            items(main.size, { main[it].name }) { i -> NotebookRow(main[i], books.any { it.name == main[i].name + ORG.archiveEnding }) }
             item { Spacer(Modifier.height(96.dp)) }
         }
     }
@@ -151,10 +141,10 @@ private fun NotebookRow(n: Notebook, hasArchive: Boolean) {
         "delete" -> Ask(stringResource(R.string.delete_notebook_title), stringResource(R.string.delete_notebook_text, n.name), R.string.delete, { ask = "" }) { ui.run { ui.graph.actions.deleteNotebook(n.name); ui.sayWithUndo(R.string.deleted) } }
     }
     ListItem(
-        { Text(n.label) }, Modifier.clickable { ui.go(Place.Outline(n.name)) }, leadingContent = { NotebookIcon(n, 28.dp) }, colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        { Text(n.label()) }, Modifier.clickable { ui.go(Place.Outline(n.name)) }, leadingContent = { NotebookIcon(n, 28.dp) }, colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         supportingContent = {
-            val open = n.doc.entries.count { it.isOpen }
-            Text(listOfNotNull(n.name.takeIf { n.doc.title != null }, pluralStringResource(R.plurals.notes, n.doc.entries.size, n.doc.entries.size), pluralStringResource(R.plurals.open_tasks, open, open)).joinToString(" · "))
+            val (count, open) = remember(n) { n.doc.entries().let { all -> all.size to all.count { it.isOpen } } }
+            Text(listOfNotNull(n.name.takeIf { n.doc.title() != null }, pluralStringResource(R.plurals.notes, count, count), pluralStringResource(R.plurals.open_tasks, open, open)).joinToString(" · "))
         },
         trailingContent = {
             Press(Icons.Default.MoreVert, R.string.more_actions) { menu = true }
@@ -162,7 +152,7 @@ private fun NotebookRow(n: Notebook, hasArchive: Boolean) {
                 fun pick(block: () -> Unit): () -> Unit = { menu = false; block() }
                 DropdownMenuItem({ Text(stringResource(R.string.color_and_icon)) }, pick { ask = "look" })
                 DropdownMenuItem({ Text(stringResource(R.string.edit_org_text)) }, pick { ui.go(Place.Editor(n.name)) })
-                if (hasArchive) DropdownMenuItem({ Text(stringResource(R.string.open_archive)) }, pick { ui.go(Place.Outline(n.name + Notebook.ARCHIVE_ENDING)) })
+                if (hasArchive) DropdownMenuItem({ Text(stringResource(R.string.open_archive)) }, pick { ui.go(Place.Outline(n.name + ORG.archiveEnding)) })
                 if (ui.graph.settings.value.git.on) DropdownMenuItem({ Text(stringResource(R.string.history)) }, pick { ui.go(Place.History(n.name)) })
                 if (old) DropdownMenuItem({ Text(stringResource(R.string.convert_utf8)) }, pick { ui.go(Place.Encoding(n.name)) })
                 DropdownMenuItem({ Text(stringResource(R.string.rename)) }, pick { ask = "rename" })
@@ -186,13 +176,16 @@ fun OutlineScreen(name: String, capture: (Capture) -> Unit) {
     val list = rememberLazyListState()
     var ready by rememberSaveable { mutableStateOf(false) }
     val doc = n?.doc
+    // Rust copies these for each call, so ask only once for each version of the notebook.
+    val entries = remember(doc) { doc?.entries().orEmpty() }
+    val refs = remember(doc) { n?.refs().orEmpty() }
+    val ends = remember(doc) { doc?.ends().orEmpty() }
     LaunchedEffect(doc != null) {
         // Start with the lower levels closed in a long notebook.
-        if (doc != null && !ready) { ready = true; if (doc.entries.size > 40) closed = doc.entries.indices.filter { doc.entries[it].level == 1 && doc.subtree(it).count() > 1 }.map { n.ref(it).handle } }
+        if (doc != null && !ready) { ready = true; if (entries.size > 40) closed = entries.indices.filter { entries[it].level == 1 && ends[it] > it + 1 }.map { refs[it].handle() } }
     }
-    val archive = books.firstOrNull { it.name == name + Notebook.ARCHIVE_ENDING }
-    val title = n?.let { if (it.isArchive) stringResource(R.string.archive_of, it.label.removeSuffix(Notebook.ARCHIVE_ENDING).removeSuffix(".org")) else it.label } ?: name
-    val refs = remember(doc) { doc?.entries?.indices?.map { n.ref(it) }.orEmpty() }
+    val archive = books.firstOrNull { it.name == name + ORG.archiveEnding }
+    val title = n?.let { if (it.isArchive()) stringResource(R.string.archive_of, it.label().removeSuffix(ORG.archiveEnding).removeSuffix(".org")) else it.label() } ?: name
     // Another app can delete a chosen note.
     val picked = remember(refs, chosen) { refs.filter { it in chosen } }
     fun leave() { chosen = emptySet(); moving = false }
@@ -200,10 +193,10 @@ fun OutlineScreen(name: String, capture: (Capture) -> Unit) {
         // Fast taps wait for each other, because each move can change the references.
         arrows.withLock {
             val next = ui.graph.actions.arrange(name, chosen, way) ?: return@withLock
-            closed = closed.toSet().let { old -> next.filterKeys { it.handle in old }.values.map { it.handle } }
+            closed = closed.toSet().let { old -> next.filterKeys { it.handle() in old }.values.map { it.handle() } }
             chosen = chosen.mapNotNull { next[it] }.toSet()
             // A note that moves into a closed heading must stay in view.
-            if (way == Way.IN) closed = closed - chosen.map { r -> ui.graph.notes.notebooks.value.find(r)?.let { f -> f.notebook.doc.parentOf(f.index)?.let { p -> f.notebook.ref(p).handle } }.orEmpty() }.toSet()
+            if (way == Way.IN) closed = closed - chosen.map { r -> ui.graph.notes.notebooks.value.let { findEntry(it, r) }?.let { f -> f.notebook.doc.parentOf(f.index)?.let { p -> f.notebook.entryRef(p).handle() } }.orEmpty() }.toSet()
         }
     }
     // Forget chosen notes that are gone. The lock waits for a move to finish, because the notes change before the selection does.
@@ -216,14 +209,14 @@ fun OutlineScreen(name: String, capture: (Capture) -> Unit) {
     }
     val selecting = chosen.isNotEmpty()
     BackHandler(selecting) { if (moving) moving = false else leave() }
-    picked.singleOrNull()?.let { r -> if (menu) EntryMenu(doc!!.entries[refs.indexOf(r)], r) { menu = false; leave() } }
+    picked.singleOrNull()?.let { r -> if (menu) EntryMenu(entries[refs.indexOf(r)], r) { menu = false; leave() } }
     if (deleting && picked.isNotEmpty()) Ask(pluralStringResource(R.plurals.delete_selected_title, picked.size, picked.size), stringResource(R.string.delete_selected_text), R.string.delete, { deleting = false }) {
         ui.run { val count = ui.graph.actions.clear(name, picked, deletes = true); leave(); ui.offerUndo(ui.context.resources.getQuantityString(R.plurals.deleted_notes, count, count)) }
     }
     Page(
         if (!selecting) title else pluralStringResource(R.plurals.selected, chosen.size, chosen.size),
         lead = if (!selecting) null else ({ if (moving) Press(Icons.Default.Check, R.string.finish_moving) { moving = false } else Press(Icons.Default.Close, R.string.stop_selecting) { leave() } }),
-        fab = { if (n?.isArchive == false && !selecting) AddButton { capture(Capture(notebook = name)) } },
+        fab = { if (n?.isArchive() == false && !selecting) AddButton { capture(Capture(notebook = name)) } },
         actions = {
             if (moving && selecting) {
                 Press(Icons.Default.ArrowUpward, R.string.move_up) { move(Way.UP) }
@@ -232,22 +225,23 @@ fun OutlineScreen(name: String, capture: (Capture) -> Unit) {
                 Press(Icons.AutoMirrored.Filled.ArrowForward, R.string.level_down) { move(Way.IN) }
             } else if (selecting) {
                 Press(Icons.Default.SwapVert, R.string.move_selected) { moving = true }
-                if (n?.isArchive == false) Press(Icons.Default.Archive, R.string.archive) {
+                if (n?.isArchive() == false) Press(Icons.Default.Archive, R.string.archive) {
                     ui.run { val count = ui.graph.actions.clear(name, picked, deletes = false); leave(); ui.offerUndo(ui.context.resources.getQuantityString(R.plurals.archived_notes, count, count)) }
                 }
                 Press(Icons.Default.Delete, R.string.delete) { deleting = true }
                 if (chosen.size == 1) Press(Icons.Default.MoreVert, R.string.more_actions) { menu = true }
             } else {
-                if (n?.isArchive == false) Press(Icons.Default.CleaningServices, R.string.archive_done) { ui.run { sweep(ui, name) } }
+                if (n?.isArchive() == false) Press(Icons.Default.CleaningServices, R.string.archive_done) { ui.run { sweep(ui, name) } }
                 if (archive != null) Press(Icons.Default.Archive, R.string.open_archive) { ui.go(Place.Outline(archive.name)) }
                 Press(Icons.Default.Code, R.string.edit_org_text) { ui.go(Place.Editor(name)) }
             }
         },
     ) { space ->
         if (doc == null) return@Page Text(stringResource(R.string.note_gone), Modifier.padding(space).padding(16.dp))
-        val shown = remember(doc, closed) { buildList { var i = 0; while (i < doc.entries.size) { add(i); i = if (refs[i].handle in closed) doc.subtree(i).last + 1 else i + 1 } } }
-        val alongside = remember(refs, picked) { picked.flatMap { doc.subtree(refs.indexOf(it)).drop(1) }.toSet() }
-        val intro = doc.preamble.lines().filter { !it.startsWith("#") && it.isNotBlank() }.joinToString("\n")
+        val handles = remember(refs) { refs.map { it.handle() } }
+        val shown = remember(doc, closed) { buildList { var i = 0; while (i < entries.size) { add(i); i = if (handles[i] in closed) ends[i] else i + 1 } } }
+        val alongside = remember(refs, picked) { picked.flatMap { refs.indexOf(it).let { i -> i + 1 until ends[i] } }.toSet() }
+        val intro = doc.preamble().lines().filter { !it.startsWith("#") && it.isNotBlank() }.joinToString("\n")
         val marks = LocalMarks.current
         // Keep the moving notes on the screen.
         LaunchedEffect(shown, refs) {
@@ -260,30 +254,30 @@ fun OutlineScreen(name: String, capture: (Capture) -> Unit) {
         }
         LazyColumn(Modifier.fillMaxSize().padding(space), list) {
             if (intro.isNotEmpty()) item { Text(rich(intro, name), Modifier.padding(16.dp)) }
-            if (doc.entries.isEmpty()) item { Text(stringResource(R.string.empty_notebook), Modifier.padding(16.dp)) }
-            items(shown.size, { refs[shown[it]].handle }) { row ->
+            if (entries.isEmpty()) item { Text(stringResource(R.string.empty_notebook), Modifier.padding(16.dp)) }
+            items(shown.size, { handles[shown[it]] }) { row ->
                 val i = shown[row]
-                val e = doc.entries[i]
+                val e = entries[i]
                 val ref = refs[i]
                 val on = ref in chosen
                 val back = if (on) marks.selected else if (i in alongside) marks.alongside else MaterialTheme.colorScheme.background
                 fun pick() { chosen = if (on) chosen - ref else chosen + ref; if (chosen.isEmpty()) moving = false }
                 Box(Modifier.animateItem()) {
-                    SwipeRow(n, i, ref, back, enabled = !selecting) {
+                    SwipeRow(n, ends[i] - i - 1, ref, back, enabled = !selecting) {
                         EntryRow(
                             e, ref, entryNote(e), lines = 6, canOpen = true, modifier = Modifier.semantics { selected = on }.padding(start = ((e.level - 1).coerceAtMost(6) * 18).dp),
                             dense = true, onHold = ::pick, onTap = if (!selecting) null else ::pick,
                             lead = {
-                                if (doc.subtree(i).count() > 1) {
-                                    val open = ref.handle !in closed
-                                    SmallMark(if (open) Icons.Default.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight, if (open) R.string.close_heading else R.string.open_heading, MaterialTheme.colorScheme.onSurfaceVariant, ARROW) { closed = if (open) closed + ref.handle else closed - ref.handle }
+                                if (ends[i] > i + 1) {
+                                    val open = handles[i] !in closed
+                                    SmallMark(if (open) Icons.Default.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight, if (open) R.string.close_heading else R.string.open_heading, MaterialTheme.colorScheme.onSurfaceVariant, ARROW) { closed = if (open) closed + handles[i] else closed - handles[i] }
                                 } else Spacer(Modifier.width(ARROW))
                             },
                         )
                     }
                 }
             }
-            if (doc.entries.isNotEmpty()) item { Hint(R.string.hold_hint, Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) }
+            if (entries.isNotEmpty()) item { Hint(R.string.hold_hint, Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) }
             item { Spacer(Modifier.height(96.dp)) }
         }
     }
@@ -304,14 +298,13 @@ private suspend fun sweep(ui: Ui, name: String) {
  * Android's own swipe box also counts a short, fast flick. This one counts only the distance.
  */
 @Composable
-private fun SwipeRow(n: Notebook, index: Int, ref: EntryRef, color: Color, enabled: Boolean, content: @Composable () -> Unit) {
+private fun SwipeRow(n: Notebook, inside: Int, ref: EntryRef, color: Color, enabled: Boolean, content: @Composable () -> Unit) {
     val ui = LocalUi.current
     var at by remember(ref) { mutableFloatStateOf(0f) }
     var width by remember { mutableIntStateOf(0) }
-    val inside = n.doc.subtree(index).count() - 1
     fun act(deletes: Boolean) = ui.run {
-        val done = if (deletes) R.string.deleted else if (n.isArchive) R.string.restored else R.string.archived
-        if (deletes) ui.graph.actions.delete(ref) else if (n.isArchive) ui.graph.actions.restore(ref) else ui.graph.actions.archive(ref)
+        val done = if (deletes) R.string.deleted else if (n.isArchive()) R.string.restored else R.string.archived
+        if (deletes) ui.graph.actions.delete(ref) else if (n.isArchive()) ui.graph.actions.restore(ref) else ui.graph.actions.archive(ref)
         ui.offerUndo(ui.text(done) + if (inside == 0) "" else ", " + ui.context.resources.getQuantityString(R.plurals.with_notes_inside, inside, inside))
     }
     // The part that moves can't also measure the drag, so the whole row does.
@@ -333,8 +326,8 @@ private fun SwipeRow(n: Notebook, index: Int, ref: EntryRef, color: Color, enabl
             val back = if (ready) full else lerp(page, full, 0.45f)
             val front = if (!ready) MaterialTheme.colorScheme.onSurface else if (deletes) LocalMarks.current.onDelete else LocalMarks.current.onArchive
             Row(Modifier.matchParentSize().background(back).padding(horizontal = 20.dp), Arrangement.spacedBy(8.dp, if (deletes) Alignment.Start else Alignment.End), Alignment.CenterVertically) {
-                Icon(if (deletes) Icons.Default.Delete else if (n.isArchive) Icons.Default.Unarchive else Icons.Default.Archive, null, tint = front)
-                Text(stringResource(if (deletes) R.string.delete else if (n.isArchive) R.string.restore else R.string.archive), color = front)
+                Icon(if (deletes) Icons.Default.Delete else if (n.isArchive()) Icons.Default.Unarchive else Icons.Default.Archive, null, tint = front)
+                Text(stringResource(if (deletes) R.string.delete else if (n.isArchive()) R.string.restore else R.string.archive), color = front)
             }
         }
         Box(Modifier.fillMaxWidth().offset { IntOffset(at.roundToInt(), 0) }.background(color)) { content() }
@@ -381,7 +374,7 @@ private val BOX = Regex("""^(\s*)([-+]|\d+[.)])\s+\[([ Xx-])]\s?(.*)$""")
 
 @Composable
 private fun Body(entry: Entry, from: String, onToggle: (Int) -> Unit) = Column {
-    entry.body.splitLines().map { it.trimEnd('\n', '\r') }.dropLastWhile { it.isBlank() }.forEachIndexed { i, line ->
+    splitLines(entry.body).map { it.trimEnd('\n', '\r') }.dropLastWhile { it.isBlank() }.forEachIndexed { i, line ->
         val box = BOX.find(line)
         if (box == null) Text(rich(line, from), style = if (line.trimStart().startsWith("|") || line.trimStart().startsWith("#+")) MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace) else MaterialTheme.typography.bodyLarge)
         else {
@@ -401,7 +394,7 @@ fun NoteScreen(start: EntryRef) {
     val books by ui.graph.notes.notebooks.collectAsState()
     val loaded by ui.graph.notes.loaded.collectAsState()
     val ref = start
-    val found = remember(books, ref) { books.find(ref) }
+    val found = remember(books, ref) { findEntry(books, ref) }
     var panel by remember { mutableStateOf<Panel?>(null) }
     var editing by rememberSaveable { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
@@ -415,7 +408,7 @@ fun NoteScreen(start: EntryRef) {
     panel?.let { EntryPanel(it, e, ref, { panel = null }, ::follow) }
     if (deleting) DeleteQuestion(e, ref, { deleting = false }) { ui.back() }
 
-    ColumnPage(found.notebook.label, actions = {
+    ColumnPage(found.notebook.label(), actions = {
         if (!editing) Press(Icons.Default.Edit, R.string.edit) { editing = true }
         Press(Icons.Default.MoreVert, R.string.more_actions) { menu = true }
         DropdownMenu(menu, { menu = false }) {
@@ -423,7 +416,7 @@ fun NoteScreen(start: EntryRef) {
             DropdownMenuItem({ Text(stringResource(R.string.edit_org_text)) }, pick { ui.go(Place.Editor(ref.notebook, ref)) })
             DropdownMenuItem({ Text(stringResource(R.string.move)) }, pick { panel = Panel.MOVE })
             DropdownMenuItem({ Text(stringResource(R.string.show_in_notebook)) }, pick { ui.go(Place.Outline(ref.notebook)) })
-            if (found.notebook.isArchive) DropdownMenuItem({ Text(stringResource(R.string.restore)) }, pick { ui.back(); ui.run { ui.graph.actions.restore(ref); ui.sayWithUndo(R.string.restored) } })
+            if (found.notebook.isArchive()) DropdownMenuItem({ Text(stringResource(R.string.restore)) }, pick { ui.back(); ui.run { ui.graph.actions.restore(ref); ui.sayWithUndo(R.string.restored) } })
             else DropdownMenuItem({ Text(stringResource(R.string.archive)) }, pick { ui.back(); ui.run { ui.graph.actions.archive(ref); ui.sayWithUndo(R.string.archived) } })
             DropdownMenuItem({ Text(stringResource(R.string.delete)) }, pick { deleting = true })
         }
@@ -435,24 +428,24 @@ fun NoteScreen(start: EntryRef) {
             Field(R.string.title, title) { title = it }
             Field(R.string.text, text, lines = 6) { text = it }
             Row2 {
-                Button({ editing = false; ui.run { follow(ui.graph.actions.change(ref) { old -> old.withHeadline(title = title.trim()).let { if (text == e.text) it else it.withText(text) } }) } }, enabled = title.isNotBlank()) { Text(stringResource(R.string.save_note)) }
+                Button({ editing = false; ui.run { follow(ui.graph.actions.change(ref) { old -> old.withTitle(title.trim()).let { if (text == e.text) it else it.withText(text) } }) } }, enabled = title.isNotBlank()) { Text(stringResource(R.string.save_note)) }
                 TextButton({ editing = false }) { Text(stringResource(R.string.cancel)) }
             }
         } else Text(rich(e.title, ref.notebook), Modifier.fillMaxWidth().clickable { editing = true }.padding(vertical = 8.dp), style = MaterialTheme.typography.headlineSmall)
 
-        States(e) { s -> ui.run { ui.graph.actions.setState(ref, s)?.let { next -> follow(next); val after = ui.graph.notes.notebooks.value.find(next)?.entry; if (s != null && e.keywords.isDone(s) && after?.isDone == false) (after.deadline ?: after.scheduled)?.let { ui.sayWithUndo(R.string.done_next_date, shortDay(it.date)) } } } }
+        States(e) { s -> ui.run { ui.graph.actions.setState(ref, s)?.let { next -> follow(next); val after = ui.graph.notes.notebooks.value.let { findEntry(it, next) }?.entry; if (s != null && e.keywords.isDoneState(s) && after?.isDone == false) (after.deadline ?: after.scheduled)?.let { ui.sayWithUndo(R.string.done_next_date, shortDay(it.date)) } } } }
         FlowRow(Modifier.padding(vertical = 4.dp), Arrangement.spacedBy(8.dp)) {
             if (e.scheduled == null && e.deadline == null) AssistChip({ panel = Panel.WHEN }, { Text(stringResource(R.string.set_dates)) }, leadingIcon = { Icon(Icons.Default.Event, null, Modifier.size(18.dp)) })
             listOfNotNull(e.scheduled?.let { it to R.string.starts_when }, e.deadline?.let { it to R.string.due_when }).forEach { (s, label) ->
                 AssistChip({ panel = Panel.WHEN }, { Text(stringResource(label, listOfNotNull(shortDay(s.date), s.time?.let { com.collintfr.reorgz.alarm.Notifications.clock(s.date.atTime(it)) }, s.repeater?.let { repeatText(it).lowercase() }).joinToString(", "))) }, leadingIcon = { Icon(Icons.Default.Event, null, Modifier.size(18.dp)) })
             }
-            AssistChip({ panel = Panel.ALARM }, { Text(stringResource(if (AppTags.ALARM in e.tags) R.string.alarm_on else R.string.set_alarm)) }, leadingIcon = { Icon(Icons.Default.Alarm, null, Modifier.size(18.dp), if (AppTags.ALARM in e.tags) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) })
+            AssistChip({ panel = Panel.ALARM }, { Text(stringResource(if (ORG.alarm in e.tags) R.string.alarm_on else R.string.set_alarm)) }, leadingIcon = { Icon(Icons.Default.Alarm, null, Modifier.size(18.dp), if (ORG.alarm in e.tags) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) })
             AssistChip({ panel = Panel.TAGS }, { Text(e.tags.joinToString(", ").ifEmpty { stringResource(R.string.set_tags) }) }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.Label, null, Modifier.size(18.dp)) })
             var pickPriority by remember { mutableStateOf(false) }
             AssistChip({ pickPriority = true }, {
                 Text(e.priority?.let { stringResource(R.string.priority_is, it.toString()) } ?: stringResource(R.string.priority))
                 DropdownMenu(pickPriority, { pickPriority = false }) {
-                    (listOf(null) + listOf('A', 'B', 'C')).forEach { p -> DropdownMenuItem({ Text(p?.toString() ?: stringResource(R.string.none)) }, { pickPriority = false; ui.run { ui.graph.actions.change(ref) { it.withHeadline(priority = p) } } }) }
+                    (listOf(null) + listOf("A", "B", "C")).forEach { p -> DropdownMenuItem({ Text(p ?: stringResource(R.string.none)) }, { pickPriority = false; ui.run { ui.graph.actions.change(ref) { it.withPriority(p) } } }) }
                 }
             })
         }
@@ -462,13 +455,13 @@ fun NoteScreen(start: EntryRef) {
             if (e.text.isEmpty()) TextButton({ editing = true }) { Text(stringResource(R.string.add_text)) }
             else Body(e, ref.notebook) { line -> ui.run { ui.graph.actions.change(ref) { it.toggleCheckbox(line) } } }
         }
-        val children = found.notebook.doc.childrenOf(found.index)
+        val children = remember(found) { found.notebook.run { doc.childrenOf(found.index).map { doc.entry(it) to entryRef(it) } } }
         if (children.isNotEmpty()) {
             Heading(R.string.notes_inside)
-            children.forEach { c -> EntryRow(found.notebook.doc.entries[c], found.notebook.ref(c), entryNote(found.notebook.doc.entries[c])) }
+            children.forEach { (child, r) -> EntryRow(child, r, entryNote(child)) }
         }
         var adding by remember { mutableStateOf(false) }
-        if (adding) AskText(R.string.new_inside, R.string.title, "", R.string.add_note, { adding = false }) { t -> ui.run { ui.graph.actions.add(ref.notebook, ref) { k -> Entry.create(1, t, keywords = k) } } }
+        if (adding) AskText(R.string.new_inside, R.string.title, "", R.string.add_note, { adding = false }) { t -> ui.run { ui.graph.actions.add(ref.notebook, ref) { k -> createEntry(t, emptyList(), k) } } }
         TextButton({ adding = true }) { Text(stringResource(R.string.new_inside)) }
         val shown = e.properties.filterNot { it.name.startsWith("ALARM_") || it.name == "REPEAT_UNTIL" }
         if (shown.isNotEmpty()) {
@@ -491,13 +484,13 @@ fun CaptureSheet(start: Capture, onClose: () -> Unit) {
     var notebook by rememberSaveable { mutableStateOf(start.notebook ?: settings.inbox) }
     var parent by remember { mutableStateOf<EntryRef?>(null) }
     // The dates, tags and alarm of the new entry, before it goes into a notebook.
-    var draft by remember { mutableStateOf(Entry.create(1, "x", tags = if (start.alarm) listOf(AppTags.ALARM) else emptyList()).let { e -> if (start.day == null) e else e.withPlan("SCHEDULED", Timestamp(start.day)) }) }
+    var draft by remember { mutableStateOf(createEntry("x", if (start.alarm) listOf(ORG.alarm) else emptyList(), defaultKeywords()).let { e -> if (start.day == null) e else e.withPlan(Plan.SCHEDULED, dateStamp(start.day)) }) }
     var panel by remember { mutableStateOf(if (start.alarm) Panel.WHEN else null) }
     val focus = remember { FocusRequester() }
 
     when (panel) {
-        Panel.WHEN -> return WhenSheet(draft, { panel = null }) { draft = it(draft); panel = if (start.alarm && AlarmPlan.isPlain(draft)) Panel.ALARM else null }
-        Panel.TAGS -> return TagSheet(draft.tags, { panel = null }) { tags -> val ask = AppTags.ALARM in tags && AppTags.ALARM !in draft.tags; draft = draft.withHeadline(tags = tags); panel = if (ask) Panel.ALARM else null }
+        Panel.WHEN -> return WhenSheet(draft, { panel = null }) { draft = it(draft); panel = if (start.alarm && isPlainAlarm(draft)) Panel.ALARM else null }
+        Panel.TAGS -> return TagSheet(draft.tags, { panel = null }) { tags -> val ask = ORG.alarm in tags && ORG.alarm !in draft.tags; draft = draft.withTags(tags); panel = if (ask) Panel.ALARM else null }
         Panel.ALARM -> return AlarmSheet(draft, { panel = null }) { draft = it(draft); panel = null }
         Panel.MOVE -> return MoveSheet(null, { panel = null }) { n, p -> notebook = n; parent = p; panel = null }
         null -> Unit
@@ -511,14 +504,14 @@ fun CaptureSheet(start: Capture, onClose: () -> Unit) {
             val date = draft.scheduled ?: draft.deadline
             FilterChip(date != null, { panel = Panel.WHEN }, { Text(date?.let { shortDay(it.date) } ?: stringResource(R.string.set_dates)) })
             FilterChip(draft.tags.isNotEmpty(), { panel = Panel.TAGS }, { Text(draft.tags.joinToString(", ").ifEmpty { stringResource(R.string.set_tags) }) })
-            val label = books.firstOrNull { it.name == notebook }?.label ?: notebook.removeSuffix(".org")
+            val label = books.firstOrNull { it.name == notebook }?.label() ?: notebook.removeSuffix(".org")
             FilterChip(false, { panel = Panel.MOVE }, { Text(stringResource(R.string.save_in, listOfNotNull(label, parent?.let { plain(it.title) }).joinToString(" › "))) })
         }
         Button({
             onClose()
             ui.run {
                 val made = ui.graph.actions.add(notebook, parent) { k ->
-                    draft.withKeywords(k).withHeadline(title = title.trim(), state = if (isTask) k.todo.first() else null).let { if (text.isBlank()) it else it.withText(text) }
+                    draft.withKeywords(k).withTitle(title.trim()).withState(if (isTask) k.todo.first() else null).let { if (text.isBlank()) it else it.withText(text) }
                 }
                 ui.graph.actions.useTags(draft.tags)
                 ui.sayWithUndo(if (made == null) R.string.not_saved else R.string.note_saved)
@@ -536,10 +529,7 @@ fun SearchScreen(start: String) {
     var text by rememberSaveable { mutableStateOf(start) }
     var saving by remember { mutableStateOf(false) }
     val today = LocalDate.now()
-    val hits = remember(books, text) {
-        val q = Query.parse(text)
-        if (text.isBlank()) emptyList() else books.filter { !it.isArchive || "b." in text }.flatMap { n -> n.doc.entries.indices.filter { q.matches(n.doc, it, n.name, today) }.map { Query.Target(n.doc, it, n.name, today) to n } }.sortedWith { a, b -> q.comparator().compare(a.first, b.first) }
-    }
+    val hits = remember(books, text) { if (text.isBlank()) emptyList() else searchNotes(books, text, today) }
     if (saving) AskText(R.string.save_search, R.string.name, "", R.string.save_search, { saving = false }) { name -> ui.graph.settings.update { it.copy(searches = it.searches.filter { s -> s.name != name } + SavedSearch(name, text)) } }
     Page(stringResource(R.string.search)) { space ->
         LazyColumn(Modifier.fillMaxSize().padding(space)) {
@@ -561,7 +551,7 @@ fun SearchScreen(start: String) {
                     } else Hint(pluralStringResource(R.plurals.results, hits.size, hits.size))
                 }
             }
-            items(hits.size) { i -> val (t, n) = hits[i]; val e = n.doc.entries[t.index]; EntryRow(e, n.ref(t.index), listOf(entryNote(e), n.label).filter { it.isNotEmpty() }.joinToString(" · ")) }
+            items(hits.size) { i -> val (n, ref, e) = hits[i]; EntryRow(e, ref, listOf(entryNote(e), n.label()).filter { it.isNotEmpty() }.joinToString(" · ")) }
         }
     }
 }

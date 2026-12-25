@@ -7,12 +7,15 @@ use orgzly::entry::ARCHIVE_TAG;
 use orgzly::query::Target;
 use orgzly::text::compare;
 use orgzly::{Date, Entry, Query, Time, TimeUnit, Timestamp};
+use serde::{Deserialize, Serialize};
 
 use crate::notebook::{EntryRef, Notebook};
 
 pub const WARNING_DAYS: i64 = 14;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+#[cfg_attr(feature = "phone", derive(uniffi::Enum))]
 pub enum DateKind {
     Scheduled,
     Deadline,
@@ -22,6 +25,7 @@ pub enum DateKind {
 /// One line in the agenda. `due` is the real date, which differs from `day` for late tasks and
 /// for deadlines that are coming up.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
 pub struct AgendaItem {
     pub entry_ref: EntryRef,
     pub entry: Entry,
@@ -33,27 +37,12 @@ pub struct AgendaItem {
     pub end_time: Option<Time>,
     pub repeats: bool,
     pub is_future: bool,
+    pub days_late: i64,
+    pub days_left: i64,
+    pub part: DayPart,
 }
 
 impl AgendaItem {
-    pub fn days_late(&self) -> i64 {
-        if self.is_future { 0 } else { (self.day.days_since_epoch() - self.due.days_since_epoch()).max(0) }
-    }
-
-    pub fn days_left(&self) -> i64 {
-        (self.due.days_since_epoch() - self.day.days_since_epoch()).max(0)
-    }
-
-    pub fn part(&self) -> DayPart {
-        if self.repeats {
-            DayPart::Repeating
-        } else if self.time.is_none() {
-            DayPart::NoTime
-        } else {
-            DayPart::WithTime
-        }
-    }
-
     /// Each week or more often. Such a task always has a next date soon, so that is no news.
     fn repeats_often(&self) -> bool {
         self.repeats
@@ -68,6 +57,7 @@ impl AgendaItem {
 
 /// The groups inside one day, in the order that they show.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "phone", derive(uniffi::Enum))]
 pub enum DayPart {
     NoTime,
     WithTime,
@@ -76,10 +66,19 @@ pub enum DayPart {
 
 /// The whole agenda screen. `coming` and `late` sit above the days.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
+pub struct AgendaDay {
+    pub day: Date,
+    pub items: Vec<AgendaItem>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
 pub struct AgendaPage {
     pub coming: Vec<AgendaItem>,
     pub late: Vec<AgendaItem>,
-    pub days: Vec<(Date, BTreeMap<DayPart, Vec<AgendaItem>>)>,
+    /// The items of each day come in the order of their parts.
+    pub days: Vec<AgendaDay>,
 }
 
 /// This date and the ones after it, for as long as each one is later than the one before.
@@ -110,7 +109,7 @@ pub fn occurrences(stamp: &Timestamp, from: Date, to: Date, until: Option<Date>)
 #[derive(Clone, Copy, Debug)]
 pub struct Scope<'a> {
     pub from: Date,
-    pub days: u32,
+    pub days: usize,
     pub today: Date,
     pub query: Option<&'a Query>,
     /// Set this for the calendar, which shows each date on its own day and no warnings.
@@ -120,18 +119,18 @@ pub struct Scope<'a> {
 }
 
 impl Scope<'_> {
-    pub fn new(from: Date, days: u32, today: Date) -> Self {
+    pub fn new(from: Date, days: usize, today: Date) -> Self {
         Scope { from, days, today, query: None, every_date: false, show_done: false, warning_days: WARNING_DAYS }
     }
 
     fn days(&self) -> impl Iterator<Item = Date> {
         let from = self.from;
-        (0..i64::from(self.days)).filter_map(move |n| from.plus_days(n))
+        (0..self.days as i64).filter_map(move |n| from.plus_days(n))
     }
 }
 
 /// The agenda for each day. Late tasks and warnings appear on `today` only.
-pub fn build(notebooks: &[Notebook], scope: &Scope) -> Vec<(Date, Vec<AgendaItem>)> {
+pub fn build(notebooks: &[Notebook], scope: &Scope) -> Vec<AgendaDay> {
     let Some(to) = scope.days().last() else { return Vec::new() };
     let mut days: BTreeMap<Date, Vec<AgendaItem>> = scope.days().map(|d| (d, Vec::new())).collect();
     for n in notebooks.iter().filter(|n| !n.is_archive()) {
@@ -143,11 +142,11 @@ pub fn build(notebooks: &[Notebook], scope: &Scope) -> Vec<(Date, Vec<AgendaItem
             }
         }
     }
-    let key = |i: &AgendaItem| (i.time.unwrap_or(Time::LAST), Reverse(i.days_late()), i.days_left(), i.entry.priority().unwrap_or('B'));
+    let key = |i: &AgendaItem| (i.time.unwrap_or(Time::LAST), Reverse(i.days_late), i.days_left, i.entry.priority().unwrap_or('B'));
     for items in days.values_mut() {
         items.sort_by(|a, b| key(a).cmp(&key(b)).then_with(|| compare(a.entry.title(), b.entry.title())));
     }
-    days.into_iter().collect()
+    days.into_iter().map(|(day, items)| AgendaDay { day, items }).collect()
 }
 
 fn items(n: &Notebook, index: usize, entry: &Entry, scope: &Scope, to: Date) -> Vec<AgendaItem> {
@@ -220,32 +219,40 @@ fn items(n: &Notebook, index: usize, entry: &Entry, scope: &Scope, to: Date) -> 
         due: s.date,
         time: s.time,
         end_time: s.end_time,
-        repeats: s.repeater.is_some(),
         is_future,
+        days_late: if is_future { 0 } else { (day.days_since_epoch() - s.date.days_since_epoch()).max(0) },
+        days_left: (s.date.days_since_epoch() - day.days_since_epoch()).max(0),
+        part: match (&s.repeater, s.time) {
+            (Some(_), _) => DayPart::Repeating,
+            (None, None) => DayPart::NoTime,
+            (None, Some(_)) => DayPart::WithTime,
+        },
+        repeats: s.repeater.is_some(),
     };
     found.into_iter().map(item).collect()
 }
 
 /// Sorts the agenda from `today` into groups. Tasks due in the next `coming_days` days go into one
 /// group at the top, so they don't fill today. 0 turns that group off.
-pub fn page(notebooks: &[Notebook], days: u32, today: Date, coming_days: u32, query: Option<&Query>, show_done: bool) -> AgendaPage {
-    let scope = Scope { query, show_done, warning_days: i64::from(coming_days), ..Scope::new(today, days, today) };
+pub fn page(notebooks: &[Notebook], days: usize, today: Date, coming_days: usize, query: Option<&Query>, show_done: bool) -> AgendaPage {
+    let scope = Scope { query, show_done, warning_days: coming_days as i64, ..Scope::new(today, days, today) };
     let mut page = AgendaPage { coming: Vec::new(), late: Vec::new(), days: Vec::new() };
-    for (day, items) in build(notebooks, &scope) {
-        let mut parts: BTreeMap<DayPart, Vec<AgendaItem>> = BTreeMap::new();
+    for AgendaDay { day, items } in build(notebooks, &scope) {
+        let mut rest = Vec::new();
         for item in items {
-            if day == today && item.days_left() > 0 {
+            if day == today && item.days_left > 0 {
                 if coming_days > 0 && !item.repeats_often() {
                     page.coming.push(item);
                 }
             // A task that repeats stays with the others that repeat, or daily tasks would fill this group.
-            } else if day == today && item.days_late() > 0 && !item.repeats {
+            } else if day == today && item.days_late > 0 && !item.repeats {
                 page.late.push(item);
             } else {
-                parts.entry(item.part()).or_default().push(item);
+                rest.push(item);
             }
         }
-        page.days.push((day, parts));
+        rest.sort_by_key(|i| i.part);
+        page.days.push(AgendaDay { day, items: rest });
     }
     page.coming.sort_by_key(|i| i.due);
     page.late.sort_by_key(|i| i.due);

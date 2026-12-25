@@ -40,10 +40,10 @@ class RingService : Service() {
             player?.setVolume(SOFT, SOFT)
             vibrator.cancel()
             handler.postDelayed({ player?.setVolume(1f, 1f); vibrate() }, quiet * 1000L)
-        } else if (playing != ring.key || player == null) {
+        } else if (playing != ring.key() || player == null) {
             silence()
             play(ring.sound)
-            playing = ring.key
+            playing = ring.key()
         }
         return START_STICKY
     }

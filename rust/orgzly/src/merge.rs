@@ -12,6 +12,7 @@ use crate::text::{compare, distinct, is_blank, split_lines, trim, trim_end};
 use crate::timestamp::Timestamp;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "phone", derive(uniffi::Enum))]
 pub enum Keep {
     Mine,
     Theirs,
@@ -19,6 +20,7 @@ pub enum Keep {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "phone", derive(uniffi::Enum))]
 pub enum Part {
     Heading,
     Dates,
@@ -47,6 +49,7 @@ impl fmt::Display for Part {
 /// Two edits of the same text that can't be joined. `id` stays the same when you merge the same
 /// three texts again, so a choice can be applied later.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
 pub struct Conflict {
     pub id: String,
     pub path: Vec<String>,
@@ -57,6 +60,7 @@ pub struct Conflict {
 
 /// `text` uses "mine" for every conflict that has no choice yet.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
 pub struct MergeResult {
     pub text: String,
     pub conflicts: Vec<Conflict>,

@@ -60,30 +60,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import com.collintfr.orgzly.Diff
-import com.collintfr.orgzly.Document
-import com.collintfr.orgzly.Side
-import com.collintfr.orgzly.TimeUnit
-import com.collintfr.orgzly.Timestamp
+import com.collintfr.orgzly.*
+import com.collintfr.reorgz.core.*
+import com.collintfr.reorgz.data.*
 import com.collintfr.reorgz.R
 import com.collintfr.reorgz.alarm.Notifications
-import com.collintfr.reorgz.core.AppTags
-import com.collintfr.reorgz.core.NotifyStyle
-import com.collintfr.reorgz.core.StopMethod
-import com.collintfr.reorgz.core.recognition.ObjectCategories
-import com.collintfr.reorgz.core.thoughty.Card
-import com.collintfr.reorgz.core.thoughty.CardStatus
-import com.collintfr.reorgz.core.thoughty.Change
-import com.collintfr.reorgz.core.thoughty.ChangeKind
-import com.collintfr.reorgz.core.thoughty.ChatEvent
-import com.collintfr.reorgz.core.thoughty.Effect
-import com.collintfr.reorgz.core.thoughty.Preview
-import com.collintfr.reorgz.core.thoughty.Values
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.TextStyle
 
-private fun titleOf(c: Change): String = plain(Document.parse(c.after.ifEmpty { c.before }).entries.firstOrNull()?.title ?: c.target?.title.orEmpty())
+private fun titleOf(c: Change): String = plain(Document.parse(c.after.ifEmpty { c.before }).let { if (it.size() > 0) it.entry(0).title else c.target?.title.orEmpty() })
+
+/** An old and a new value. For a new note, both are the same. */
+private data class Values(val old: String, val new: String)
 
 /** A rounded card with Thoughty's color at its edge. A new card lights up for a moment. */
 @Composable
@@ -125,7 +114,7 @@ fun ClosedCard(c: Card) {
 fun QuestionCard(card: Card, isNew: Boolean, onAnswer: (String) -> Unit) = CardFrame(isNew) {
     var text by rememberSaveable(card.id) { mutableStateOf("") }
     Text(card.question.orEmpty(), style = MaterialTheme.typography.titleMedium)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { card.choices.forEach { c -> OutlinedButton({ onAnswer(c) }) { Text(c) } } }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { (card.asks as Asks.Question).choices.forEach { c -> OutlinedButton({ onAnswer(c) }) { Text(c) } } }
     OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.your_answer)) }, shape = RoundedCornerShape(16.dp))
     Button({ onAnswer(text) }, enabled = text.isNotBlank()) { Text(stringResource(R.string.send_answer)) }
 }
@@ -143,8 +132,8 @@ fun TaskCard(card: Card, isNew: Boolean, send: (ChatEvent) -> Unit) = CardFrame(
     }
     if (!change.removes) Text(change.task.prompt, style = MaterialTheme.typography.bodyMedium)
     Row2 {
-        Button({ send(ChatEvent.Approve(card.id)) }) { Text(stringResource(R.string.approve)) }
-        OutlinedButton({ send(ChatEvent.Reject(card.id)) }) { Text(stringResource(R.string.reject)) }
+        Button({ send(ChatEvent.Approve(card.id, null)) }) { Text(stringResource(R.string.approve)) }
+        OutlinedButton({ send(ChatEvent.Reject(card.id, "")) }) { Text(stringResource(R.string.reject)) }
     }
 }
 
@@ -162,13 +151,13 @@ fun BatchCard(cards: List<Card>, isNew: Boolean, send: (ChatEvent) -> Unit) = Ca
     cards.forEach { c ->
         ChangePart(c, if (one) null else c.id !in off, { v -> off = if (v) off - c.id else off + c.id }, edits[c.id], { v -> if (v == null) edits.remove(c.id) else edits[c.id] = v }, { why -> send(ChatEvent.Reject(c.id, why)) })
     }
-    val valid = on.all { c -> edits[c.id]?.let { t -> Document.parse(t).let { it.entries.size == 1 && it.preamble.isBlank() } } != false }
+    val valid = on.all { c -> edits[c.id]?.let { t -> Document.parse(t).let { it.size() == 1 && it.preamble().isBlank() } } != false }
     if (!valid) Text(stringResource(R.string.edit_not_a_note), color = MaterialTheme.colorScheme.error)
     Row2 {
-        Button({ send(ChatEvent.ApproveMany(on.associate { it.id to edits[it.id] }, off.filter { id -> cards.any { it.id == id } })) }, enabled = valid && on.isNotEmpty()) {
+        Button({ send(ChatEvent.ApproveMany(on.map { Approval(it.id, edits[it.id]) }, off.filter { id -> cards.any { it.id == id } })) }, enabled = valid && on.isNotEmpty()) {
             Text(if (one) stringResource(R.string.approve) else pluralStringResource(R.plurals.approve_changes, on.size, on.size))
         }
-        OutlinedButton({ if (one) send(ChatEvent.Reject(cards[0].id)) else send(ChatEvent.ApproveMany(emptyMap(), cards.map { it.id })) }) { Text(stringResource(if (one) R.string.reject else R.string.reject_all)) }
+        OutlinedButton({ if (one) send(ChatEvent.Reject(cards[0].id, "")) else send(ChatEvent.ApproveMany(emptyList(), cards.map { it.id })) }) { Text(stringResource(if (one) R.string.reject else R.string.reject_all)) }
     }
 }
 
@@ -185,7 +174,7 @@ private fun ChangePart(card: Card, ticked: Boolean?, onTick: (Boolean) -> Unit, 
     var reason by rememberSaveable(card.id) { mutableStateOf("") }
     var menu by remember { mutableStateOf(false) }
     val canEdit = change.kind == ChangeKind.CREATE || change.kind == ChangeKind.UPDATE
-    val effect = remember(change, books, reminders) { runCatching { Effect.of(change, books, reminders, LocalDateTime.now()) }.getOrNull() }
+    val effect = remember(change, books, reminders) { runCatching { effectOf(change, books, reminders, LocalDateTime.now()) }.getOrNull() }
     Row(Modifier.fillMaxWidth()) {
         if (ticked != null) {
             val name = titleOf(change)
@@ -212,7 +201,7 @@ private fun ChangePart(card: Card, ticked: Boolean?, onTick: (Boolean) -> Unit, 
                     }
                 }
             }
-            val preview = remember(change) { Preview.of(change) }
+            val preview = remember(change) { previewOf(change) }
             if (editing) Field(R.string.org_text, change.after, lines = 4, mono = true) { onEdit(it) }
             else if (preview != null) PreviewNote(preview, hideReminder = effect != null) { effect?.let { EffectText(it) } }
             if (showOrg && !editing) DiffView(change.before, if (canEdit) change.after else change.before)
@@ -228,7 +217,7 @@ private fun ChangePart(card: Card, ticked: Boolean?, onTick: (Boolean) -> Unit, 
 /** Says what the change does on the phone, such as "Adds an alarm. It rings tomorrow at 7:00." */
 @Composable
 private fun EffectText(effect: Effect) {
-    val alarm = effect.isAlarm
+    val alarm = effect.isAlarm()
     val new = effect.new
     val head = stringResource(when {
         new == null -> if (alarm) R.string.effect_alarm_gone else R.string.effect_reminder_gone
@@ -252,7 +241,7 @@ private fun EffectText(effect: Effect) {
                 StopMethod.Button -> null
                 is StopMethod.Code -> stringResource(R.string.effect_stop_code, stop.name)
                 is StopMethod.Items -> stringResource(R.string.effect_stop_show, stop.names.joinToString(", "))
-                is StopMethod.Thing -> stringResource(R.string.effect_stop_show, ObjectCategories.displayName(stop.category))
+                is StopMethod.Thing -> stringResource(R.string.effect_stop_show, thingName(stop.category))
                 StopMethod.Slider -> stringResource(R.string.effect_stop_slider)
                 StopMethod.Numbers -> stringResource(R.string.effect_stop_numbers)
                 StopMethod.WrittenReason -> stringResource(R.string.effect_stop_reason)
@@ -277,13 +266,13 @@ private fun EffectText(effect: Effect) {
 @Composable
 private fun PreviewNote(p: Preview, hideReminder: Boolean, effect: @Composable () -> Unit) {
     // The effect says these in words.
-    val tags = if (hideReminder) p.tags.filter { it.first !in AppTags.all } else p.tags
-    val properties = p.properties.filter { it.second.changed && !(hideReminder && it.first.startsWith("ALARM_")) }
+    val tags = if (hideReminder) p.tags.filter { it.tag !in ORG.tags } else p.tags
+    val properties = p.properties.filter { it.old != it.new && !(hideReminder && it.name.startsWith("ALARM_")) }
     val colors = MaterialTheme.colorScheme
     val gone = SpanStyle(colors.error, textDecoration = TextDecoration.LineThrough)
     val new = SpanStyle(colors.onPrimaryContainer, background = colors.primaryContainer)
-    fun marked(v: Values<String>) = buildAnnotatedString {
-        if (!v.changed) append(v.new) else {
+    fun marked(v: Values) = buildAnnotatedString {
+        if (v.old == v.new) append(v.new) else {
             if (v.old.isNotEmpty()) { withStyle(gone) { append(v.old) }; append("  ") }
             if (v.new.isNotEmpty()) withStyle(new) { append(v.new) }
         }
@@ -293,22 +282,22 @@ private fun PreviewNote(p: Preview, hideReminder: Boolean, effect: @Composable (
     @Composable fun stamp(s: Timestamp?): String = s?.let { t ->
         listOfNotNull(shortDay(t.date), t.time?.let { com.collintfr.reorgz.alarm.Notifications.clock(t.date.atTime(it)) }, t.repeater?.let { repeatText(it).lowercase() }).joinToString(", ")
     }.orEmpty()
-    @Composable fun line(label: Int, v: Values<String>) { if (v.old.isNotEmpty() || v.new.isNotEmpty()) Text(buildAnnotatedString { append(stringResource(label) + ": "); append(marked(v)) }, style = MaterialTheme.typography.bodyMedium) }
+    @Composable fun line(label: Int, v: Values) { if (v.old.isNotEmpty() || v.new.isNotEmpty()) Text(buildAnnotatedString { append(stringResource(label) + ": "); append(marked(v)) }, style = MaterialTheme.typography.bodyMedium) }
 
-    Text(marked(Values(plain(p.title.old), plain(p.title.new))), style = MaterialTheme.typography.titleMedium)
+    Text(marked(Values(plain(p.old.title), plain(p.new.title))), style = MaterialTheme.typography.titleMedium)
     effect()
-    if (p.state.changed || p.state.new != null) line(R.string.state, Values(state(p.state.old), state(p.state.new)))
-    line(R.string.start_date, Values(stamp(p.start.old), stamp(p.start.new)))
-    line(R.string.due_date, Values(stamp(p.due.old), stamp(p.due.new)))
-    line(R.string.repeats_to, Values(p.lastDate.old?.let { shortDay(it) }.orEmpty(), p.lastDate.new?.let { shortDay(it) }.orEmpty()))
-    line(R.string.priority, Values(p.priority.old?.toString().orEmpty(), p.priority.new?.toString().orEmpty()))
+    if (p.old.state != p.new.state || p.new.state != null) line(R.string.state, Values(state(p.old.state), state(p.new.state)))
+    line(R.string.start_date, Values(stamp(p.old.start), stamp(p.new.start)))
+    line(R.string.due_date, Values(stamp(p.old.due), stamp(p.new.due)))
+    line(R.string.repeats_to, Values(p.old.lastDate?.let { shortDay(it) }.orEmpty(), p.new.lastDate?.let { shortDay(it) }.orEmpty()))
+    line(R.string.priority, Values(p.old.priority.orEmpty(), p.new.priority.orEmpty()))
     if (tags.isNotEmpty()) Text(buildAnnotatedString {
         append(stringResource(R.string.tags) + ": ")
         tags.forEachIndexed { i, (t, side) -> if (i > 0) append("  "); when (side) { Side.SAME -> append(t); Side.REMOVED -> withStyle(gone) { append(t) }; Side.ADDED -> withStyle(new) { append(t) } } }
     }, style = MaterialTheme.typography.bodyMedium)
-    properties.forEach { (name, v) -> Text(buildAnnotatedString { append("$name: "); append(marked(Values(v.old.orEmpty(), v.new.orEmpty()))) }, style = MaterialTheme.typography.bodySmall) }
+    properties.forEach { p -> Text(buildAnnotatedString { append("${p.name}: "); append(marked(Values(p.old.orEmpty(), p.new.orEmpty()))) }, style = MaterialTheme.typography.bodySmall) }
     // In a long note, show only the lines near a change.
-    val near = p.text.indices.filter { i -> p.text.size <= 12 || !p.changesText && i < 6 || (i - 1..i + 1).any { p.text.getOrNull(it)?.side.let { s -> s != null && s != Side.SAME } } }
+    val near = p.text.indices.filter { i -> p.text.size <= 12 || p.text.all { it.side == Side.SAME } && i < 6 || (i - 1..i + 1).any { p.text.getOrNull(it)?.side.let { s -> s != null && s != Side.SAME } } }
     var last = -1
     Column { near.forEach { i ->
         if (i > last + 1) Hint("…")
@@ -327,7 +316,7 @@ private fun PreviewNote(p: Preview, hideReminder: Boolean, effect: @Composable (
 fun DiffView(before: String, after: String) = Surface(Modifier.fillMaxWidth(), RoundedCornerShape(8.dp), MaterialTheme.colorScheme.surfaceContainer) {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.padding(8.dp)) {
-        val lines = if (before.isEmpty()) after.trimEnd().lines().map { com.collintfr.orgzly.DiffLine(Side.ADDED, it) } else Diff.lines(before, after)
+        val lines = if (before.isEmpty()) after.trimEnd().lines().map { com.collintfr.orgzly.DiffLine(Side.ADDED, it) } else diffLines(before, after)
         lines.forEach { l ->
             val (mark, color) = when (l.side) { Side.ADDED -> "+ " to colors.primary; Side.REMOVED -> "− " to colors.error; Side.SAME -> "  " to colors.onSurfaceVariant }
             Text(mark + l.text.trimEnd('\n'), Modifier.fillMaxWidth().background(if (l.side == Side.SAME) androidx.compose.ui.graphics.Color.Transparent else color.copy(alpha = 0.12f)), color, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
