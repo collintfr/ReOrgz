@@ -9,6 +9,7 @@ use crate::objects;
 
 /// What the user set up on the phone. The org files hold only the names.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
 pub struct Setup {
     pub codes: Vec<String>,
     pub items: Vec<String>,

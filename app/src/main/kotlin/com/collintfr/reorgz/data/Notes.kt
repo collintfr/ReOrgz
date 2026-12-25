@@ -1,11 +1,7 @@
 package com.collintfr.reorgz.data
 
-import com.collintfr.orgzly.Document
-import com.collintfr.orgzly.Merger
-import com.collintfr.reorgz.core.EntryRef
-import com.collintfr.reorgz.core.Fresh
-import com.collintfr.reorgz.core.Notebook
-import com.collintfr.reorgz.core.SyncPlan
+import com.collintfr.orgzly.*
+import com.collintfr.reorgz.core.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -56,7 +52,7 @@ class Notes(private val folder: () -> Folder?) {
         internal val changes = LinkedHashMap<String, Edit>()
         val notebooks: List<Notebook> get() = known.values.map { it.notebook }.sortedBy { it.name.lowercase() }
 
-        fun text(name: String): String? = known[name]?.notebook?.doc?.text
+        fun text(name: String): String? = known[name]?.notebook?.doc?.text()
 
         fun write(name: String, text: String) {
             require(safe(name)) { "Bad notebook name" }
@@ -122,7 +118,7 @@ class Notes(private val folder: () -> Folder?) {
     private fun mark(old: List<Notebook>, now: List<Notebook>) {
         if (!loaded.value) return
         val byName = old.associateBy { it.name }
-        val new = now.filter { !it.isArchive }.flatMap { n -> byName[n.name]?.takeIf { it !== n }?.let { Fresh.between(it, n) }.orEmpty() }
+        val new = now.filter { !it.isArchive() }.flatMap { n -> byName[n.name]?.takeIf { it !== n }?.let { freshNotes(it, n) }.orEmpty() }
         if (new.isNotEmpty()) marked.value += new
     }
 
@@ -143,7 +139,7 @@ class Notes(private val folder: () -> Folder?) {
     suspend fun charset(name: String): Charset? = access { charset(name) }
 
     /** Makes a change that the user can undo. [change] gives the new document for each notebook. */
-    suspend fun edit(mark: Boolean = false, change: (List<Notebook>) -> Map<String, Document?>): Boolean = step(mark) { change(notebooks).forEach { (name, doc) -> if (doc == null) delete(name) else write(name, doc.text) } }
+    suspend fun edit(mark: Boolean = false, change: (List<Notebook>) -> Map<String, Document?>): Boolean = step(mark) { change(notebooks).forEach { (name, doc) -> if (doc == null) delete(name) else write(name, doc.text()) } }
 
     private suspend fun step(mark: Boolean = false, change: Access.() -> Unit): Boolean = access {
         isOwn = !mark
@@ -173,7 +169,7 @@ class Notes(private val folder: () -> Folder?) {
                 when {
                     before == null -> if (current == after) delete(name)
                     current == after || current == null || after == null -> save(name, before, charset ?: Charsets.UTF_8)
-                    else -> Merger.merge(after, before, current).let { if (it.conflicts.isEmpty()) write(name, it.text) }
+                    else -> merge(after, before, current).let { if (it.conflicts.isEmpty()) write(name, it.text) }
                 }
             }
             if (undoSteps.isEmpty()) canUndoState.value = 0
@@ -192,15 +188,15 @@ class Notes(private val folder: () -> Folder?) {
             if (old != null && old.modified == file.modified && old.length == file.length) continue
             val bytes = root.read(file.name)
             val (text, charset) = decode(bytes)
-            known[file.name] = Known(file.modified, bytes.size.toLong(), charset, old?.notebook?.takeIf { it.doc.text == text } ?: Notebook(file.name, Document.parse(text)))
+            known[file.name] = Known(file.modified, bytes.size.toLong(), charset, old?.notebook?.takeIf { it.doc.text() == text } ?: Notebook(file.name, Document.parse(text)))
         }
         known.keys.retainAll(seen)
     }
 
     companion object {
-        fun isOurs(name: String): Boolean = Notebook.isNotebook(name) && !name.substringAfterLast('/').startsWith(".") && SyncPlan.conflictOf(name) == null
+        fun isOurs(name: String): Boolean = isNotebook(name) && !name.substringAfterLast('/').startsWith(".") && conflictOf(name) == null
 
-        fun safe(name: String): Boolean = Notebook.isNotebook(name) && !name.startsWith("/") &&
+        fun safe(name: String): Boolean = isNotebook(name) && !name.startsWith("/") &&
             name.split('/').none { it.isBlank() || it.startsWith(".") } && name.none { it == '\u0000' || it == '\\' }
 
         /** Reads UTF-8. Older files that aren't UTF-8 still keep every byte. */

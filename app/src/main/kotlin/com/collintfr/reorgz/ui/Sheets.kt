@@ -49,27 +49,13 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
-import com.collintfr.orgzly.Delay
-import com.collintfr.orgzly.Entry
-import com.collintfr.orgzly.RepeatKind
-import com.collintfr.orgzly.Repeater
-import com.collintfr.orgzly.TimeUnit
-import com.collintfr.orgzly.Timestamp
-import com.collintfr.orgzly.repeatUntil
-import com.collintfr.orgzly.withRepeatUntil
+import com.collintfr.orgzly.*
+import com.collintfr.reorgz.core.*
+import com.collintfr.reorgz.data.*
 import com.collintfr.reorgz.R
 import com.collintfr.reorgz.alarm.Notifications
 import com.collintfr.reorgz.alarm.RingService
 import com.collintfr.reorgz.alarm.wayName
-import com.collintfr.reorgz.core.Agenda
-import com.collintfr.reorgz.core.AlarmPlan
-import com.collintfr.reorgz.core.AppTags
-import com.collintfr.reorgz.core.EntryRef
-import com.collintfr.reorgz.core.Recent
-import com.collintfr.reorgz.core.Schedule
-import com.collintfr.reorgz.core.StopMethod
-import com.collintfr.reorgz.core.recognition.ObjectCategories
-import com.collintfr.reorgz.core.ref
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -120,11 +106,11 @@ fun WhenSheet(entry: Entry, onClose: () -> Unit, onSave: ((Entry) -> Entry) -> U
     var picking by remember { mutableStateOf("") }
     val stamp = if (due) end else start
     fun set(next: Timestamp?) { if (due) end = next else start = next }
-    fun day(date: LocalDate) = set(stamp?.copy(date = date) ?: Timestamp(date))
+    fun day(date: LocalDate) = set(stamp?.copy(date = date) ?: dateStamp(date))
 
     when (picking) {
         "day" -> DayDialog(stamp?.date ?: today, { picking = "" }, ::day)
-        "time" -> TimeDialog(stamp?.time ?: LocalTime.of(9, 0), { picking = "" }) { set((stamp ?: Timestamp(today)).copy(time = it, endTime = null)) }
+        "time" -> TimeDialog(stamp?.time ?: LocalTime.of(9, 0), { picking = "" }) { set((stamp ?: dateStamp(today)).copy(time = it, endTime = null)) }
         "until" -> DayDialog(until ?: today.plusMonths(3), { picking = "" }) { until = it }
     }
 
@@ -156,9 +142,9 @@ fun WhenSheet(entry: Entry, onClose: () -> Unit, onSave: ((Entry) -> Entry) -> U
             RepeatPart(stamp, until, today, { set(it) }, { until = it }) { picking = "until" }
             if (due) {
                 HorizontalDivider()
-                val days = stamp.delay?.takeIf { it.unit == TimeUnit.DAY }?.value ?: Agenda.WARNING_DAYS.toInt()
+                val days = stamp.delay?.takeIf { it.unit == TimeUnit.DAY }?.value ?: warningDays()
                 Text(stringResource(R.string.show_early), style = MaterialTheme.typography.titleSmall)
-                Stepper(days, 0..90, pluralStringResource(R.plurals.days_before, days, days)) { set(stamp.copy(delay = if (it == Agenda.WARNING_DAYS.toInt()) null else Delay(false, it, TimeUnit.DAY))) }
+                Stepper(days, 0..90, pluralStringResource(R.plurals.days_before, days, days)) { set(stamp.copy(delay = if (it == warningDays()) null else Delay(false, it, TimeUnit.DAY))) }
             }
             Card {
                 Column(Modifier.fillMaxWidth().padding(12.dp)) {
@@ -169,7 +155,7 @@ fun WhenSheet(entry: Entry, onClose: () -> Unit, onSave: ((Entry) -> Entry) -> U
         }
         Button({
             val hasRepeat = start?.repeater != null || end?.repeater != null || entry.events.any { it.from.repeater != null }
-            onSave { e -> e.withPlan("SCHEDULED", start).withPlan("DEADLINE", end).withRepeatUntil(until.takeIf { hasRepeat }) }
+            onSave { e -> e.withPlan(Plan.SCHEDULED, start).withPlan(Plan.DEADLINE, end).withRepeatUntil(until.takeIf { hasRepeat }) }
         }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.save_dates)) }
     }
 }
@@ -184,7 +170,7 @@ private fun RepeatPart(stamp: Timestamp, until: LocalDate?, today: LocalDate, on
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilterChip(r == null, { custom = false; onChange(stamp.copy(repeater = null)) }, { Text(stringResource(R.string.never)) })
         listOf(1 to TimeUnit.DAY, 1 to TimeUnit.WEEK, 2 to TimeUnit.WEEK, 1 to TimeUnit.MONTH, 1 to TimeUnit.YEAR).forEach { (n, u) ->
-            FilterChip(!custom && r?.value == n && r.unit == u, { custom = false; repeat(n, u) }, { Text(repeatText(Repeater(RepeatKind.FROM_DATE, n, u))) })
+            FilterChip(!custom && r?.value == n && r.unit == u, { custom = false; repeat(n, u) }, { Text(repeatText(Repeater(RepeatKind.FROM_DATE, n, u, null))) })
         }
         FilterChip(custom, { custom = true; if (r == null) repeat(3, TimeUnit.DAY) }, { Text(stringResource(R.string.other)) })
     }
@@ -198,7 +184,7 @@ private fun RepeatPart(stamp: Timestamp, until: LocalDate?, today: LocalDate, on
 
     Text(stringResource(R.string.late_question), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall)
     // Show real dates: the user finishes this one three days after the next one was due.
-    val finish = stamp.shift().date.plusDays(3)
+    val finish = stamp.shift(1).date.plusDays(3)
     Hint(stringResource(R.string.late_example, shortDay(stamp.date), shortDay(finish)))
     listOf(
         Triple(RepeatKind.NEXT_FUTURE, R.string.late_next, R.string.late_next_about), Triple(RepeatKind.FROM_DATE, R.string.late_every, R.string.late_every_about),
@@ -221,17 +207,17 @@ private fun RepeatPart(stamp: Timestamp, until: LocalDate?, today: LocalDate, on
     }
     if (until != null) Hint(if (until < stamp.date) R.string.ends_too_early else R.string.ends_hint)
 
-    val next = Schedule.preview(stamp, until)
+    val next = nextDates(stamp, until)
     Text(stringResource(R.string.next_dates), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall)
     Text(next.joinToString("\n") { shortDay(it.date, today) + (it.time?.let { t -> ", " + Notifications.clock(it.date.atTime(t)) } ?: "") })
 }
 
 @Composable
 private fun tagAction(tag: String): String? = when (tag) {
-    AppTags.ALARM -> stringResource(R.string.tag_alarm)
-    AppTags.NOTIFY -> stringResource(R.string.tag_notify)
-    AppTags.NAG -> stringResource(R.string.tag_nag)
-    AppTags.SILENT -> stringResource(R.string.tag_silent)
+    ORG.alarm -> stringResource(R.string.tag_alarm)
+    ORG.notify -> stringResource(R.string.tag_notify)
+    ORG.nag -> stringResource(R.string.tag_nag)
+    ORG.silent -> stringResource(R.string.tag_silent)
     else -> null
 }
 
@@ -242,9 +228,8 @@ fun TagSheet(start: List<String>, onClose: () -> Unit, onSave: (List<String>) ->
     val books by ui.graph.notes.notebooks.collectAsState()
     var tags by remember { mutableStateOf(start) }
     var typed by remember { mutableStateOf("") }
-    val counts = remember(books) { Recent.countTags(books) - AppTags.all.toSet() }
-    val recent = remember { ui.graph.settings.value.recentTags - AppTags.all.toSet() }
-    val clean = Entry.cleanTag(typed)
+    val recent = remember { ui.graph.settings.value.recentTags - ORG.tags.toSet() }
+    val clean = cleanTag(typed)
     fun toggle(tag: String) { tags = if (tag in tags) tags - tag else tags + tag; typed = "" }
 
     Sheet(stringResource(R.string.set_tags), onClose) {
@@ -252,10 +237,10 @@ fun TagSheet(start: List<String>, onClose: () -> Unit, onSave: (List<String>) ->
             tags.forEach { t -> InputChip(true, { toggle(t) }, { Text(t) }, trailingIcon = { androidx.compose.material3.Icon(Icons.Default.Close, stringResource(R.string.remove_tag, t)) }) }
         }
         OutlinedTextField(
-            typed, { v -> if (v.endsWith(" ") || v.endsWith("\n")) Entry.cleanTag(v)?.let { tags = (tags + it).distinct(); typed = "" } else typed = v },
+            typed, { v -> if (v.endsWith(" ") || v.endsWith("\n")) cleanTag(v)?.let { tags = (tags + it).distinct(); typed = "" } else typed = v },
             Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.find_or_add_tag)) }, singleLine = true,
         )
-        val matches = Recent.rank(recent, counts, typed).filter { it !in tags }
+        val matches = remember(books, typed) { rankTags(books, recent, typed) - ORG.tags.toSet() }.filter { it !in tags }
         if (clean != null && matches.none { it.equals(clean, true) } && clean !in tags) AssistChip({ toggle(clean) }, { Text(stringResource(R.string.add_tag, clean)) }, leadingIcon = { androidx.compose.material3.Icon(Icons.Default.Add, null) })
         val recentMatches = if (typed.isBlank()) matches.filter { it in recent }.take(8) else emptyList()
         if (recentMatches.isNotEmpty()) {
@@ -269,7 +254,7 @@ fun TagSheet(start: List<String>, onClose: () -> Unit, onSave: (List<String>) ->
         }
         if (typed.isBlank()) {
             Text(stringResource(R.string.action_tags), style = MaterialTheme.typography.titleSmall)
-            AppTags.all.forEach { t ->
+            ORG.tags.forEach { t ->
                 Row(Modifier.fillMaxWidth().clickable { toggle(t) }, Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                     FilterChip(t in tags, { toggle(t) }, { Text(t) })
                     Hint(tagAction(t).orEmpty(), Modifier.weight(1f))
@@ -316,13 +301,13 @@ fun AlarmSheet(entry: Entry, onClose: () -> Unit, onSave: ((Entry) -> Entry) -> 
     val phone by ui.graph.alarms.flow.collectAsState()
     val defaults = ui.graph.settings.value.reminders
     val stamps = listOfNotNull(entry.deadline?.let { "deadline" to it }, entry.scheduled?.let { "scheduled" to it }) + listOfNotNull(entry.events.firstOrNull()?.let { "event" to it.from })
-    var on by remember { mutableStateOf(AppTags.ALARM in entry.tags || stamps.isNotEmpty()) }
-    var at by remember { mutableStateOf(entry.property(AppTags.ALARM_AT) ?: stamps.firstOrNull()?.first ?: "deadline") }
-    var lead by remember { mutableStateOf(AlarmPlan.parseLead(entry.property(AppTags.ALARM_LEAD)).ifEmpty { listOf(0) }) }
-    var stop by remember { mutableStateOf(StopMethod.parse(entry.property(AppTags.ALARM_DISMISS)) ?: StopMethod.Button) }
-    var sound by remember { mutableStateOf(entry.property(AppTags.ALARM_SOUND) ?: defaults.sound) }
-    var snooze by remember { mutableStateOf(entry.property(AppTags.ALARM_SNOOZE)?.toIntOrNull() ?: defaults.snoozeMinutes) }
-    var days by remember { mutableStateOf(AlarmPlan.parseDays(entry.property(AppTags.ALARM_DAYS))) }
+    var on by remember { mutableStateOf(ORG.alarm in entry.tags || stamps.isNotEmpty()) }
+    var at by remember { mutableStateOf(entry.property(ORG.alarmAt) ?: stamps.firstOrNull()?.first ?: "deadline") }
+    var lead by remember { mutableStateOf(parseLead(entry.property(ORG.alarmLead)).ifEmpty { listOf(0) }) }
+    var stop by remember { mutableStateOf(stopMethod(entry.property(ORG.alarmDismiss)) ?: StopMethod.Button) }
+    var sound by remember { mutableStateOf(entry.property(ORG.alarmSound) ?: defaults.sound) }
+    var snooze by remember { mutableStateOf(entry.property(ORG.alarmSnooze)?.toIntOrNull() ?: defaults.snoozeMinutes) }
+    var days by remember { mutableStateOf(parseDays(entry.property(ORG.alarmDays))) }
 
     Sheet(stringResource(R.string.set_alarm), onClose) {
         if (stamps.isEmpty()) Text(stringResource(R.string.alarm_needs_date), color = MaterialTheme.colorScheme.error)
@@ -332,7 +317,7 @@ fun AlarmSheet(entry: Entry, onClose: () -> Unit, onSave: ((Entry) -> Entry) -> 
                 Text(stringResource(R.string.ring_at), style = MaterialTheme.typography.titleSmall)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     stamps.forEach { (id, s) ->
-                        FilterChip(at == id, { at = id }, { Text(stringResource(when (id) { "deadline" -> R.string.due_when; "scheduled" -> R.string.starts_when; else -> R.string.event_when }, shortDay(s.date) + (s.time?.let { " " + Timestamp.clock(it) } ?: ""))) })
+                        FilterChip(at == id, { at = id }, { Text(stringResource(when (id) { "deadline" -> R.string.due_when; "scheduled" -> R.string.starts_when; else -> R.string.event_when }, shortDay(s.date) + (s.time?.let { " $it" } ?: ""))) })
                     }
                     FilterChip(at == "all", { at = "all" }, { Text(stringResource(R.string.every_date)) })
                 }
@@ -357,7 +342,7 @@ fun AlarmSheet(entry: Entry, onClose: () -> Unit, onSave: ((Entry) -> Entry) -> 
                 }
                 is StopMethod.Thing -> {
                     Hint(R.string.stop_object_hint)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { ObjectCategories.ids.forEach { o -> FilterChip(s.category == o, { stop = StopMethod.Thing(o) }, { Text(ObjectCategories.displayName(o)) }) } }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { cameraThings().forEach { o -> FilterChip(s.category == o, { stop = StopMethod.Thing(o) }, { Text(thingName(o)) }) } }
                 }
                 is StopMethod.Items -> {
                     Hint(R.string.stop_items_hint)
@@ -381,19 +366,19 @@ fun AlarmSheet(entry: Entry, onClose: () -> Unit, onSave: ((Entry) -> Entry) -> 
                 }
             }
         }
-        val complete = !on || stop.text.let { StopMethod.parse(it) != null }
+        val complete = !on || stop.text().let { stopMethod(it) != null }
         if (!complete) Text(stringResource(if (stop is StopMethod.Code) R.string.choose_code else R.string.choose_item), color = MaterialTheme.colorScheme.error)
         Button({
             onSave { e ->
                 // Write only what differs from the settings, so the org file stays short.
-                e.withHeadline(tags = if (on) (e.tags + AppTags.ALARM).distinct() else e.tags - AppTags.ALARM)
-                    .withProperty(AppTags.ALARM_OFF, null)
-                    .withProperty(AppTags.ALARM_AT, at.takeIf { on && stamps.size > 1 && it != stamps.first().first })
-                    .withProperty(AppTags.ALARM_LEAD, AlarmPlan.formatLead(lead).takeIf { on && lead != listOf(0) })
-                    .withProperty(AppTags.ALARM_DISMISS, stop.text.takeIf { on && stop != StopMethod.Button })
-                    .withProperty(AppTags.ALARM_SOUND, sound.takeIf { on && it != defaults.sound })
-                    .withProperty(AppTags.ALARM_SNOOZE, snooze.toString().takeIf { on && snooze != defaults.snoozeMinutes })
-                    .withProperty(AppTags.ALARM_DAYS, AlarmPlan.formatDays(days).takeIf { on })
+                e.withTags(if (on) (e.tags + ORG.alarm).distinct() else e.tags - ORG.alarm)
+                    .withProperty(ORG.alarmOff, null)
+                    .withProperty(ORG.alarmAt, at.takeIf { on && stamps.size > 1 && it != stamps.first().first })
+                    .withProperty(ORG.alarmLead, formatLead(lead).takeIf { on && lead != listOf(0) })
+                    .withProperty(ORG.alarmDismiss, stop.text().takeIf { on && stop != StopMethod.Button })
+                    .withProperty(ORG.alarmSound, sound.takeIf { on && it != defaults.sound })
+                    .withProperty(ORG.alarmSnooze, snooze.toString().takeIf { on && snooze != defaults.snoozeMinutes })
+                    .withProperty(ORG.alarmDays, formatDays(days).takeIf { on })
             }
         }, Modifier.fillMaxWidth(), enabled = complete) { Text(stringResource(R.string.save_alarm)) }
     }
@@ -424,12 +409,12 @@ fun MoveSheet(ref: EntryRef?, onClose: () -> Unit, onPick: (String, EntryRef?) -
     Sheet(stringResource(R.string.move_to), onClose) {
         OutlinedTextField(typed, { typed = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.find_place)) }, singleLine = true)
         var shown = 0
-        books.filterNot { it.isArchive }.forEach { n ->
-            if (typed.isBlank() || n.label.contains(typed, true)) TextButton({ onPick(n.name, null) }) { Text(n.label, style = MaterialTheme.typography.titleMedium) }
-            n.doc.entries.forEachIndexed { i, e ->
+        books.filterNot { it.isArchive() }.forEach { n ->
+            if (typed.isBlank() || n.label().contains(typed, true)) TextButton({ onPick(n.name, null) }) { Text(n.label(), style = MaterialTheme.typography.titleMedium) }
+            val entries = remember(n) { n.doc.entries().zip(n.refs()) }
+            entries.forEach { (e, target) ->
                 if (shown < 60 && (if (typed.isBlank()) e.level == 1 && e.state == null else e.title.contains(typed, true))) {
-                    val target = n.ref(i)
-                    if (target != ref) { shown++; TextButton({ onPick(n.name, target) }, Modifier.padding(start = 16.dp)) { Text(target.path.joinToString(" › ") { plain(it) } + if (typed.isBlank()) "" else " (${n.label})") } }
+                    if (target != ref) { shown++; TextButton({ onPick(n.name, target) }, Modifier.padding(start = 16.dp)) { Text(target.path.joinToString(" › ") { plain(it) } + if (typed.isBlank()) "" else " (${n.label()})") } }
                 }
             }
         }

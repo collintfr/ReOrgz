@@ -2,6 +2,7 @@
 
 use orgzly::DateTime;
 use orgzly::text::eq_ignore_case;
+use serde::{Deserialize, Serialize};
 
 use crate::alarms::{NotifyStyle, Ring, StopMethod};
 
@@ -11,6 +12,7 @@ pub const QUIET_SECONDS: i32 = 30;
 
 /// What you did to stop an alarm.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "phone", derive(uniffi::Enum))]
 pub enum Proof {
     Pressed,
     Scanned(String),
@@ -22,7 +24,9 @@ pub enum Proof {
 }
 
 /// The ways to stop an alarm if you can't scan.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
 pub struct WaysOut {
     pub slider: bool,
     pub slider_matches: i32,
@@ -37,6 +41,7 @@ impl Default for WaysOut {
     }
 }
 
+#[cfg_attr(feature = "phone", uniffi::export)]
 impl WaysOut {
     /// The ways to offer. An alarm always has a way out, so turning all of them off counts as all on.
     pub fn offered(&self) -> Vec<StopMethod> {
@@ -49,9 +54,10 @@ impl WaysOut {
     }
 }
 
+#[cfg_attr(feature = "phone", uniffi::export)]
 impl StopMethod {
     pub fn uses_camera(&self) -> bool {
-        matches!(self, StopMethod::Code(_) | StopMethod::Thing(_) | StopMethod::Items(_))
+        matches!(self, StopMethod::Code { .. } | StopMethod::Thing { .. } | StopMethod::Items { .. })
     }
 
     pub fn accepts(&self, proof: &Proof, ways: &WaysOut) -> bool {
@@ -60,9 +66,9 @@ impl StopMethod {
             | (StopMethod::Slider, Proof::SliderMatched)
             | (StopMethod::Numbers, Proof::NumbersTapped)
             | (StopMethod::WrittenReason, Proof::ReasonWritten) => true,
-            (StopMethod::Code(name), Proof::Scanned(code)) => eq_ignore_case(code, name),
-            (StopMethod::Thing(id), Proof::Seen(thing)) => thing == id,
-            (StopMethod::Items(names), Proof::SeenItems(seen)) => names.iter().all(|n| seen.iter().any(|s| s.to_lowercase() == n.to_lowercase())),
+            (StopMethod::Code { name }, Proof::Scanned(code)) => eq_ignore_case(code, name),
+            (StopMethod::Thing { category: id }, Proof::Seen(thing)) => thing == id,
+            (StopMethod::Items { names }, Proof::SeenItems(seen)) => names.iter().all(|n| seen.iter().any(|s| s.to_lowercase() == n.to_lowercase())),
             _ => false,
         };
         fits || self.uses_camera() && ways.offered().iter().any(|w| w.accepts(proof, ways))
@@ -71,8 +77,8 @@ impl StopMethod {
     /// False if this phone doesn't have the code or item. Then only the ways out stop the alarm.
     pub fn is_on_phone(&self, codes: &[String], items: &[String]) -> bool {
         match self {
-            StopMethod::Code(name) => codes.iter().any(|c| eq_ignore_case(c, name)),
-            StopMethod::Items(names) => names.iter().all(|n| items.iter().any(|i| eq_ignore_case(i, n))),
+            StopMethod::Code { name } => codes.iter().any(|c| eq_ignore_case(c, name)),
+            StopMethod::Items { names } => names.iter().all(|n| items.iter().any(|i| eq_ignore_case(i, n))),
             _ => true,
         }
     }
@@ -80,23 +86,26 @@ impl StopMethod {
 
 /// Move a slider to a target, again and again. `left` is how many matches are still to come.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
 pub struct SliderTask {
     pub target: i32,
     pub left: i32,
 }
 
+#[cfg_attr(feature = "phone", uniffi::export)]
 impl SliderTask {
-    pub fn is_done(self) -> bool {
+    pub fn is_done(&self) -> bool {
         self.left <= 0
     }
 
-    pub fn release(self, value: i32, next_target: i32) -> SliderTask {
-        if value != self.target || self.is_done() { self } else { SliderTask { target: next_target, left: self.left - 1 } }
+    pub fn release(&self, value: i32, next_target: i32) -> SliderTask {
+        if value != self.target || self.is_done() { *self } else { SliderTask { target: next_target, left: self.left - 1 } }
     }
 }
 
 /// Tap the numbers 1 to 25 in order. `order` is where each number is on the grid.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
 pub struct NumbersTask {
     pub order: Vec<i32>,
     pub next: i32,
@@ -106,39 +115,53 @@ impl NumbersTask {
     pub fn new(order: Vec<i32>) -> NumbersTask {
         NumbersTask { order, next: 1 }
     }
+}
 
+#[cfg_attr(feature = "phone", uniffi::export)]
+impl NumbersTask {
     pub fn is_done(&self) -> bool {
         self.next as usize > self.order.len()
     }
 
-    pub fn tap(self, number: i32) -> NumbersTask {
-        if number == self.next { NumbersTask { next: self.next + 1, ..self } } else { self }
+    pub fn tap(&self, number: i32) -> NumbersTask {
+        NumbersTask { next: self.next + i32::from(number == self.next), order: self.order.clone() }
     }
 }
 
 /// A ring that comes again at `at`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
 pub struct Later {
     pub ring: Ring,
     pub at: DateTime,
 }
 
 /// Everything the app needs to ring, even before the phone unlocks.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
 pub struct AlarmState {
     /// The app has handled every ring up to this time.
     pub handled: DateTime,
+    #[serde(default)]
     pub planned: Vec<Ring>,
+    #[serde(default)]
     pub snoozed: Vec<Later>,
+    #[serde(default)]
     pub nagging: Vec<Later>,
+    #[serde(default)]
     pub ringing: Option<Ring>,
+    #[serde(default)]
     pub waiting: Vec<Ring>,
+    #[serde(default)]
     pub quiet_used: bool,
 }
 
-pub enum AlarmEvent<'a> {
-    /// Notes or settings changed. The function makes a new plan for the rings after a given time.
-    Changed(&'a dyn Fn(DateTime) -> Vec<Ring>),
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "phone", derive(uniffi::Enum))]
+pub enum AlarmEvent {
+    /// Notes or settings changed. This is the new plan, for the rings after [`AlarmState::handled`].
+    Changed(Vec<Ring>),
     Tick,
     Snooze,
     Stop(Proof),
@@ -150,6 +173,7 @@ pub enum AlarmEvent<'a> {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "phone", derive(uniffi::Enum))]
 pub enum AlarmEffect {
     StartRinging(Ring),
     StopRinging,
@@ -170,8 +194,7 @@ impl AlarmState {
 
     pub fn step(mut self, event: AlarmEvent, now: DateTime, nag_minutes: i32, ways: &WaysOut) -> (AlarmState, Vec<AlarmEffect>) {
         match event {
-            AlarmEvent::Changed(build) => {
-                let plan = build(self.handled);
+            AlarmEvent::Changed(plan) => {
                 // Stop repeating a notification for a task that is done or gone.
                 let lives = |l: &Later| plan.iter().any(|r| r.key() == l.ring.key() || r.entry_ref == l.ring.entry_ref);
                 let (live, gone): (Vec<_>, Vec<_>) = self.nagging.into_iter().partition(lives);

@@ -6,6 +6,7 @@ use orgzly::text::{eq_ignore_case, is_blank, starts_with_ignore_case, trim, utf1
 use crate::notebook::{EntryRef, Notebook, is_notebook};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "phone", derive(uniffi::Enum))]
 pub enum LinkTarget {
     Web(String),
     Note(EntryRef),

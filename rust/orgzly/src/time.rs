@@ -1,9 +1,12 @@
 //! Dates and times with no time zone, from the `chrono` library. These types add the way that Java
 //! prints them and the way that Emacs adds months. A step past the last year gives `None`.
 
+use std::borrow::Cow;
 use std::fmt;
 
 use chrono::{Datelike, Days, Months, NaiveDate, NaiveDateTime, NaiveTime, TimeDelta, Timelike};
+use serde::de::Error;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Date(NaiveDate);
@@ -68,6 +71,23 @@ impl Time {
         self.whole_minute().0.with_second(seconds).map(Time)
     }
 
+    /// Reads "07:30" or "07:30:15.25".
+    pub fn parse(text: &str) -> Option<Time> {
+        ["%H:%M", "%H:%M:%S%.f"].iter().find_map(|form| NaiveTime::parse_from_str(text, form).ok()).map(Time)
+    }
+
+    /// The time as nanoseconds since midnight, and back.
+    #[cfg(feature = "phone")]
+    pub(crate) fn nanos(self) -> i64 {
+        i64::from(self.0.num_seconds_from_midnight()) * 1_000_000_000 + i64::from(self.0.nanosecond())
+    }
+
+    #[cfg(feature = "phone")]
+    pub(crate) fn from_nanos(nanos: i64) -> Option<Time> {
+        let seconds = u32::try_from(nanos / 1_000_000_000).ok()?;
+        NaiveTime::from_num_seconds_from_midnight_opt(seconds, u32::try_from(nanos % 1_000_000_000).ok()?).map(Time)
+    }
+
     pub fn hour(self) -> i64 {
         self.0.hour().into()
     }
@@ -112,7 +132,27 @@ impl fmt::Display for DateTime {
     }
 }
 
+/// Saved files and the phone hold a time as text, in the form that Java prints.
+impl Serialize for DateTime {
+    fn serialize<S: Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+        to.collect_str(self)
+    }
+}
+
+impl<'de> Deserialize<'de> for DateTime {
+    fn deserialize<D: Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
+        let text = <Cow<str>>::deserialize(from)?;
+        DateTime::parse(&text).ok_or_else(|| D::Error::custom(format!("not a date and time: {text}")))
+    }
+}
+
 impl DateTime {
+    /// Reads "2026-12-24T07:30", also with seconds.
+    pub fn parse(text: &str) -> Option<DateTime> {
+        let (date, time) = text.split_once('T')?;
+        Some(Date::parse(date)?.at(Time::parse(time)?))
+    }
+
     fn plain(self) -> NaiveDateTime {
         self.date.0.and_time(self.time.0)
     }

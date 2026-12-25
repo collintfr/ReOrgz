@@ -4,12 +4,15 @@ use std::sync::LazyLock;
 
 use orgzly::text::compile;
 use regex::Regex;
+use serde::{Deserialize, Serialize};
 
 pub const FIRST_WAIT: i64 = 30_000;
 pub const LONGEST_WAIT: i64 = 6 * 3_600_000;
 pub const NOTICE_AFTER: i64 = 3_600_000;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+#[cfg_attr(feature = "phone", derive(uniffi::Enum))]
 pub enum Failure {
     /// The phone has no connection, or the server can't be reached.
     Unreachable,
@@ -28,12 +31,14 @@ impl Failure {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "phone", derive(uniffi::Enum))]
 pub enum Outcome {
     Success,
     Failed { kind: Failure, detail: String, retry_after_seconds: Option<i64> },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "phone", derive(uniffi::Enum))]
 pub enum Trigger {
     You,
     Edit,
@@ -42,6 +47,7 @@ pub enum Trigger {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "phone", derive(uniffi::Enum))]
 pub enum Notice {
     None,
     SignIn,
@@ -49,7 +55,9 @@ pub enum Notice {
 }
 
 /// What the app remembers about one sync service. Times are in milliseconds.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
 pub struct Health {
     pub failures: i32,
     pub failing_since: Option<i64>,
@@ -59,6 +67,7 @@ pub struct Health {
     pub detail: String,
 }
 
+#[cfg_attr(feature = "phone", uniffi::export)]
 impl Health {
     /// Records a result. `jitter` is a random value from 0 to 1, so that devices don't all retry at once.
     pub fn after(&self, outcome: &Outcome, now: i64, jitter: f64) -> Health {
@@ -106,13 +115,15 @@ impl Health {
 }
 
 /// The version of a file that this phone and the server last shared.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
 pub struct Shared {
     pub hash: String,
     pub revision: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "phone", derive(uniffi::Enum))]
 pub enum FileAction {
     Nothing,
     Upload,

@@ -1,7 +1,8 @@
 package com.collintfr.reorgz.work
 
-import com.collintfr.reorgz.core.thoughty.Phase
-import com.collintfr.reorgz.core.thoughty.ScheduledTask
+import com.collintfr.orgzly.*
+import com.collintfr.reorgz.core.*
+import com.collintfr.reorgz.data.*
 import androidx.work.NetworkType
 import androidx.work.Constraints
 import android.app.AlarmManager
@@ -21,10 +22,6 @@ import com.collintfr.reorgz.R
 import com.collintfr.reorgz.alarm.Notifications
 import com.collintfr.reorgz.alarm.TimerReceiver
 import com.collintfr.reorgz.app
-import com.collintfr.reorgz.core.Agenda
-import com.collintfr.reorgz.core.Trigger
-import com.collintfr.reorgz.core.thoughty.SentReminder
-import com.collintfr.reorgz.core.thoughty.Thoughty
 import com.collintfr.reorgz.widget.Widgets
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -78,7 +75,7 @@ class TaskWorker(context: Context, parameters: WorkerParameters) : CoroutineWork
             graph.notes.reload()
             val task = graph.settings.value.tasks.firstOrNull { it.id == inputData.getString(TASK) } ?: return@whenUnlocked
             val chat = graph.thoughty.run(task) ?: return@whenUnlocked
-            val words = if (chat.phase == Phase.FAILED) applicationContext.getString(R.string.task_failed) else Thoughty.lastWords(chat).ifEmpty { applicationContext.getString(R.string.task_done) }
+            val words = if (chat.phase == Phase.FAILED) applicationContext.getString(R.string.task_failed) else lastWords(chat).ifEmpty { applicationContext.getString(R.string.task_done) }
             Notifications.thoughty(applicationContext, words, chat.id, id = chat.id.hashCode(), title = task.name)
         }
         return Result.success()
@@ -103,8 +100,8 @@ class TaskWorker(context: Context, parameters: WorkerParameters) : CoroutineWork
 /** The morning summary, Thoughty's reminders and reviews, and the start of a new day. */
 class Timers(private val context: Context, private val graph: Graph) {
     private val settings get() = graph.settings.value
-    private fun summaryAfter(last: LocalDateTime): LocalDateTime? = settings.reminders.summaryHour?.let { hour ->
-        last.toLocalDate().atTime(LocalTime.of(hour, settings.reminders.summaryMinute)).let { if (it > last) it else it.plusDays(1) }
+    private fun summaryAfter(last: LocalDateTime): LocalDateTime? = settings.reminders.summary?.let { time ->
+        last.toLocalDate().atTime(time).let { if (it > last) it else it.plusDays(1) }
     }
 
     fun remind(reminder: SentReminder) {
@@ -118,12 +115,12 @@ class Timers(private val context: Context, private val graph: Graph) {
             // Count from now when the user turns on a summary or reviews.
             val every = s.thoughty.reviewEveryDays
             s.copy(
-                lastSummary = if (s.reminders.summaryHour == null) null else s.lastSummary ?: now,
-                lastReview = if (every <= 0) null else s.lastReview ?: Thoughty.nextReview(s.thoughty, null, now)!!.toLocalDate().minusDays(every.toLong()).atStartOfDay(),
+                lastSummary = if (s.reminders.summary == null) null else s.lastSummary ?: now,
+                lastReview = if (every <= 0) null else s.lastReview ?: nextReview(s.thoughty, null, now)!!.toLocalDate().minusDays(every.toLong()).atStartOfDay(),
             )
         }
         val next = listOfNotNull(
-            s.lastSummary?.let(::summaryAfter), Thoughty.nextReview(s.thoughty, s.lastReview, now), s.coming.minOfOrNull { it.at }, s.tasks.mapNotNull { it.next }.minOrNull(),
+            s.lastSummary?.let(::summaryAfter), nextReview(s.thoughty, s.lastReview, now), s.coming.minOfOrNull { it.at }, s.tasks.mapNotNull { it.next() }.minOrNull(),
             now.toLocalDate().plusDays(1).atStartOfDay(),
         ).min()
         val intent = PendingIntent.getBroadcast(context, 3, Intent(context, TimerReceiver::class.java), PendingIntent.FLAG_IMMUTABLE)
@@ -137,9 +134,9 @@ class Timers(private val context: Context, private val graph: Graph) {
         due.forEach { Notifications.thoughty(context, it.text, graph.thoughty.deliver(it), id = it.hashCode()) }
         val summary = s.lastSummary?.let(::summaryAfter)?.takeIf { it <= now }
         if (summary != null) showSummary(now)
-        val review = Thoughty.nextReview(s.thoughty, s.lastReview, now)?.takeIf { s.lastReview != null && it <= now }
+        val review = nextReview(s.thoughty, s.lastReview, now)?.takeIf { s.lastReview != null && it <= now }
         if (review != null) WorkManager.getInstance(context).enqueueUniqueWork("review", ExistingWorkPolicy.KEEP, OneTimeWorkRequestBuilder<ReviewWorker>().build())
-        val tasks = s.tasks.filter { t -> t.next.let { it != null && it <= now } }
+        val tasks = s.tasks.filter { t -> t.next().let { it != null && it <= now } }
         tasks.forEach { TaskWorker.start(context, it) }
         val ran = tasks.map { it.id }.toSet()
         graph.settings.update {
@@ -151,7 +148,7 @@ class Timers(private val context: Context, private val graph: Graph) {
 
     private fun showSummary(now: LocalDateTime) {
         val today = now.toLocalDate()
-        val items = Agenda.build(graph.notes.notebooks.value, today, 1, today).getValue(today)
+        val items = todayItems(graph.notes.notebooks.value, today)
         val late = items.count { it.daysLate > 0 }
         val title = if (items.isEmpty()) context.getString(R.string.summary_empty) else context.resources.getQuantityString(R.plurals.summary_title, items.size, items.size) +
             if (late > 0) " " + context.resources.getQuantityString(R.plurals.summary_late, late, late) else ""

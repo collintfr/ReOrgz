@@ -33,15 +33,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.collintfr.orgzly.Entry
+import com.collintfr.orgzly.*
+import com.collintfr.reorgz.core.*
+import com.collintfr.reorgz.data.*
 import com.collintfr.reorgz.R
 import com.collintfr.reorgz.alarm.Notifications
-import com.collintfr.reorgz.core.AlarmLine
-import com.collintfr.reorgz.core.AlarmPlan
-import com.collintfr.reorgz.core.AppTags
-import com.collintfr.reorgz.core.EntryRef
-import com.collintfr.reorgz.core.StopMethod
-import com.collintfr.reorgz.core.recognition.ObjectCategories
 import kotlinx.coroutines.delay
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -56,16 +52,16 @@ fun AlarmsScreen(capture: (Capture) -> Unit) {
     val settings by ui.graph.settings.flow.collectAsState()
     var now by remember { mutableStateOf(LocalDateTime.now()) }
     LaunchedEffect(Unit) { while (true) { delay(20_000); now = LocalDateTime.now() } }
-    val all = remember(books, settings.reminders, now) { AlarmPlan.list(books, now, settings.reminders) }
+    val all = remember(books, settings.reminders, now) { alarmList(books, now, settings.reminders) }
     var open by remember { mutableStateOf<EntryRef?>(null) }
     open?.let { r -> all.firstOrNull { it.ref == r }?.let { EntryMenu(it.entry, r, canOpen = true) { open = null } } }
     val (ahead, quiet) = all.partition { it.next != null }
     Page(stringResource(R.string.alarms), back = false, fab = { AddButton(R.string.new_alarm) { capture(Capture(alarm = true)) } }) { space ->
         LazyColumn(Modifier.fillMaxSize().padding(space).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item { Hint(if (all.isEmpty()) R.string.no_alarms else R.string.alarms_hint, Modifier.padding(vertical = 4.dp)) }
-            items(ahead.size, { ahead[it].ref.handle }) { AlarmRow(ahead[it], now) { open = ahead[it].ref } }
+            items(ahead.size, { ahead[it].ref.handle() }) { AlarmRow(ahead[it], now) { open = ahead[it].ref } }
             if (quiet.isNotEmpty()) item("quiet") { Text(stringResource(R.string.alarms_quiet), Modifier.padding(top = 16.dp), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.titleSmall) }
-            items(quiet.size, { quiet[it].ref.handle }) { AlarmRow(quiet[it], now) { open = quiet[it].ref } }
+            items(quiet.size, { quiet[it].ref.handle() }) { AlarmRow(quiet[it], now) { open = quiet[it].ref } }
             item { Spacer(Modifier.height(88.dp)) }
         }
     }
@@ -90,7 +86,7 @@ private fun AlarmRow(line: AlarmLine, now: LocalDateTime, onOpen: () -> Unit) {
                 Hint(alarmDetails(line, now))
             }
             val name = stringResource(R.string.turn_alarm, plain(e.title))
-            Switch(!line.isOff, { on -> ui.run { ui.graph.actions.turnAlarm(line.ref, on) } }, Modifier.semantics { contentDescription = name })
+            Switch(!isAlarmOff(line.entry), { on -> ui.run { ui.graph.actions.turnAlarm(line.ref, on) } }, Modifier.semantics { contentDescription = name })
         }
     }
 }
@@ -102,17 +98,17 @@ private fun alarmDetails(line: AlarmLine, now: LocalDateTime): String {
     val today = now.toLocalDate()
     val stamp = e.deadline ?: e.scheduled ?: e.events.firstOrNull()?.from
     val day = when (val d = line.next?.at?.toLocalDate()) { null -> null; today -> stringResource(R.string.today); today.plusDays(1) -> stringResource(R.string.tomorrow); else -> shortDay(d) }
-    val problem = if (line.next != null || line.isOff) null else stringResource(if (stamp == null) R.string.alarm_no_date else R.string.alarm_past, stamp?.let { shortDay(it.date) }.orEmpty())
-    val stop = when (val s = StopMethod.parse(e.property(AppTags.ALARM_DISMISS))) {
+    val problem = if (line.next != null || isAlarmOff(line.entry)) null else stringResource(if (stamp == null) R.string.alarm_no_date else R.string.alarm_past, stamp?.let { shortDay(it.date) }.orEmpty())
+    val stop = when (val s = stopMethod(e.property(ORG.alarmDismiss))) {
         null, StopMethod.Button -> null
         is StopMethod.Code -> stringResource(R.string.stops_with_code, s.name)
         is StopMethod.Items -> stringResource(R.string.stops_with_photo, s.names.joinToString(", "))
-        is StopMethod.Thing -> stringResource(R.string.stops_with_photo, ObjectCategories.displayName(s.category))
+        is StopMethod.Thing -> stringResource(R.string.stops_with_photo, thingName(s.category))
         StopMethod.Slider -> stringResource(R.string.stop_slider)
         StopMethod.Numbers -> stringResource(R.string.stop_numbers)
         StopMethod.WrittenReason -> stringResource(R.string.stop_reason)
     }
-    val days = AlarmPlan.parseDays(e.property(AppTags.ALARM_DAYS))
+    val days = parseDays(e.property(ORG.alarmDays))
     return listOfNotNull(day, problem, if (days.isNotEmpty()) dayNames(days) else stamp?.repeater?.let { repeatText(it) }, stop, line.ref.notebook.removeSuffix(".org")).joinToString(" · ")
 }
 

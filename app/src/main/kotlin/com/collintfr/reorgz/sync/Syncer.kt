@@ -1,13 +1,8 @@
 package com.collintfr.reorgz.sync
 
-import com.collintfr.orgzly.Keep
-import com.collintfr.orgzly.Merger
-import com.collintfr.reorgz.core.Failure
-import com.collintfr.reorgz.core.Health
-import com.collintfr.reorgz.core.Notice
-import com.collintfr.reorgz.core.Outcome
-import com.collintfr.reorgz.core.Shared
-import com.collintfr.reorgz.core.Trigger
+import com.collintfr.orgzly.*
+import com.collintfr.reorgz.core.*
+import com.collintfr.reorgz.data.*
 import com.collintfr.reorgz.data.Notes
 import com.collintfr.reorgz.data.Store
 import com.collintfr.reorgz.data.hash
@@ -32,9 +27,9 @@ data class PendingConflict(val key: String, val service: Service, val notebook: 
 
 @Serializable
 data class SyncData(
-    val health: Map<Service, Health> = emptyMap(),
+    val health: Map<Service, SavedHealth> = emptyMap(),
     /** WebDAV: the last version of each file that the phone and server shared. */
-    val shared: Map<String, Shared> = emptyMap(),
+    val shared: Map<String, SavedShared> = emptyMap(),
     val conflicts: List<PendingConflict> = emptyList(),
     /** The version from the other side that the user already dealt with. */
     val settled: Map<String, String> = emptyMap(),
@@ -65,7 +60,7 @@ class Merging(private val data: Store<SyncData>, private val bases: File) {
     /** Returns the merged text, or null if the user must decide first. */
     fun merge(service: Service, key: String, notebook: String, base: String?, mine: String, theirs: String): String? {
         val done = if (mine == theirs || data.value.settled[key] == hash(theirs)) mine
-        else Merger.merge(base, mine, theirs).let { if (it.conflicts.isEmpty()) it.text else null }
+        else merge(base, mine, theirs).let { if (it.conflicts.isEmpty()) it.text else null }
         data.update { d ->
             val others = d.conflicts.filter { it.key != key }
             d.copy(conflicts = if (done != null) others else others + PendingConflict(key, service, notebook, base, theirs))
@@ -76,7 +71,7 @@ class Merging(private val data: Store<SyncData>, private val bases: File) {
     /** Uses the user's choices. Returns false if some choices are still open. */
     suspend fun settle(notes: Notes, conflict: PendingConflict, choices: Map<String, Keep>): Boolean = notes.access {
         val mine = text(conflict.notebook).orEmpty()
-        val result = Merger.merge(conflict.base, mine, conflict.theirs, choices)
+        val result = merge(conflict.base, mine, conflict.theirs, choices)
         if (result.conflicts.isNotEmpty()) return@access false
         write(conflict.notebook, result.text)
         data.update { d -> d.copy(conflicts = d.conflicts.filter { it.key != conflict.key }, settled = d.settled + (conflict.key to hash(conflict.theirs))) }
@@ -106,7 +101,7 @@ class Syncer(
     suspend fun run(trigger: Trigger, only: Service? = null) = lock.withLock {
         for (s in services) {
             if (!s.isOn || only != null && s.service != only) continue
-            val health = data.value.health[s.service] ?: Health()
+            val health = data.value.health[s.service] ?: newHealth()
             // With no connection there is nothing to try, so this doesn't count as a failure.
             if (!health.mayRun(trigger, clock()) || s.needsNetwork && !online()) continue
             active.value = s.service
@@ -135,10 +130,10 @@ class Syncer(
             chain.filterIsInstance<SyncFailure>().firstOrNull()?.let { return Outcome.Failed(it.kind, it.message.orEmpty(), it.retryAfter) }
             val text = chain.mapNotNull { it.message }.lastOrNull() ?: e.javaClass.simpleName
             return when {
-                chain.any { it is CertificateException } || e is SSLException && "timed out" !in text -> Outcome.Failed(Failure.SETUP, text)
-                e is ProtocolException -> Outcome.Failed(Failure.SERVER, text)
-                chain.any { it is IOException } -> Outcome.Failed(Failure.UNREACHABLE, text)
-                else -> Outcome.Failed(Failure.SETUP, text)
+                chain.any { it is CertificateException } || e is SSLException && "timed out" !in text -> Outcome.Failed(Failure.SETUP, text, null)
+                e is ProtocolException -> Outcome.Failed(Failure.SERVER, text, null)
+                chain.any { it is IOException } -> Outcome.Failed(Failure.UNREACHABLE, text, null)
+                else -> Outcome.Failed(Failure.SETUP, text, null)
             }
         }
     }

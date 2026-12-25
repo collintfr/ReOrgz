@@ -3,6 +3,7 @@
 
 /// One color for a dark screen and one for a light screen, as 0xRRGGBB.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
 pub struct Shade {
     pub dark: i32,
     pub light: i32,
@@ -12,8 +13,11 @@ impl Shade {
     const fn new(dark: i32, light: i32) -> Shade {
         Shade { dark, light }
     }
+}
 
-    pub fn on(self, is_dark: bool) -> i32 {
+#[cfg_attr(feature = "phone", uniffi::export)]
+impl Shade {
+    pub fn on(&self, is_dark: bool) -> i32 {
         if is_dark { self.dark } else { self.light }
     }
 }

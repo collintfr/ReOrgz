@@ -6,6 +6,9 @@ use orgzly::entry::ARCHIVE_TAG;
 use orgzly::text::{compare, eq_ignore_case, is_blank, starts_with_ignore_case, trim, utf16_len, whole_number};
 use orgzly::{DateTime, Entry, Time, Timestamp};
 
+use serde::de::Error;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
 use crate::agenda::DateKind;
 use crate::notebook::{EntryRef, Notebook};
 use crate::objects;
@@ -33,7 +36,9 @@ pub(crate) const DAYS: [&str; 7] = ["monday", "tuesday", "wednesday", "thursday"
 /// An alarm on chosen days looks this many repeats ahead.
 const MOST_TRIES: usize = 400;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+#[cfg_attr(feature = "phone", derive(uniffi::Enum))]
 pub enum NotifyStyle {
     Silent,
     Standard,
@@ -43,15 +48,25 @@ pub enum NotifyStyle {
 }
 
 /// How you stop an alarm. In org text: "none", "code:Kitchen", "object:toothbrush", "item:Pills, Vitamins", "slider", "numbers", "reason".
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+// The names in saved files come from the first version of the app, which wrote them in Kotlin.
+#[serde(tag = "type")]
+#[cfg_attr(feature = "phone", derive(uniffi::Enum))]
 pub enum StopMethod {
+    #[serde(rename = "com.collintfr.reorgz.core.StopMethod.Button")]
     Button,
-    Code(String),
-    Thing(&'static str),
-    Items(Vec<String>),
+    #[serde(rename = "com.collintfr.reorgz.core.StopMethod.Code")]
+    Code { name: String },
+    #[serde(rename = "com.collintfr.reorgz.core.StopMethod.Thing")]
+    Thing { category: String },
+    #[serde(rename = "com.collintfr.reorgz.core.StopMethod.Items")]
+    Items { names: Vec<String> },
     /// These three need no camera, so they are also the ways out when you can't scan.
+    #[serde(rename = "com.collintfr.reorgz.core.StopMethod.Slider")]
     Slider,
+    #[serde(rename = "com.collintfr.reorgz.core.StopMethod.Numbers")]
     Numbers,
+    #[serde(rename = "com.collintfr.reorgz.core.StopMethod.WrittenReason")]
     WrittenReason,
 }
 
@@ -66,23 +81,26 @@ impl StopMethod {
             "slider" => Some(StopMethod::Slider),
             "numbers" => Some(StopMethod::Numbers),
             "reason" => Some(StopMethod::WrittenReason),
-            "code" if !value.is_empty() => Some(StopMethod::Code(value.to_owned())),
-            "object" => objects::IDS.into_iter().find(|id| eq_ignore_case(id, value)).map(StopMethod::Thing),
+            "code" if !value.is_empty() => Some(StopMethod::Code { name: value.to_owned() }),
+            "object" => objects::IDS.into_iter().find(|id| eq_ignore_case(id, value)).map(|id| StopMethod::Thing { category: id.to_owned() }),
             "item" => {
                 let names: Vec<String> = value.split(',').map(trim).filter(|n| !n.is_empty()).map(str::to_owned).collect();
-                (!names.is_empty()).then_some(StopMethod::Items(names))
+                (!names.is_empty()).then_some(StopMethod::Items { names })
             }
             _ => None,
         }
     }
+}
 
+#[cfg_attr(feature = "phone", uniffi::export)]
+impl StopMethod {
     /// The text for the org file.
     pub fn text(&self) -> String {
         match self {
             StopMethod::Button => "none".to_owned(),
-            StopMethod::Code(name) => format!("code:{name}"),
-            StopMethod::Thing(id) => format!("object:{id}"),
-            StopMethod::Items(names) => format!("item:{}", names.join(", ")),
+            StopMethod::Code { name } => format!("code:{name}"),
+            StopMethod::Thing { category: id } => format!("object:{id}"),
+            StopMethod::Items { names } => format!("item:{}", names.join(", ")),
             StopMethod::Slider => "slider".to_owned(),
             StopMethod::Numbers => "numbers".to_owned(),
             StopMethod::WrittenReason => "reason".to_owned(),
@@ -91,17 +109,25 @@ impl StopMethod {
 }
 
 /// How notes with this tag or in this notebook remind you.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
 pub struct NotifyRule {
+    #[serde(default)]
     pub tag: String,
+    #[serde(default)]
     pub notebook: String,
     pub style: NotifyStyle,
+    #[serde(default = "on_time")]
     pub lead_minutes: Vec<i32>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
 pub struct ReminderSettings {
     /// When a date without a time reminds you.
+    #[serde(flatten, with = "all_day")]
     pub all_day_time: Time,
     pub remind_scheduled: bool,
     pub remind_deadlines: bool,
@@ -113,6 +139,7 @@ pub struct ReminderSettings {
     pub snooze_minutes: i32,
     pub sound: String,
     /// When the summary of the day comes, if the user wants one.
+    #[serde(flatten, with = "summary")]
     pub summary: Option<Time>,
     pub ways_out: WaysOut,
 }
@@ -137,20 +164,28 @@ impl Default for ReminderSettings {
 }
 
 /// One alarm or notification at a set time.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
 pub struct Ring {
+    #[serde(rename = "ref")]
     pub entry_ref: EntryRef,
     pub kind: DateKind,
     pub at: DateTime,
     pub due: DateTime,
     pub all_day: bool,
     pub style: NotifyStyle,
+    #[serde(default = "button")]
     pub stop: StopMethod,
+    #[serde(default)]
     pub sound: String,
+    #[serde(default = "ten")]
     pub snooze_minutes: i32,
+    #[serde(default)]
     pub has_task: bool,
 }
 
+#[cfg_attr(feature = "phone", uniffi::export)]
 impl Ring {
     /// Two rings of the same date share a key, so a later one replaces the earlier notification.
     pub fn key(&self) -> String {
@@ -158,8 +193,87 @@ impl Ring {
     }
 }
 
+fn on_time() -> Vec<i32> {
+    vec![0]
+}
+
+fn button() -> StopMethod {
+    StopMethod::Button
+}
+
+fn ten() -> i32 {
+    10
+}
+
+/// Saved files keep a time as an hour and a minute.
+mod all_day {
+    use super::*;
+
+    #[derive(Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Saved {
+        #[serde(default = "nine")]
+        all_day_hour: u32,
+        #[serde(default)]
+        all_day_minute: u32,
+    }
+
+    fn nine() -> u32 {
+        9
+    }
+
+    pub fn serialize<S: Serializer>(time: &Time, to: S) -> Result<S::Ok, S::Error> {
+        Saved { all_day_hour: time.hour() as u32, all_day_minute: time.minute() as u32 }.serialize(to)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<Time, D::Error> {
+        let saved = Saved::deserialize(from)?;
+        Time::new(saved.all_day_hour, saved.all_day_minute).ok_or_else(|| D::Error::custom("no such time"))
+    }
+}
+
+mod summary {
+    use super::*;
+
+    #[derive(Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Saved {
+        #[serde(default)]
+        summary_hour: Option<u32>,
+        #[serde(default)]
+        summary_minute: u32,
+    }
+
+    pub fn serialize<S: Serializer>(time: &Option<Time>, to: S) -> Result<S::Ok, S::Error> {
+        Saved { summary_hour: time.map(|t| t.hour() as u32), summary_minute: time.map_or(0, |t| t.minute() as u32) }.serialize(to)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<Option<Time>, D::Error> {
+        let saved = Saved::deserialize(from)?;
+        let time = |hour| Time::new(hour, saved.summary_minute).ok_or_else(|| D::Error::custom("no such time"));
+        saved.summary_hour.map(time).transpose()
+    }
+}
+
+/// Saved files name the weekdays. In memory, 0 is Monday.
+pub(crate) mod saved_days {
+    use super::*;
+
+    const NAMES: [&str; 7] = ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"];
+
+    pub fn serialize<S: Serializer>(days: &BTreeSet<usize>, to: S) -> Result<S::Ok, S::Error> {
+        to.collect_seq(days.iter().filter_map(|&day| NAMES.get(day)))
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<BTreeSet<usize>, D::Error> {
+        let day = |name: &String| NAMES.iter().position(|n| n == name).ok_or_else(|| D::Error::custom(format!("not a weekday: {name}")));
+        Vec::<String>::deserialize(from)?.iter().map(day).collect()
+    }
+}
+
 /// One line in the list of alarms. `next` is `None` if the alarm is off, or if it has no date ahead.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
 pub struct AlarmLine {
     pub entry_ref: EntryRef,
     pub entry: Entry,

@@ -2,14 +2,11 @@ package com.collintfr.reorgz
 
 import androidx.compose.ui.test.longClick
 import android.app.AlarmManager
-import com.collintfr.orgzly.Document
-import com.collintfr.reorgz.core.AlarmEvent
-import com.collintfr.reorgz.core.AlarmPlan
-import com.collintfr.reorgz.core.Notebook
-import com.collintfr.reorgz.core.Proof
+import com.collintfr.orgzly.*
+import com.collintfr.reorgz.core.*
+import com.collintfr.reorgz.data.*
 import com.collintfr.reorgz.alarm.RingScreen
 import com.collintfr.reorgz.alarm.SavedCode
-import com.collintfr.reorgz.core.StopMethod
 import com.collintfr.reorgz.ui.Place
 import com.collintfr.reorgz.ui.ReOrgzTheme
 import androidx.compose.ui.test.onAllNodesWithText
@@ -31,8 +28,6 @@ import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.core.app.ActivityOptionsCompat
 import androidx.core.net.toUri
-import com.collintfr.reorgz.core.EntryRef
-import com.collintfr.reorgz.core.WaysOut
 import com.collintfr.reorgz.data.AppSettings
 import org.junit.Test
 import java.io.File
@@ -49,9 +44,9 @@ class PlanningScenarios : Scenario() {
         open("home.org" to start)
         see("3 days late")
         tapIcon("Mark done")
-        until("The next date isn't in the file") { Document.parse(file()).entries[0].deadline!!.date > today }
+        until("The next date isn't in the file") { Document.parse(file()).entries()[0].deadline!!.date > today }
         see("Done. The next one is")
-        assertTrue(Document.parse(file()).entries[0].isOpen)
+        assertTrue(Document.parse(file()).entries()[0].isOpen)
         tap("Undo")
         until("Undo didn't bring back the old text") { file() == start }
     }
@@ -145,7 +140,8 @@ class PlanningScenarios : Scenario() {
         see("Archived 2 notes")
         tap("Undo")
         until("Undo didn't bring them back") { "Buy paint" in file() }
-        see("Garden")
+        // The file changes just before the list on the screen does.
+        see("Buy paint")
         screen.onAllNodesWithText("Garden").onFirst().performTouchInput { longClick() }
         picture("select-inside")
         tapIcon("Delete")
@@ -302,7 +298,7 @@ class PlanningScenarios : Scenario() {
         graph.alarms.saveCode(SavedCode("Kitchen", "123"))
         File(temp.root, "home.org").writeText("* TODO Wake up :alarm:\nDEADLINE: ${stamp(at.toLocalDate(), " %02d:%02d".format(at.hour, at.minute))}\n:PROPERTIES:\n:ALARM_DISMISS: code:Kitchen\n:END:\n")
         val book = Notebook("home.org", Document.parse(file()))
-        val ring = assertNotNull(AlarmPlan.build(listOf(book), at.minusMinutes(5), graph.settings.value.reminders).firstOrNull())
+        val ring = assertNotNull(alarmPlan(listOf(book), at.minusMinutes(5), graph.settings.value.reminders).firstOrNull())
         assertEquals(StopMethod.Code("Kitchen"), ring.stop)
         var stopped: Proof? = null
         var snoozed = false
@@ -320,7 +316,7 @@ class PlanningScenarios : Scenario() {
         val at = LocalDateTime.now().minusMinutes(1).withSecond(0).withNano(0)
         open("home.org" to "* TODO Wake up :alarm:\nDEADLINE: ${stamp(at.toLocalDate(), " %02d:%02d".format(at.hour, at.minute))}\n")
         val book = graph.notes.notebooks.value
-        graph.alarms.send(AlarmEvent.Changed { handled -> AlarmPlan.build(book, at.minusMinutes(1), graph.settings.value.reminders).map { it.copy(at = handled.plusNanos(1)) } })
+        graph.alarms.send(AlarmEvent.Changed(alarmPlan(book, at.minusMinutes(1), graph.settings.value.reminders).map { it.copy(at = graph.alarms.data.state.handled.plusNanos(1)) }))
         val ring = assertNotNull(graph.alarms.data.state.ringing)
         assertEquals("Wake up", ring.ref.title)
         assertTrue(ring.hasTask)
@@ -335,9 +331,9 @@ class PlanningScenarios : Scenario() {
     fun `you can stop a camera alarm by tapping numbers, but only one that this phone allows`() {
         val at = LocalDateTime.now().minusMinutes(1)
         val book = Notebook("home.org", Document.parse("* TODO Wake up :alarm:\nDEADLINE: ${stamp(at.toLocalDate(), " %02d:%02d".format(at.hour, at.minute))}\n:PROPERTIES:\n:ALARM_DISMISS: code:Kitchen\n:END:\n"))
-        val ring = AlarmPlan.build(listOf(book), at.minusMinutes(5), graph.settings.value.reminders).first()
+        val ring = alarmPlan(listOf(book), at.minusMinutes(5), graph.settings.value.reminders).first()
         var proof: Proof? = null
-        val data = graph.alarms.data.copy(codes = emptyList(), waysOut = WaysOut(reason = false))
+        val data = graph.alarms.data.copy(codes = emptyList(), waysOut = defaultWaysOut().copy(reason = false))
         screen.setContent { ReOrgzTheme(graph.settings.value) { RingScreen(ring, data, { p, _ -> proof = p }) { } } }
         see("Choose another way to stop it")
         assertFalse(sees("Write a reason"))
@@ -382,7 +378,7 @@ class PlanningScenarios : Scenario() {
     @Test
     fun `a link opens the note it names`() {
         open("home.org" to "* Plan\n[[*Pay rent][the bill]]\n* Pay rent\nAsk about the *deposit*.\n")
-        screen.runOnIdle { ui.go(Place.Note(EntryRef("home.org", listOf("Plan")))) }
+        screen.runOnIdle { ui.go(Place.Note(EntryRef("home.org", listOf("Plan"), 0))) }
         see("the bill")
         screen.onNode(hasText("the bill", substring = true)).performFirstLinkClick()
         see("Ask about the")

@@ -1,11 +1,12 @@
 package com.collintfr.reorgz.sync
 
-import com.collintfr.reorgz.core.Failure
+import com.collintfr.orgzly.*
+import com.collintfr.reorgz.core.*
+import com.collintfr.reorgz.data.*
 import com.collintfr.reorgz.data.GitSettings
 import com.collintfr.reorgz.data.Notes
 import com.collintfr.reorgz.data.Store
 import com.collintfr.reorgz.data.writeSafely
-import com.collintfr.reorgz.core.SyncPlan
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.apache.sshd.common.util.OsUtils
@@ -322,7 +323,7 @@ class Git(
 
     companion object {
         /** Files that belong in the notebooks folder. */
-        private fun isShared(name: String) = name.split('/').none { it.startsWith(".") || it.startsWith("~syncthing~") } && SyncPlan.conflictOf(name) == null
+        private fun isShared(name: String) = name.split('/').none { it.startsWith(".") || it.startsWith("~syncthing~") } && conflictOf(name) == null
 
         private var ready = false
 

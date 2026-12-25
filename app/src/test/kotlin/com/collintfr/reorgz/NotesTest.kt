@@ -23,14 +23,14 @@ class NotesTest {
         file("a.org").writeText("* One\n")
         notes.reload()
         file("a.org").writeText("* One\n* From Emacs\n")
-        notes.edit("a.org") { n -> n.doc.replace(0, n.doc.entries[0].withHeadline(state = "TODO")) }
+        notes.edit("a.org") { n -> n.doc.replace(0, n.doc.entry(0).withState("TODO")) }
         assertEquals("* TODO One\n* From Emacs\n", file("a.org").readText())
     }
 
     @Test
     fun `undo takes back your change and keeps newer ones`() = runBlocking {
         file("a.org").writeText("* One\ntext\n* Two\n")
-        notes.edit("a.org") { it.doc.replace(0, it.doc.entries[0].withText("changed")) }
+        notes.edit("a.org") { it.doc.replace(0, it.doc.entries()[0].withText("changed")) }
         file("a.org").writeText("* One\nchanged\n* Two\nnew\n")
         notes.undo()
         assertEquals("* One\ntext\n* Two\nnew\n", file("a.org").readText())
@@ -43,7 +43,7 @@ class NotesTest {
         file("sub").mkdir(); file(".hidden").mkdir()
         file("sub/a.org").writeBytes(latin)
         listOf(".hidden/b.org", "c.txt", "d.sync-conflict-20261223-100000-ABCDEFG.org", ".e.org").forEach { file(it).writeText("* X\n") }
-        notes.edit("sub/a.org") { it.doc.append(null, com.collintfr.orgzly.Document.parse("* New\r\n").entries) }
+        notes.edit("sub/a.org") { it.doc.append(null, com.collintfr.orgzly.Document.parse("* New\r\n").entry(0)) }
         assertEquals(listOf("sub/a.org"), notes.notebooks.value.map { it.name })
         assertContentEquals(latin + "* New\r\n".toByteArray(), file("sub/a.org").readBytes())
         listOf("../a.org", "/a.org", "a//b.org", ".a.org", "a.txt").forEach { assertTrue(!Notes.safe(it), it) }

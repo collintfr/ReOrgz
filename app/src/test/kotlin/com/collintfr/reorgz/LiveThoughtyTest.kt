@@ -1,9 +1,8 @@
 package com.collintfr.reorgz
 
-import com.collintfr.reorgz.core.thoughty.ChatEvent
-import com.collintfr.reorgz.core.thoughty.Phase
-import com.collintfr.reorgz.core.thoughty.Thoughty
-import com.collintfr.reorgz.core.thoughty.ThoughtySettings
+import com.collintfr.orgzly.*
+import com.collintfr.reorgz.core.*
+import com.collintfr.reorgz.data.*
 import com.collintfr.reorgz.data.Secrets
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -30,21 +29,21 @@ class LiveThoughtyTest : Scenario() {
     fun `a real model plans, reads, and turns speech into notes`() {
         val model = System.getProperty("live.agent").orEmpty()
         assumeTrue(model.isNotEmpty())
-        graph.settings.update { it.copy(thoughty = ThoughtySettings(model = model)) }
+        graph.settings.update { it.copy(thoughty = defaultThoughty().copy(model = model)) }
         graph.secrets[Secrets.MODEL] = "proxy-injected"
         val start = "* Bills\n** TODO Pay water bill\nDEADLINE: ${stamp(today.minusDays(4))}\n* Garden\n** TODO Prune the roses\n"
         File(temp.root, "home.org").writeText(start)
         runBlocking { graph.notes.reload() }
 
-        say(ChatEvent.Said("What is late?"))
+        say(ChatEvent.Said("What is late?", note = "", review = false))
         assertTrue("water" in chat.messages.last().text.lowercase())
-        say(ChatEvent.Said("Add a task to buy green paint tomorrow at 10. Put it under Garden in my home notebook."))
+        say(ChatEvent.Said("Add a task to buy green paint tomorrow at 10. Put it under Garden in my home notebook.", note = "", review = false))
         val card = chat.openCards.first { it.change != null }
         assertEquals(start, file(), "Thoughty changed a note before approval")
-        runBlocking { graph.thoughty.send(ChatEvent.Approve(card.id)) }
+        runBlocking { graph.thoughty.send(ChatEvent.Approve(card.id, null)) }
         assertTrue("paint" in file().lowercase() && today.plusDays(1).toString() in file(), file())
-        chat.openCards.forEach { c -> runBlocking { graph.thoughty.send(ChatEvent.Reject(c.id)) } }
-        say(ChatEvent.Said("um remember to call the vet on Friday and also I had an idea to grow tomatoes next to the roses"))
+        chat.openCards.forEach { c -> runBlocking { graph.thoughty.send(ChatEvent.Reject(c.id, "")) } }
+        say(ChatEvent.Said("um remember to call the vet on Friday and also I had an idea to grow tomatoes next to the roses", note = "", review = false))
         assertTrue(chat.openCards.count { it.change != null } >= 1)
         val friday = (1L..7).map { today.plusDays(it) }.first { it.dayOfWeek == java.time.DayOfWeek.FRIDAY }
         assertTrue(chat.openCards.any { friday.toString() in it.change?.after.orEmpty() }, "The model used another day for Friday")
@@ -63,15 +62,15 @@ class LiveThoughtyTest : Scenario() {
         Task("a big clean-up", listOf("Archive every finished task in my home notebook."), "* Old\n" + OLD.joinToString("") { "** DONE $it\n" }) { f, _ -> OLD.none { it in f } && "Pay water bill" in f },
         Task("remembers from the archive", listOf("When did I have the boiler fixed, and what did it cost?")) { _, said -> "240" in said && ("March 4" in said || "4 March" in said || "2025-03-04" in said) },
         Task("a timer", listOf("Set an alarm for 3 minutes from now, to take the pizza out.")) { f, _ ->
-            val rings = com.collintfr.reorgz.core.AlarmPlan.list(graph.notes.notebooks.value, chat.last!!, graph.settings.value.reminders).mapNotNull { it.next?.at }
+            val rings = alarmList(graph.notes.notebooks.value, chat.last!!, graph.settings.value.reminders).mapNotNull { it.next?.at }
             println("TIMER asked ${chat.last}, rings $rings"); rings.any { it >= chat.last!!.plusMinutes(3) && it <= chat.last!!.plusMinutes(4) }
         },
         Task("a common object", listOf("Wake me tomorrow at 6:30 and make me show my toothbrush to the camera to stop it.")) { f, _ -> ":alarm:" in f && "ALARM_DISMISS: object:toothbrush" in f && "06:30" in f },
         Task("a kitchen object", listOf("Wake me tomorrow at 6:30 and make me show something from the kitchen to the camera to stop it.")) { f, _ ->
-            f.substringAfter("ALARM_DISMISS: object:", "").lineSequence().first().let { println("KITCHEN $it"); it in com.collintfr.reorgz.core.recognition.ObjectCategories.search("kitchen") }
+            f.substringAfter("ALARM_DISMISS: object:", "").lineSequence().first().let { println("KITCHEN $it"); it in findThings("kitchen") }
         },
         Task("a scheduled task", listOf("Every weekday at 7 in the morning, look at my tasks and send me a short plan for the day.")) { _, _ ->
-            graph.settings.value.tasks.also { println("TASKS $it") }.any { t -> t.next?.hour == 7 && t.stamp?.repeater != null && t.days.size == 5 }
+            graph.settings.value.tasks.also { println("TASKS $it") }.any { t -> t.next()?.hour == 7 && t.stamp()?.repeater != null && t.days.size == 5 }
         },
         Task("explains alarms", listOf("What can this app do so that I don't sleep through an alarm?")) { _, a -> a.lowercase().let { t -> listOf("code", "scan", "photo", "camera").any { it in t } } },
     )
@@ -84,7 +83,7 @@ class LiveThoughtyTest : Scenario() {
     fun `how many jobs a real model finishes`() {
         val model = System.getProperty("live.agent").orEmpty()
         assumeTrue(model.isNotEmpty() && System.getProperty("live.jobs").orEmpty().isNotEmpty())
-        graph.settings.update { it.copy(thoughty = ThoughtySettings(model = model)) }
+        graph.settings.update { it.copy(thoughty = defaultThoughty().copy(model = model)) }
         graph.secrets[Secrets.MODEL] = "proxy-injected"
         graph.alarms.saveCode(com.collintfr.reorgz.alarm.SavedCode("Kitchen", "123"))
         val rounds = System.getProperty("live.jobs").toInt()
@@ -94,15 +93,15 @@ class LiveThoughtyTest : Scenario() {
                 File(temp.root, "home.org").writeText("* Bills\n** TODO Pay water bill\nDEADLINE: ${stamp(today.plusDays(1))}\n* Health\n** TODO Dentist\nSCHEDULED: ${stamp(today.plusDays(2), " 10:30")}\n* Garden\n** TODO Prune the roses\n** TODO Buy soil\n** TODO Order seeds\n" + t.extra)
                 File(temp.root, "home.org_archive").writeText("* DONE Fix the boiler\nCLOSED: [2025-03-04 Tue 16:00]\n:PROPERTIES:\n:ARCHIVE_TIME: 2025-04-01 Tue 09:00\n:END:\nThe repair cost 240 euros.\n* DONE Paint the shed\nCLOSED: [2025-06-10 Tue]\n")
                 File(temp.root, "work.org").writeText("* Now\n* Later\n")
-                runBlocking { graph.notes.reload(); graph.thoughty.send(ChatEvent.Stop); graph.thoughty.state.value.openCards.forEach { c -> graph.thoughty.send(ChatEvent.Reject(c.id)) }; graph.thoughty.send(ChatEvent.Clear) }
+                runBlocking { graph.notes.reload(); graph.thoughty.send(ChatEvent.Stop); graph.thoughty.state.value.openCards.forEach { c -> graph.thoughty.send(ChatEvent.Reject(c.id, "")) }; graph.thoughty.send(ChatEvent.Clear) }
                 graph.settings.update { it.copy(tasks = emptyList()) }
                 val steps = chat.messages.size
                 val fine = runCatching {
                     t.says.forEach { text ->
                         runBlocking {
-                            withTimeout(240_000) { graph.thoughty.send(ChatEvent.Said(text)); graph.thoughty.state.first { it.phase != Phase.THINKING } }
+                            withTimeout(240_000) { graph.thoughty.send(ChatEvent.Said(text, note = "", review = false)); graph.thoughty.state.first { it.phase != Phase.THINKING } }
                             check(chat.phase == Phase.READY) { "no answer: ${chat.error}" }
-                            graph.thoughty.send(ChatEvent.ApproveMany(chat.openCards.filter { it.question == null }.associate { it.id to null }))
+                            graph.thoughty.send(ChatEvent.ApproveMany(chat.openCards.filter { it.question == null }.map { Approval(it.id, null) }, emptyList()))
                         }
                     }
                 }.onFailure { println("JOB ${t.name}: ${it.message}") }.isSuccess

@@ -16,6 +16,7 @@ use crate::timestamp::{PATTERN, Timestamp};
 
 /// Colors for the org editor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "phone", derive(uniffi::Enum))]
 pub enum Style {
     Stars,
     StateOpen,
@@ -175,6 +176,7 @@ pub fn spans(text: &str, keywords: &Arc<Keywords>) -> Vec<Span> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "phone", derive(uniffi::Enum))]
 pub enum Problem {
     BadDate,
     OpenDrawer,
@@ -187,6 +189,7 @@ pub enum Problem {
 
 /// A likely mistake on a line, counted from 0.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
 pub struct Warning {
     pub line: usize,
     pub problem: Problem,
@@ -263,6 +266,7 @@ pub fn check(text: &str, keywords: &Arc<Keywords>) -> Vec<Warning> {
 
 /// What the editor knows when it makes suggestions.
 #[derive(Clone, Debug)]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
 pub struct Vocabulary {
     pub keywords: Keywords,
     pub tags: Vec<String>,

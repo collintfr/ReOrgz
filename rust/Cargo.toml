@@ -1,7 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["orgzly", "rules", "compare"]
-exclude = ["fuzz"]
+members = ["orgzly", "rules", "phone"]
 
 [workspace.package]
 version = "0.1.0"

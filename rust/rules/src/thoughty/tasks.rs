@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 
 use orgzly::{DateTime, Time, Timestamp};
+use serde::{Deserialize, Serialize};
 
 use super::when;
 use crate::alarms::day_words;
@@ -12,18 +13,27 @@ const MOST_TRIES: usize = 400;
 
 /// Something that Thoughty does at set times, each time in a new chat. `at` is an org date with an
 /// optional repeat, such as "2026-12-25 07:00 ++1d". `days` keeps only some weekdays, where 0 is Monday.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
 pub struct ScheduledTask {
     pub id: String,
     pub name: String,
     pub prompt: String,
     pub at: String,
+    #[serde(default, with = "crate::alarms::saved_days")]
     pub days: BTreeSet<usize>,
+    #[serde(default = "yes")]
     pub on: bool,
     pub made: DateTime,
+    #[serde(default)]
     pub last: Option<DateTime>,
 }
 
+fn yes() -> bool {
+    true
+}
+
+#[cfg_attr(feature = "phone", uniffi::export)]
 impl ScheduledTask {
     pub fn stamp(&self) -> Option<Timestamp> {
         let stamp = when::parse(&self.at, None)?;
@@ -50,10 +60,12 @@ impl ScheduledTask {
     }
 
     /// Turned on again, it doesn't make up for the times that it missed.
-    pub fn turn(self, on: bool, now: DateTime) -> ScheduledTask {
-        ScheduledTask { on, last: if on { Some(now) } else { self.last }, ..self }
+    pub fn turn(&self, on: bool, now: DateTime) -> ScheduledTask {
+        ScheduledTask { on, last: if on { Some(now) } else { self.last }, ..self.clone() }
     }
+}
 
+impl ScheduledTask {
     /// The words that Thoughty reads.
     pub fn line(&self) -> String {
         let days = if self.days.is_empty() { String::new() } else { format!(", only {}", day_words(&self.days)) };
@@ -62,10 +74,13 @@ impl ScheduledTask {
 }
 
 /// A new, changed or removed scheduled task that waits for approval.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
 pub struct TaskChange {
     pub task: ScheduledTask,
+    #[serde(default)]
     pub removes: bool,
+    #[serde(default)]
     pub replaces: bool,
 }
 

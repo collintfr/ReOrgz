@@ -13,14 +13,19 @@ mod turn;
 pub mod when;
 pub mod wire;
 
-use orgzly::DateTime;
+use std::collections::BTreeMap;
+
+use serde::de::Error;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+use orgzly::{DateTime, Document};
 
 pub use agent::{Thoughty, last_words, place_reminder, reminder_chat, review_chat, task_chat};
 pub use change::{Change, ChangeKind, Done, Refused};
 pub use effect::{Effect, Reminding};
 pub use guide::{REMINDERS, SOUNDS, STOPS, Setup, TOPICS, help};
 pub use ids::{IdBook, KnownId, Shift, follow, refresh};
-pub use preview::{Preview, Values};
+pub use preview::{Face, Preview, PropertyChange, TagChange};
 pub use tasks::{ScheduledTask, TaskChange, with};
 pub use turn::{Look, Step, Turn, step, turns};
 pub use wire::{Message, Reply, Role, ToolCall};
@@ -34,21 +39,23 @@ pub const DEFAULT_REVIEW: &str = "Look at my late tasks, my tasks with no date, 
     Suggest new dates for late tasks. Ask me about tasks that look stuck. \
     Suggest archiving tasks that I finished a while ago. Send at most five suggestions.";
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
 pub struct Settings {
     pub url: String,
     pub model: String,
     pub instructions: String,
     pub review_prompt: String,
     pub hidden_notebooks: Vec<String>,
-    pub quiet_from_hour: u32,
-    pub quiet_to_hour: u32,
+    pub quiet_from_hour: usize,
+    pub quiet_to_hour: usize,
     pub reminders_per_day: usize,
     /// Days between reviews. 0 turns reviews off.
-    pub review_every_days: u32,
-    pub review_hour: u32,
+    pub review_every_days: usize,
+    pub review_hour: usize,
     /// How many times the model may look things up for one request.
-    pub max_steps: u32,
+    pub max_steps: usize,
     /// The most tokens that the model can hold: the instructions, the chat and its answer.
     pub context_tokens: i32,
     /// The most tokens for one turn: a message, and all that Thoughty reads and writes to answer it.
@@ -86,7 +93,9 @@ impl Settings {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+#[cfg_attr(feature = "phone", derive(uniffi::Enum))]
 pub enum CardStatus {
     Open,
     Approved,
@@ -97,28 +106,75 @@ pub enum CardStatus {
 
 /// What a card asks the user.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "phone", derive(uniffi::Enum))]
 pub enum Asks {
-    Change(Change),
+    Edit(Change),
     Task(TaskChange),
     Question { text: String, choices: Vec<String> },
 }
 
 /// A suggestion or a question that waits for the user.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
 pub struct Card {
     pub id: usize,
     pub call_id: String,
+    #[serde(flatten, with = "saved_asks")]
     pub asks: Asks,
+    #[serde(default = "open")]
     pub status: CardStatus,
+    #[serde(default)]
     pub answer: String,
     pub created: DateTime,
     /// Suggestions from one request share a number, so the user can approve them together.
-    pub request: u32,
+    #[serde(default)]
+    pub request: usize,
+}
+
+fn open() -> CardStatus {
+    CardStatus::Open
+}
+
+/// A saved card has one field for each thing that it can ask.
+mod saved_asks {
+    use super::*;
+
+    #[derive(Default, Serialize, Deserialize)]
+    #[serde(default)]
+    struct Saved {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        change: Option<Change>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        task: Option<TaskChange>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        question: Option<String>,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        choices: Vec<String>,
+    }
+
+    pub fn serialize<S: Serializer>(asks: &Asks, to: S) -> Result<S::Ok, S::Error> {
+        let saved = match asks.clone() {
+            Asks::Edit(change) => Saved { change: Some(change), ..Saved::default() },
+            Asks::Task(task) => Saved { task: Some(task), ..Saved::default() },
+            Asks::Question { text, choices } => Saved { question: Some(text), choices, ..Saved::default() },
+        };
+        saved.serialize(to)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<Asks, D::Error> {
+        match Saved::deserialize(from)? {
+            Saved { change: Some(change), .. } => Ok(Asks::Edit(change)),
+            Saved { task: Some(task), .. } => Ok(Asks::Task(task)),
+            Saved { question: Some(text), choices, .. } => Ok(Asks::Question { text, choices }),
+            _ => Err(D::Error::custom("a card that asks nothing")),
+        }
+    }
 }
 
 impl Card {
     fn change(&self) -> Option<&Change> {
-        if let Asks::Change(change) = &self.asks { Some(change) } else { None }
+        if let Asks::Edit(change) = &self.asks { Some(change) } else { None }
     }
 
     fn is_question(&self) -> bool {
@@ -127,7 +183,7 @@ impl Card {
 
     /// Points a suggestion at notes that moved.
     fn point_to(&mut self, place: impl Fn(&EntryRef) -> EntryRef) {
-        let Asks::Change(c) = &mut self.asks else { return };
+        let Asks::Edit(c) = &mut self.asks else { return };
         c.target = c.target.as_ref().map(&place);
         c.parent = c.parent.as_ref().map(&place);
         let stays = matches!(c.kind, ChangeKind::Update | ChangeKind::Delete | ChangeKind::Archive);
@@ -137,21 +193,26 @@ impl Card {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+#[cfg_attr(feature = "phone", derive(uniffi::Enum))]
 pub enum Phase {
     Ready,
     Thinking,
     Failed,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
 pub struct SentReminder {
     pub text: String,
     pub at: DateTime,
 }
 
 /// Who started a chat: the user, a regular review, a reminder that came due, or a scheduled task.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+#[cfg_attr(feature = "phone", derive(uniffi::Enum))]
 pub enum ChatKind {
     User,
     Review,
@@ -159,17 +220,19 @@ pub enum ChatKind {
     Task,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
 pub struct Chat {
     pub messages: Vec<Message>,
     pub cards: Vec<Card>,
     pub phase: Phase,
     pub error: String,
-    pub steps: u32,
+    pub steps: usize,
     pub next_id: usize,
     pub native_tools: bool,
     pub reminders: Vec<SentReminder>,
-    pub request: u32,
+    pub request: usize,
     /// Names the chat's file. Empty until the first message.
     pub id: String,
     pub last: Option<DateTime>,
@@ -225,7 +288,16 @@ impl Chat {
     }
 }
 
+/// A suggestion that the user approves. `edited` replaces the suggested org text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
+pub struct Approval {
+    pub card: usize,
+    pub edited: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "phone", derive(uniffi::Enum))]
 pub enum ChatEvent {
     /// `note` is extra text for the model that doesn't show in the chat. A message from the user
     /// cancels the open cards, but a `review` keeps them.
@@ -247,7 +319,7 @@ pub enum ChatEvent {
     },
     /// Approves several suggestions in one step, each with its edited text, if any.
     ApproveMany {
-        approve: Vec<(usize, Option<String>)>,
+        approve: Vec<Approval>,
         reject: Vec<usize>,
     },
     Reject {
@@ -264,6 +336,7 @@ pub enum ChatEvent {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "phone", derive(uniffi::Enum))]
 pub enum ChatEffect {
     CallModel {
         system: String,
@@ -271,7 +344,7 @@ pub enum ChatEffect {
         native_tools: bool,
     },
     /// The only effect that writes notes. It comes only after the user approves.
-    Write(Done),
+    Write(BTreeMap<String, Document>),
     Remind(SentReminder),
     Schedule(TaskChange),
 }

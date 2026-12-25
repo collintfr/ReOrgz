@@ -34,14 +34,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
-import com.collintfr.orgzly.Keep
-import com.collintfr.orgzly.Merger
-import com.collintfr.orgzly.Part
+import com.collintfr.orgzly.*
+import com.collintfr.reorgz.core.*
+import com.collintfr.reorgz.data.*
 import com.collintfr.reorgz.R
 import com.collintfr.reorgz.alarm.Notifications
-import com.collintfr.reorgz.core.Failure
-import com.collintfr.reorgz.core.Health
-import com.collintfr.reorgz.core.Trigger
 import com.collintfr.reorgz.data.Secrets
 import com.collintfr.reorgz.sync.Git
 import com.collintfr.reorgz.sync.Service
@@ -231,8 +228,8 @@ fun ConflictScreen(key: String) {
     var choices by remember { mutableStateOf(emptyMap<String, Keep>()) }
     ColumnPage(stringResource(R.string.choose_version)) {
         if (pending == null) return@ColumnPage Text(stringResource(R.string.conflict_gone))
-        val mine = books.firstOrNull { it.name == pending.notebook }?.doc?.text.orEmpty()
-        val parts = remember(pending, mine) { Merger.merge(pending.base, mine, pending.theirs).conflicts }
+        val mine = books.firstOrNull { it.name == pending.notebook }?.doc?.text().orEmpty()
+        val parts = remember(pending, mine) { merge(pending.base, mine, pending.theirs).conflicts }
         Text(stringResource(R.string.conflict_about, pending.notebook))
         parts.forEach { c ->
             Card(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
@@ -284,7 +281,7 @@ fun HistoryScreen(notebook: String) {
                 ListItem({ Text(moment(v.time)) }, Modifier.clickable { open = if (open == v) null else v }, supportingContent = { Text("${v.author}: ${v.message}") })
                 if (open == v) Column(Modifier.padding(horizontal = 16.dp)) {
                     Hint(R.string.history_diff_hint)
-                    text?.let { old -> DiffView(books.firstOrNull { it.name == notebook }?.doc?.text.orEmpty(), old); OutlinedButton({ asking = true }) { Text(stringResource(R.string.restore_version)) } }
+                    text?.let { old -> DiffView(books.firstOrNull { it.name == notebook }?.doc?.text().orEmpty(), old); OutlinedButton({ asking = true }) { Text(stringResource(R.string.restore_version)) } }
                 }
             }
         }

@@ -3,6 +3,7 @@
 use crate::text::{is_line_break, split_lines};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "phone", derive(uniffi::Enum))]
 pub enum Side {
     Same,
     Removed,
@@ -10,6 +11,7 @@ pub enum Side {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
 pub struct DiffLine {
     pub side: Side,
     pub text: String,

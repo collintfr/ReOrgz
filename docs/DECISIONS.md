@@ -835,3 +835,46 @@ You approved 92 to 98, and changed 97. They come from your plan to run Thoughty 
 - **Other option:** A better search, which could still pick the wrong one of two equal notes.
 - **To change it later:** Easy
 - **Status:** Approved
+
+### 101. UniFFI connects the app to Rust
+
+- **Choice:** Mozilla's UniFFI writes the Kotlin code that calls Rust. It needs JNA, a well-known library that finds the Rust code on the phone. The build makes this code each time, so it isn't in the repository.
+- **Why:** Mozilla uses UniFFI in Firefox for Android. Writing these calls by hand is where most crashes come from.
+- **What changes:** The app grows from 108 to 115 MB, because it now holds the Rust code. In a notebook with 5,000 notes, the agenda takes 108 ms on a computer. The Kotlin code took about 150 ms.
+- **Other option:** Writing the calls by hand, which gives a smaller app.
+- **To change it later:** Medium
+- **Status:** Waiting for you
+
+### 102. The build needs Rust and Android's C tools
+
+- **Choice:** The flake now also holds Rust from `rust-overlay`, `cargo-ndk` and Android's NDK. Gradle runs Cargo by itself, so `nix run .#build` works as before.
+- **Why:** The Rust compiler in Nix's own packages can't build for Android.
+- **What changes:** The first build takes some minutes longer. The app that you install runs only on 64-bit ARM phones, as before. The test app also runs on the emulator.
+- **Other option:** Building the Rust code by itself and keeping the result in the repository.
+- **To change it later:** Easy
+- **Status:** Waiting for you
+
+### 103. Rust reads what older versions saved
+
+- **Choice:** Your settings, alarms, chats and sync state stay in the same files, in the same form. Rust now reads and writes the parts that it owns.
+- **Why:** You update the app and nothing resets. The old Kotlin code wrote a set of these files, and a test checks that every value in them is still there after the update.
+- **Other option:** A new form, with a step that changes the old files once. You then couldn't go back to an older version.
+- **To change it later:** Medium
+- **Status:** Waiting for you
+
+### 104. The tests moved to Rust, and the comparison is gone
+
+- **Choice:** `:liborgzly` and `:core` are gone, and so are the comparison, its fuzzer and the search for tests that catch nothing. Their 109 Kotlin tests became 96 Rust tests, which use the `proptest` library. `nix run .#fuzz` now runs those on new random cases. GitHub does that once a week.
+- **Why:** With no Kotlin copy, there is nothing to compare. The last comparison ran 60,000 cases and found no difference.
+- **What changes:** The new limits are 40 tests for `rust/orgzly` and 65 for `rust/rules`. A release now also waits for the Rust tests.
+- **Other option:** Keeping the Kotlin copy only for comparing. Each change would then need writing twice.
+- **To change it later:** Easy. `cargo-mutants` can find tests that catch nothing, if you want that back.
+- **Status:** Waiting for you
+
+### 105. Libraries come from Google's copy of Maven Central first
+
+- **Choice:** Gradle asks Google's copy of Maven Central first, and Maven Central itself second.
+- **Why:** You suggested this. Maven Central often refused our requests, and then the build failed.
+- **Other option:** Only Maven Central, with more retries.
+- **To change it later:** Easy
+- **Status:** Waiting for you

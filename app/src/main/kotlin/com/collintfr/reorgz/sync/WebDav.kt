@@ -7,10 +7,9 @@ import com.burgstaller.okhttp.basic.BasicAuthenticator
 import com.burgstaller.okhttp.digest.CachingAuthenticator
 import com.burgstaller.okhttp.digest.Credentials
 import com.burgstaller.okhttp.digest.DigestAuthenticator
-import com.collintfr.reorgz.core.Failure
-import com.collintfr.reorgz.core.FileAction
-import com.collintfr.reorgz.core.Shared
-import com.collintfr.reorgz.core.SyncPlan
+import com.collintfr.orgzly.*
+import com.collintfr.reorgz.core.*
+import com.collintfr.reorgz.data.*
 import com.collintfr.reorgz.data.Notes
 import com.collintfr.reorgz.data.Store
 import com.collintfr.reorgz.data.WebDavSettings
@@ -54,13 +53,13 @@ class WebDav(
     /** Returns true if something changed during the pass, so it needs another one. */
     private suspend fun pass(server: Server): Boolean {
         val there = server.list()
-        val here = notes.access { notebooks.associate { it.name to it.doc.text } }
+        val here = notes.access { notebooks.associate { it.name to it.doc.text() } }
             ?: throw SyncFailure(Failure.SETUP, "ReOrgz can't open your notebooks folder.")
         val plan = (here.keys + there.keys + data.value.shared.keys).sorted().associateWith { name ->
-            SyncPlan.decide(data.value.shared[name], here[name]?.let(::hash), there[name]?.revision)
+            fileAction(data.value.shared[name], here[name]?.let(::hash), there[name]?.revision)
         }
         val deletes = plan.values.count { it == FileAction.DELETE_HERE || it == FileAction.DELETE_THERE }
-        if (SyncPlan.looksLikeMistake(plan.values) && !data.value.deletesAllowed) {
+        if (looksLikeMistake(plan.values.toList()) && !data.value.deletesAllowed) {
             data.update { it.copy(deletesWaiting = deletes, deletesFrom = service) }
             throw SyncFailure(Failure.SETUP, "Sync would delete $deletes notebooks. Open Sync to check this.")
         }

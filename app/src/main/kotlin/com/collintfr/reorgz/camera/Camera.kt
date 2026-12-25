@@ -9,8 +9,9 @@ import androidx.annotation.OptIn
 import androidx.camera.core.ExperimentalGetImage
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
-import com.collintfr.reorgz.core.recognition.LabelText
-import com.collintfr.reorgz.core.recognition.ObjectConfirmation
+import com.collintfr.orgzly.*
+import com.collintfr.reorgz.core.*
+import com.collintfr.reorgz.data.*
 import com.google.android.gms.tasks.Tasks
 import com.google.mediapipe.framework.image.BitmapImageBuilder
 import com.google.mediapipe.tasks.core.BaseOptions
@@ -80,7 +81,7 @@ private val ImageProxy.millis get() = imageInfo.timestamp / 1_000_000
 /** Finds a common object, such as a toothbrush. */
 class ObjectReader(private val context: Context, private val category: String, private val onSight: (Sighting) -> Unit, private val onProblem: () -> Unit) : FrameReader {
     private var detector: ObjectDetector? = null
-    private val confirmation = ObjectConfirmation()
+    private val confirmation = Confirmation.ofThing()
     private var failed = false
 
     override fun analyze(image: ImageProxy) = image.use { frame ->
@@ -90,7 +91,7 @@ class ObjectReader(private val context: Context, private val category: String, p
                 context,
                 ObjectDetector.ObjectDetectorOptions.builder()
                     .setBaseOptions(BaseOptions.builder().setModelAssetPath("efficientdet-lite0.tflite").setDelegate(Delegate.CPU).build())
-                    .setRunningMode(RunningMode.IMAGE).setCategoryAllowlist(listOf(category)).setScoreThreshold(ObjectConfirmation.MIN_CONFIDENCE).build(),
+                    .setRunningMode(RunningMode.IMAGE).setCategoryAllowlist(listOf(category)).setScoreThreshold(leastConfidence()).build(),
             ).also { detector = it }
             val picture = frame.upright()
             val input = BitmapImageBuilder(picture).build()
@@ -99,7 +100,7 @@ class ObjectReader(private val context: Context, private val category: String, p
             val done = confirmation.observe(best?.second, frame.millis)
             input.close()
             picture.recycle()
-            onSight(Sighting(box, confirmation.progress, if (done) setOf(category) else emptySet(), done))
+            onSight(Sighting(box, confirmation.progress(), if (done) setOf(category) else emptySet(), done))
         } catch (_: Exception) {
             failed = true
             onProblem()
@@ -118,7 +119,7 @@ private class Words : AutoCloseable {
 /** Finds the user's own items by the words on their labels, in any order. */
 class ItemReader(private val items: Map<String, List<String>>, private val onSight: (Sighting) -> Unit, private val onProblem: () -> Unit) : FrameReader {
     private var words: Words? = null
-    private val confirmations = items.mapValues { ObjectConfirmation(ObjectConfirmation.LABEL_TEXT_POLICY) }
+    private val confirmations = items.mapValues { Confirmation.ofLabel() }
     private val found = mutableSetOf<String>()
     private var failed = false
 
@@ -129,18 +130,18 @@ class ItemReader(private val items: Map<String, List<String>>, private val onSig
             val media = frame.image ?: return
             val rotation = frame.imageInfo.rotationDegrees
             val lines = (words ?: Words().also { words = it }).read(InputImage.fromMediaImage(media, rotation))
-            val seen = LabelText.tokens(lines.map { it.text })
+            val seen = labelWords(lines.map { it.text })
             val (width, height) = if (rotation % 180 == 0) frame.width to frame.height else frame.height to frame.width
             var box: RectF? = null
             var best = 0f
             items.filterKeys { it !in found }.forEach { (name, keywords) ->
-                val verdict = LabelText.verify(keywords, seen)
+                val verdict = checkLabel(keywords, seen)
                 if (box == null && verdict.matched.isNotEmpty()) {
-                    val hits = lines.filter { l -> LabelText.tokens(listOf(l.text)).any { t -> verdict.matched.any { LabelText.matches(it, setOf(t)) } } }.mapNotNull { it.boundingBox }
+                    val hits = lines.filter { l -> labelWords(listOf(l.text)).any { t -> verdict.matched.any { labelMatches(it, listOf(t)) } } }.mapNotNull { it.boundingBox }
                     if (hits.isNotEmpty()) box = RectF(hits.minOf { it.left } / width.toFloat(), hits.minOf { it.top } / height.toFloat(), hits.maxOf { it.right } / width.toFloat(), hits.maxOf { it.bottom } / height.toFloat())
                 }
                 val confirmation = confirmations.getValue(name)
-                if (confirmation.observe(if (verdict.verified) 1f else null, frame.millis)) found += name else best = maxOf(best, confirmation.progress)
+                if (confirmation.observe(if (verdict.verified) 1f else null, frame.millis)) found += name else best = maxOf(best, confirmation.progress())
             }
             onSight(Sighting(box, (found.size + best) / items.size.coerceAtLeast(1), found.toSet(), found.size == items.size))
         } catch (_: Exception) {
@@ -156,7 +157,7 @@ class ItemReader(private val items: Map<String, List<String>>, private val onSig
 class LabelLearner(private val onProgress: (Float) -> Unit, private val onDone: (List<String>?) -> Unit) : FrameReader {
     private var words: Words? = null
     private var started = 0L
-    private val slices = HashMap<Int, Set<String>>()
+    private val slices = HashMap<Int, List<String>>()
     @Volatile private var wanted = false
 
     fun begin() { wanted = true }
@@ -167,8 +168,7 @@ class LabelLearner(private val onProgress: (Float) -> Unit, private val onDone: 
         val passed = frame.millis - started
         if (passed >= LENGTH) {
             wanted = false
-            val keywords = LabelText.selectKeywords(slices.values.toList())
-            onDone(keywords.takeIf { LabelText.isUsable(it) })
+            onDone(itemWords(slices.values.toList()))
             return
         }
         onProgress(passed / LENGTH.toFloat())
@@ -177,7 +177,7 @@ class LabelLearner(private val onProgress: (Float) -> Unit, private val onDone: 
             // Read only the guide square, so other text in the room never becomes part of the item.
             val side = (minOf(picture.width, picture.height) * GUIDE_SHARE).roundToInt()
             val crop = Bitmap.createBitmap(picture, (picture.width - side) / 2, (picture.height - side) / 2, side, side)
-            val seen = LabelText.tokens((words ?: Words().also { words = it }).read(InputImage.fromBitmap(crop, 0)).map { it.text })
+            val seen = labelWords((words ?: Words().also { words = it }).read(InputImage.fromBitmap(crop, 0)).map { it.text })
             val slice = (passed * SLICES / LENGTH).toInt()
             if (seen.size > (slices[slice]?.size ?: 0)) slices[slice] = seen
             crop.recycle(); if (crop !== picture) picture.recycle()

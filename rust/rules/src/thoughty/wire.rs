@@ -6,11 +6,14 @@ use std::sync::LazyLock;
 
 use orgzly::text::{compile, is_blank, trim};
 use regex::{Captures, Regex};
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use super::tools::{self, TOOLS};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+#[cfg_attr(feature = "phone", derive(uniffi::Enum))]
 pub enum Role {
     User,
     Assistant,
@@ -27,24 +30,32 @@ impl Role {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
 pub struct ToolCall {
     pub id: String,
     pub name: String,
     pub arguments: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
 pub struct Message {
     pub role: Role,
     pub text: String,
+    #[serde(default)]
     pub calls: Vec<ToolCall>,
+    #[serde(default)]
     pub call_id: Option<String>,
     /// Hidden messages guide the model but don't show in the chat.
+    #[serde(default)]
     pub hidden: bool,
     /// What the model thought before it answered. It goes to the screen, never back to the model.
+    #[serde(default)]
     pub reasoning: String,
     /// The first message of a turn. Long chats get cut only here.
+    #[serde(default)]
     pub starts: bool,
 }
 
@@ -60,6 +71,7 @@ impl Message {
 
 /// `tokens` is the size of the request, as the server counts it, or 0 if it doesn't say.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
 pub struct Reply {
     pub text: String,
     pub calls: Vec<ToolCall>,

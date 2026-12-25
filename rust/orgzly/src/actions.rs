@@ -131,6 +131,7 @@ fn with_count(title: &str, done: usize, total: usize) -> String {
 
 /// Where archived entries go: a file name, and a heading inside it if the setting names one.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
 pub struct ArchiveTarget {
     pub file_name: String,
     pub heading: Option<String>,

@@ -1,8 +1,8 @@
 package com.collintfr.reorgz.agent
 
-import com.collintfr.reorgz.core.thoughty.ChatEffect
-import com.collintfr.reorgz.core.thoughty.Reply
-import com.collintfr.reorgz.core.thoughty.Wire
+import com.collintfr.orgzly.*
+import com.collintfr.reorgz.core.*
+import com.collintfr.reorgz.data.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -67,11 +67,11 @@ class ModelClient(http: OkHttpClient) {
         var last: Answer.Bad? = null
         repeat(TRIES) { attempt ->
             if (last != null) delay((last?.detail?.toLongOrNull() ?: (2L shl attempt)).coerceIn(1, 30) * 1000)
-            val body = Wire.request(model, call.system, call.messages, call.nativeTools, stream = true, count = base !in uncounted)
+            val body = modelRequest(model, call.system, call.messages, call.nativeTools, stream = true, count = base !in uncounted)
             try {
                 http.newCall(Request.Builder().url(url).sign(key).post(body.toRequestBody(JSON)).build()).await().use { r ->
                     if (r.isSuccessful) {
-                        val collector = Wire.Collector()
+                        val collector = ReplyReader()
                         val source = r.body.source()
                         val whole = StringBuilder()
                         while (true) {
@@ -81,12 +81,12 @@ class ModelClient(http: OkHttpClient) {
                         }
                         // Some servers ignore the request to stream and answer in one piece.
                         if (whole.trimStart().startsWith("{")) onText(collector.line(whole.toString().replace("\n", " ")))
-                        val problem = collector.error ?: return@withContext Answer.Good(collector.reply(firstId))
+                        val problem = collector.error() ?: return@withContext Answer.Good(collector.reply(firstId))
                         last = Answer.Bad(ModelProblem.BUSY, problem)
                         return@repeat
                     }
                     val text = r.body.string()
-                    val detail = runCatching { Wire.errorIn(Wire.json.parseToJsonElement(text) as JsonObject) }.getOrNull() ?: text.take(200)
+                    val detail = errorIn(text) ?: text.take(200)
                     val noTools = (r.code == 400 || r.code == 404 || r.code == 422 || r.code == 501) && "tool" in detail.lowercase()
                     when {
                         (r.code == 400 || r.code == 422) && "stream_options" in text && uncounted.add(base) -> return@repeat
@@ -118,7 +118,7 @@ class ModelClient(http: OkHttpClient) {
                     r.code == 429 || r.code >= 500 -> return@use bad(ModelProblem.BUSY, detail)
                     !r.isSuccessful -> return@use bad(ModelProblem.NO_LIST, detail)
                 }
-                val answer = try { Wire.json.parseToJsonElement(text) } catch (_: SerializationException) { null }
+                val answer = try { Store.json.parseToJsonElement(text) } catch (_: SerializationException) { null }
                 val data = (answer as? JsonObject)?.get("data") as? JsonArray ?: return@use bad(ModelProblem.NO_LIST, detail)
                 val names = data.mapNotNull { ((it as? JsonObject)?.get("id") as? JsonPrimitive)?.contentOrNull }.sorted()
                 if (names.isEmpty()) bad(ModelProblem.NO_LIST, detail) else ModelList(names)
@@ -137,7 +137,7 @@ class ModelClient(http: OkHttpClient) {
         http.newCall(Request.Builder().url(url).sign(key).post(form).build()).await().use { r ->
             val text = r.body.string()
             if (!r.isSuccessful) throw IOException("${r.code}")
-            ((Wire.json.parseToJsonElement(text) as? JsonObject)?.get("text") as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+            ((Store.json.parseToJsonElement(text) as? JsonObject)?.get("text") as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
         }
     }
 

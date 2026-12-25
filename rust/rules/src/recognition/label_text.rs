@@ -91,6 +91,7 @@ pub fn matches(keyword: &str, frame: &[String]) -> bool {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
 pub struct Verdict {
     pub matched: Vec<String>,
     pub verified: bool,
