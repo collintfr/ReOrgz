@@ -47,14 +47,18 @@ data class AppSettings(
     val comingDays: Int = 14, val comingOpen: Boolean = true, val showText: Boolean = true,
     val agendaDone: Boolean = false, val calendarDone: Boolean = false,
     val weekStartsMonday: Boolean = true,
-    val reminders: SavedReminders = defaultReminders(), val thoughty: SavedThoughty = defaultThoughty(),
+    val reminders: SavedReminders = defaultReminders(),
+    /** The address of the user's own server, which runs Thoughty. */
+    val server: String = "",
+    /** The speech service. The rest is from before Thoughty moved to the server. */
+    val thoughty: SavedThoughty = defaultThoughty(),
     val webDav: WebDavSettings = WebDavSettings(), val git: GitSettings = GitSettings(), val syncthing: SyncthingSettings = SyncthingSettings(),
     val syncMinutes: Int = 30, val checkUpdates: Boolean = true,
     val recentTags: List<String> = emptyList(),
     val searches: List<SavedSearch> = emptyList(),
     val widgets: Map<Int, WidgetLook> = emptyMap(),
-    val lastSummary: Moment? = null, val lastReview: Moment? = null,
-    /** Reminders from Thoughty that are still to come. */
+    val lastSummary: Moment? = null,
+    /** Reminders and tasks from before Thoughty moved to the server. */
     val coming: List<SavedSentReminder> = emptyList(),
     val tasks: List<SavedTask> = emptyList(),
 )
@@ -107,6 +111,8 @@ class Secrets(file: File, private val box: Box) {
         const val GIT_TOKEN = "git.token"
         const val GIT_KEY = "git.key"
         const val SYNCTHING = "syncthing"
+        const val SERVER = "server"
+        /** From before Thoughty moved to the server. */
         const val MODEL = "model"
         const val VOICE = "voice"
     }

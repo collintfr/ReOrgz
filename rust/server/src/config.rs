@@ -5,12 +5,14 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use rules::thoughty::Settings;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+
+use crate::model::Model;
 
 /// A shorter one is too easy to guess.
 const LEAST_TOKEN: usize = 24;
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Config {
     /// Where the app connects. By default, only programs on the same machine can.
@@ -22,21 +24,25 @@ pub struct Config {
     pub token_file: PathBuf,
     pub git: Git,
     /// The key for the model's service, if it needs one.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub model_key_file: Option<PathBuf>,
-    /// The same settings as on Thoughty's page in the app. Each one is optional.
+    /// Thoughty's settings. docs/SERVER.md lists them. Each one is optional.
     #[serde(default)]
     pub thoughty: toml::Table,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Git {
     pub url: String,
     #[serde(default = "main_branch")]
     pub branch: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub ssh_key_file: Option<PathBuf>,
     /// For an address that starts with https.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub user: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub password_file: Option<PathBuf>,
 }
 
@@ -66,6 +72,12 @@ impl Config {
             bail!("the token in {} is too short. Use at least {LEAST_TOKEN} characters, such as from: openssl rand -hex 32", self.token_file.display());
         }
         Ok(token)
+    }
+
+    pub fn model(&self) -> Result<Model> {
+        let settings = self.thoughty()?;
+        let key = self.model_key_file.as_deref().map(secret).transpose()?.unwrap_or_default();
+        Model::new(&settings.url, &settings.model, key)
     }
 
     pub fn thoughty(&self) -> Result<Settings> {

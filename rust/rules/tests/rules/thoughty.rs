@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use orgzly::{DateTime, Document, Side, Way};
 use rules::alarms::{self, NotifyStyle, StopMethod};
-use rules::link::Plans;
+use rules::link::{Pairing, PastChat, Plans, ServerState, old_settings};
 use rules::notebook::find;
 use rules::thoughty::tools::TOOLS;
 use rules::thoughty::wire::{Collector, read_text_calls, request};
@@ -675,6 +675,83 @@ fn reviews_run_on_schedule_and_a_reminder_starts_its_own_chat() {
     assert_eq!(runs.iter().map(|t| t.date).collect::<Vec<_>>(), (1..=9).map(days_on).collect::<Vec<_>>());
     assert!(reviews.iter().all(|t| t.time.hour() == 18) && runs.iter().all(|t| t.time.hour() == 7));
     assert_eq!((reminders, plans.coming), (vec![reminder], vec![]));
+}
+
+#[test]
+fn the_phone_tells_you_each_thing_once_and_looks_at_the_server_after_a_task() {
+    let at = |minutes: i64| now().plus_minutes(minutes).unwrap();
+    let reminder = SentReminder { text: "Call Ana".to_owned(), at: at(5) };
+    let task: ScheduledTask =
+        serde_json::from_value(json!({"id": "t", "name": "Plan", "prompt": "Plan", "at": "2026-12-23 10:10 ++1d", "made": now()})).unwrap();
+    let past = |id: &str, kind: ChatKind, waiting: usize| PastChat {
+        id: id.to_owned(),
+        title: id.to_owned(),
+        last: Some(now()),
+        kind,
+        waiting,
+        words: String::new(),
+        failed: false,
+    };
+    let mut state = ServerState { coming: vec![reminder.clone()], tasks: vec![task], chats: vec![past("old", ChatKind::Task, 1)], ..ServerState::default() };
+
+    let first = state.news(None, true, now());
+    assert!(first.chats.is_empty() && first.reminders.is_empty() && !first.look, "chats from before you connect make no noise");
+    assert_eq!(first.next, Some(at(5)));
+    // The reminder comes on time without the server, and only once.
+    let due = state.news(Some(&first.told), false, at(5));
+    assert_eq!((due.reminders, due.next), (vec![reminder.clone()], Some(at(11))));
+    let after = state.news(Some(&due.told), true, at(6));
+    assert!(after.reminders.is_empty() && !after.look);
+    // The server put it in a chat, and that isn't news either.
+    state.coming.clear();
+    state.chats.push(PastChat::new(&reminder_chat(&reminder)));
+    assert!(state.news(Some(&after.told), true, at(7)).chats.is_empty());
+
+    // Look a minute after the task starts, and again while it runs. Without a server, wait for the next sync.
+    let look = state.news(Some(&after.told), true, at(11));
+    assert_eq!((look.look, look.next), (true, Some(at(13))));
+    assert_eq!(state.news(Some(&after.told), false, at(11)).next, None);
+    state.tasks[0].last = Some(at(10));
+    state.running = 1;
+    assert_eq!(state.news(Some(&after.told), true, at(11)).next, Some(at(13)));
+    state.running = 0;
+    state.chats.extend([
+        past("plan", ChatKind::Task, 0),
+        past("quiet review", ChatKind::Review, 0),
+        past("review", ChatKind::Review, 2),
+        past("mine", ChatKind::User, 1),
+    ]);
+    let done = state.news(Some(&after.told), true, at(13));
+    assert_eq!(done.chats.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["plan", "review"]);
+    let last = state.news(Some(&done.told), true, at(14));
+    assert!(last.chats.is_empty() && !last.look);
+    assert_eq!(last.next.unwrap().date, days_on(1));
+
+    let [old, new] = [5, 6].map(|at| ServerState { at, ..ServerState::default() });
+    assert!(new.replaces(&old) && !old.replaces(&new) && new.replaces(&new));
+    assert!(old.replaces(&ServerState { at: 9_000_000, ..old.clone() }), "the server's clock went back");
+}
+
+#[test]
+fn the_server_understands_the_settings_from_the_app() {
+    let old = Settings {
+        hidden_notebooks: own(&["my \"diary\".org"]),
+        context_tokens: 65_536,
+        instructions: "Be brief.\nBe kind.".to_owned(),
+        voice_url: "http://x".to_owned(),
+        ..Settings::default()
+    };
+    assert_eq!(old_settings(&old), "instructions = \"Be brief.\\nBe kind.\"\nhiddenNotebooks = [\"my \\\"diary\\\".org\"]\ncontextTokens = 65536\n");
+    assert_eq!(old_settings(&Settings::default()), "");
+}
+
+#[test]
+fn a_code_from_the_server_connects_the_app_and_other_codes_do_not() {
+    let pairing = Pairing { url: "http://100.64.0.1:8630".to_owned(), token: "ab#c=1".to_owned() };
+    assert_eq!(Pairing::parse(&format!(" {}\n", pairing.text())), Some(pairing));
+    for other in ["", "reorgz:", "https://example.com#x", "reorgz:ftp://a#b", "reorgz:http://#b", "reorgz:http://a#", "reorgz:http://a b#c"] {
+        assert_eq!(Pairing::parse(other), None, "{other}");
+    }
 }
 
 #[test]

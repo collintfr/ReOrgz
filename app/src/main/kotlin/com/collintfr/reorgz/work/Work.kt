@@ -9,9 +9,11 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
@@ -20,6 +22,7 @@ import androidx.work.workDataOf
 import com.collintfr.reorgz.Graph
 import com.collintfr.reorgz.R
 import com.collintfr.reorgz.alarm.Notifications
+import com.collintfr.reorgz.agent.LinkFailure
 import com.collintfr.reorgz.alarm.TimerReceiver
 import com.collintfr.reorgz.app
 import com.collintfr.reorgz.widget.Widgets
@@ -31,7 +34,7 @@ import java.util.concurrent.TimeUnit
 class SyncWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result {
         val trigger = Trigger.valueOf(inputData.getString(TRIGGER) ?: Trigger.TIMER.name)
-        applicationContext.app.whenUnlocked { it.notes.reload(); it.syncer.run(trigger) }
+        applicationContext.app.whenUnlocked { it.notes.reload(); it.syncer.run(trigger); if (trigger == Trigger.TIMER) LookWorker.look(it) }
         // The app's own waiting times apply, so Android never retries this.
         return Result.success()
     }
@@ -56,71 +59,60 @@ class SyncWorker(context: Context, parameters: WorkerParameters) : CoroutineWork
     }
 }
 
-class ReviewWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
+/** Asks the user's server what is new, shortly after a scheduled task or a review starts there. */
+class LookWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result {
-        applicationContext.app.whenUnlocked { graph ->
-            graph.notes.reload()
-            val review = graph.thoughty.review() ?: return@whenUnlocked
-            val cards = review.openCards.size
-            if (cards > 0) Notifications.thoughty(applicationContext, applicationContext.resources.getQuantityString(R.plurals.review_ready, cards, cards), review.id)
-        }
-        return Result.success()
-    }
-}
-
-/** Runs one of Thoughty's scheduled tasks in a chat of its own. */
-class TaskWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
-    override suspend fun doWork(): Result {
-        applicationContext.app.whenUnlocked { graph ->
-            graph.notes.reload()
-            val task = graph.settings.value.tasks.firstOrNull { it.id == inputData.getString(TASK) } ?: return@whenUnlocked
-            val chat = graph.thoughty.run(task) ?: return@whenUnlocked
-            val words = if (chat.phase == Phase.FAILED) applicationContext.getString(R.string.task_failed) else lastWords(chat).ifEmpty { applicationContext.getString(R.string.task_done) }
-            Notifications.thoughty(applicationContext, words, chat.id, id = chat.id.hashCode(), title = task.name)
-        }
+        applicationContext.app.whenUnlocked { look(it) }
         return Result.success()
     }
 
     companion object {
-        private const val TASK = "task"
+        suspend fun look(graph: Graph) {
+            if (!graph.thoughty.isOn) return
+            try { graph.thoughty.refresh() } catch (e: LinkFailure) { Log.i("ReOrgz", "Can't reach the server", e) }
+            graph.timers.tell()
+        }
 
-        /** Waits for a network, unless the model runs on this phone. */
-        fun start(context: Context, task: ScheduledTask) {
-            val url = context.app.graph.settings.value.thoughty.url
-            val isHere = "//localhost" in url || "//127.0.0.1" in url
+        fun start(context: Context) {
             WorkManager.getInstance(context).enqueueUniqueWork(
-                task.id, ExistingWorkPolicy.KEEP,
-                OneTimeWorkRequestBuilder<TaskWorker>().setInputData(workDataOf(TASK to task.id))
-                    .setConstraints(Constraints(requiredNetworkType = if (isHere) NetworkType.NOT_REQUIRED else NetworkType.CONNECTED)).build(),
+                "look", ExistingWorkPolicy.KEEP,
+                OneTimeWorkRequestBuilder<LookWorker>().setConstraints(Constraints(requiredNetworkType = NetworkType.CONNECTED))
+                    // A sleeping phone would otherwise put this off for hours.
+                    .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST).build(),
             )
         }
     }
 }
 
-/** The morning summary, Thoughty's reminders and reviews, and the start of a new day. */
+/** The morning summary, news from Thoughty and the start of a new day. */
 class Timers(private val context: Context, private val graph: Graph) {
     private val settings get() = graph.settings.value
     private fun summaryAfter(last: LocalDateTime): LocalDateTime? = settings.reminders.summary?.let { time ->
         last.toLocalDate().atTime(time).let { if (it > last) it else it.plusDays(1) }
     }
 
-    fun remind(reminder: SentReminder) {
-        graph.settings.update { it.copy(coming = it.coming + reminder) }
-        tick()
+    private var nextLook: LocalDateTime? = null
+
+    /** Shows what Thoughty has for the user. It gives each thing once. */
+    @Synchronized
+    fun tell(now: LocalDateTime = LocalDateTime.now()) {
+        val news = graph.thoughty.news(now)
+        news?.reminders?.forEach { Notifications.thoughty(context, it.text, null, id = it.hashCode()) }
+        news?.chats?.forEach { c ->
+            val isReview = c.kind == ChatKind.REVIEW
+            val words = if (isReview) context.resources.getQuantityString(R.plurals.review_ready, c.waiting, c.waiting) else if (c.failed) context.getString(R.string.task_failed) else c.words.ifEmpty { context.getString(R.string.task_done) }
+            Notifications.thoughty(context, words, c.id, id = c.id.hashCode(), title = if (isReview) context.getString(R.string.thoughty) else c.title)
+        }
+        nextLook = news?.next
+        arm(now)
     }
 
     @Synchronized
     fun arm(now: LocalDateTime = LocalDateTime.now()) {
-        val s = graph.settings.update { s ->
-            // Count from now when the user turns on a summary or reviews.
-            val every = s.thoughty.reviewEveryDays
-            s.copy(
-                lastSummary = if (s.reminders.summary == null) null else s.lastSummary ?: now,
-                lastReview = if (every <= 0) null else s.lastReview ?: nextReview(s.thoughty, null, now)!!.toLocalDate().minusDays(every.toLong()).atStartOfDay(),
-            )
-        }
+        // Count from now when the user turns on the summary.
+        val s = graph.settings.update { s -> s.copy(lastSummary = if (s.reminders.summary == null) null else s.lastSummary ?: now) }
         val next = listOfNotNull(
-            s.lastSummary?.let(::summaryAfter), nextReview(s.thoughty, s.lastReview, now), s.coming.minOfOrNull { it.at }, s.tasks.mapNotNull { it.next() }.minOrNull(),
+            s.lastSummary?.let(::summaryAfter), s.coming.minOfOrNull { it.at }, nextLook,
             now.toLocalDate().plusDays(1).atStartOfDay(),
         ).min()
         val intent = PendingIntent.getBroadcast(context, 3, Intent(context, TimerReceiver::class.java), PendingIntent.FLAG_IMMUTABLE)
@@ -131,19 +123,14 @@ class Timers(private val context: Context, private val graph: Graph) {
     fun tick(now: LocalDateTime = LocalDateTime.now()) {
         val s = settings
         val due = s.coming.filter { it.at <= now }
-        due.forEach { Notifications.thoughty(context, it.text, graph.thoughty.deliver(it), id = it.hashCode()) }
+        due.forEach { Notifications.thoughty(context, it.text, null, id = it.hashCode()) }
         val summary = s.lastSummary?.let(::summaryAfter)?.takeIf { it <= now }
         if (summary != null) showSummary(now)
-        val review = nextReview(s.thoughty, s.lastReview, now)?.takeIf { s.lastReview != null && it <= now }
-        if (review != null) WorkManager.getInstance(context).enqueueUniqueWork("review", ExistingWorkPolicy.KEEP, OneTimeWorkRequestBuilder<ReviewWorker>().build())
-        val tasks = s.tasks.filter { t -> t.next().let { it != null && it <= now } }
-        tasks.forEach { TaskWorker.start(context, it) }
-        val ran = tasks.map { it.id }.toSet()
-        graph.settings.update {
-            it.copy(tasks = it.tasks.map { t -> if (t.id in ran) t.copy(last = now) else t }, coming = it.coming - due.toSet(), lastSummary = if (summary != null) now else it.lastSummary, lastReview = if (review != null) now else it.lastReview)
-        }
+        graph.settings.update { it.copy(coming = it.coming - due.toSet(), lastSummary = if (summary != null) now else it.lastSummary) }
+        // Ask before telling, because that marks the time as seen.
+        if (graph.thoughty.isDue(now)) LookWorker.start(context)
         Widgets.update(context)
-        arm(now)
+        tell(now)
     }
 
     private fun showSummary(now: LocalDateTime) {

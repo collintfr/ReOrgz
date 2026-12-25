@@ -66,6 +66,8 @@ abstract class Scenario {
     fun stamp(day: LocalDate, rest: String = "") = "<$day ${day.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)}$rest>"
     fun file(name: String = "home.org") = File(temp.root, name).takeIf { it.exists() }?.readText().orEmpty()
 
+    fun file(name: String, text: String) = File(temp.root, name).writeText(text)
+
     fun open(vararg files: Pair<String, String>, wrap: @Composable (@Composable () -> Unit) -> Unit = { it() }) {
         files.forEach { (name, text) -> File(temp.root, name).writeText(text) }
         runBlocking { graph.notes.reload() }

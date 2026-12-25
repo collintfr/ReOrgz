@@ -56,7 +56,7 @@
         testTools = [ pkgs.rclone pkgs.syncthing pkgs.git pkgs.openssh ];
         rust = pkgs.rust-bin.stable.latest.default.override { targets = [ "aarch64-linux-android" "x86_64-linux-android" ]; };
         # Emacs checks that org text means the same there.
-        rustTools = [ rust pkgs.stdenv.cc pkgs.emacs-nox pkgs.git ];
+        rustTools = [ rust pkgs.stdenv.cc pkgs.emacs-nox pkgs.git pkgs.openssh ];
         buildTools = [ pkgs.jdk21 pkgs.python3 pkgs.cargo-ndk androidSdk ] ++ testTools ++ rustTools;
 
         rustChecks = ''

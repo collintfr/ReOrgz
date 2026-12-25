@@ -143,7 +143,7 @@ object Notifications {
             .setContentIntent(open(context, SUMMARY_ID) { putExtra(MainActivity.SCREEN, MainActivity.AGENDA) }).setAutoCancel(true).build(),
     )
 
-    fun thoughty(context: Context, text: String, chat: String, id: Int = THOUGHTY_ID, title: String = context.getString(R.string.thoughty)) = post(
+    fun thoughty(context: Context, text: String, chat: String?, id: Int = THOUGHTY_ID, title: String = context.getString(R.string.thoughty)) = post(
         context, "thoughty", id,
         base(context, THOUGHTY).setContentTitle(title).setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(open(context, id) { putExtra(MainActivity.SCREEN, MainActivity.THOUGHTY); putExtra(MainActivity.CHAT, chat) }).setAutoCancel(true).build(),

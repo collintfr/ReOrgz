@@ -52,7 +52,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import com.collintfr.reorgz.agent.LinkFailure
+import com.collintfr.reorgz.camera.CodeReader
 import com.collintfr.reorgz.R
 import com.collintfr.reorgz.alarm.Notifications
 import com.collintfr.reorgz.data.AppSettings
@@ -250,84 +253,91 @@ private fun OptionalKey(name: String) {
     else if (saved) OutlinedButton({ ui.graph.secrets[name] = ""; saved = false }) { Text(stringResource(R.string.remove_key)) }
 }
 
-/** Thoughty's settings. The first setup shows only the main ones. */
-@OptIn(ExperimentalLayoutApi::class)
+/** The link to the user's own server, which runs Thoughty. */
 @Composable
 fun ColumnScope.ThoughtyParts(all: Boolean) {
     val ui = LocalUi.current
-    val books by ui.graph.notes.notebooks.collectAsState()
-    var s by remember { mutableStateOf(ui.graph.settings.value.thoughty) }
-    var models by remember { mutableStateOf(emptyList<String>()) }
-    var find by remember { mutableStateOf("") }
-    var problem by remember { mutableStateOf("") }
-    var looking by remember { mutableStateOf(false) }
-    fun change(next: ThoughtySettings) { s = next; ui.graph.settings.update { it.copy(thoughty = next) } }
+    val settings by ui.graph.settings.flow.collectAsState()
+    val problem by ui.graph.thoughty.problem.collectAsState()
+    var address by remember { mutableStateOf("") }
+    var token by remember { mutableStateOf("") }
+    var trouble by remember { mutableStateOf("") }
+    var working by remember { mutableStateOf(false) }
+    var leaving by remember { mutableStateOf(false) }
+    if (leaving) Ask(stringResource(R.string.disconnect_title), stringResource(R.string.disconnect_text), R.string.disconnect, { leaving = false }) { ui.graph.thoughty.disconnect() }
     Hint(R.string.thoughty_setup_about)
-    Heading(R.string.connection)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf("OpenRouter" to "https://openrouter.ai/api/v1", "OpenAI" to "https://api.openai.com/v1", "Ollama" to "http://192.168.1.2:11434/v1", "LM Studio" to "http://192.168.1.2:1234/v1").forEach { (n, u) -> FilterChip(s.url == u, { change(s.copy(url = u)); models = emptyList() }, { Text(n) }) }
+    Heading(R.string.your_server)
+    if (settings.server.isNotBlank()) {
+        Text(settings.server, style = MaterialTheme.typography.titleMedium)
+        val words = problem?.let { ui.graph.explain(it) }
+        if (words == null) Hint(R.string.server_connected) else Text(words, color = MaterialTheme.colorScheme.error)
+        OutlinedButton({ leaving = true }) { Text(stringResource(R.string.disconnect)) }
+    } else {
+        Hint(R.string.server_scan_hint)
+        Button({ ui.go(Place.ScanServer) }) { Text(stringResource(R.string.scan_server)) }
+        Hint(R.string.server_type_hint)
+        Field(R.string.address, address, R.string.server_address_hint) { address = it.trim() }
+        Field(R.string.token, token, secret = true) { token = it.trim() }
+        OutlinedButton({
+            working = true; trouble = ""
+            ui.run {
+                try { ui.graph.thoughty.connect(Pairing(address, token)); ui.say(R.string.server_connected) } catch (e: LinkFailure) { trouble = ui.graph.explain(e) } finally { working = false }
+            }
+        }, enabled = !working && address.isNotBlank() && token.isNotBlank()) { Text(stringResource(R.string.connect)) }
+        if (trouble.isNotEmpty()) Text(trouble, color = MaterialTheme.colorScheme.error)
     }
-    Field(R.string.address, s.url, R.string.model_address_hint) { change(s.copy(url = it.trim())) }
-    OptionalKey(Secrets.MODEL)
-    Field(R.string.model, s.model, R.string.model_hint) { change(s.copy(model = it.trim())) }
-    OutlinedButton({
-        problem = ""; models = emptyList(); looking = true
-        ui.run {
-            val list = ui.graph.client.models(s.url, ui.graph.secrets[Secrets.MODEL])
-            models = list.names; problem = list.bad?.let(ui.graph::explain).orEmpty(); looking = false
+    if (!settings.git.on) {
+        Heading(R.string.server_needs_git)
+        Hint(R.string.server_needs_git_hint)
+        OutlinedButton({ ui.go(Place.GitSetup) }) { Text(stringResource(R.string.set_up_git)) }
+    }
+    val old = remember(settings.thoughty) { oldSettings(settings.thoughty) }
+    if (old.isNotEmpty()) {
+        Heading(R.string.old_settings)
+        Hint(R.string.old_settings_hint)
+        Text(old, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
+        Row2 {
+            OutlinedButton({ copy(ui, old) }) { Text(stringResource(R.string.copy)) }
+            TextButton({ ui.graph.settings.update { it.copy(thoughty = defaultThoughty().copy(voiceUrl = it.thoughty.voiceUrl, voiceModel = it.thoughty.voiceModel)) } }) { Text(stringResource(R.string.old_settings_forget)) }
         }
-    }, enabled = !looking) { Text(stringResource(R.string.show_models)) }
-    if (looking) Hint(R.string.models_looking)
-    if (problem.isNotEmpty()) Text(problem, color = MaterialTheme.colorScheme.error)
-    if (models.isNotEmpty()) {
-        OutlinedTextField(find, { find = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.find_model)) }, singleLine = true)
-        models.filter { it.contains(find, true) }.take(12).forEach { m -> TextButton({ change(s.copy(model = m)); models = emptyList() }) { Text(m) } }
     }
-    Hint(R.string.privacy_hint)
-
     if (all) {
-        Heading(R.string.behavior)
-        Field(R.string.instructions, s.instructions, R.string.instructions_hint, lines = 4) { change(s.copy(instructions = it)) }
-        if (s.instructions != defaultThoughty().instructions) TextButton({ change(s.copy(instructions = defaultThoughty().instructions)) }) { Text(stringResource(R.string.use_default_text)) }
-        Text(stringResource(R.string.hidden_notebooks), style = MaterialTheme.typography.titleSmall)
-        Hint(R.string.hidden_hint)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { books.filterNot { it.isArchive() }.forEach { n -> FilterChip(n.name in s.hiddenNotebooks, { change(s.copy(hiddenNotebooks = if (n.name in s.hiddenNotebooks) s.hiddenNotebooks - n.name else s.hiddenNotebooks + n.name)) }, { Text(n.label()) }) } }
-    }
-
-    if (all) {
-        Heading(R.string.scheduled_tasks)
-        Hint(R.string.scheduled_tasks_hint)
-        OutlinedButton({ ui.go(Place.Tasks) }) { Text(stringResource(R.string.open_tasks)) }
-    }
-    Heading(R.string.reviews)
-    Hint(R.string.reviews_hint)
-    Stepper(s.reviewEveryDays, 0..30, if (s.reviewEveryDays == 0) stringResource(R.string.reviews_off) else stringResource(R.string.every_n, unitName(TimeUnit.DAY, s.reviewEveryDays))) { change(s.copy(reviewEveryDays = it)) }
-    if (s.reviewEveryDays > 0) {
-        Stepper(s.reviewHour, 0..23, stringResource(R.string.at_time, Notifications.clock(LocalDate.now().atTime(s.reviewHour, 0)))) { change(s.copy(reviewHour = it)) }
-        Field(R.string.review_text, s.reviewPrompt, lines = 4) { change(s.copy(reviewPrompt = it)) }
-        if (s.reviewPrompt != defaultThoughty().reviewPrompt) TextButton({ change(s.copy(reviewPrompt = defaultThoughty().reviewPrompt)) }) { Text(stringResource(R.string.use_default_text)) }
-    }
-
-    Heading(R.string.thoughty_reminders)
-    Hint(R.string.thoughty_reminders_hint)
-    Stepper(s.remindersPerDay, 0..20, stringResource(R.string.per_day, s.remindersPerDay)) { change(s.copy(remindersPerDay = it)) }
-    Text(stringResource(R.string.quiet_hours), style = MaterialTheme.typography.titleSmall)
-    Stepper(s.quietFromHour, 0..23, stringResource(R.string.from_time, Notifications.clock(LocalDate.now().atTime(s.quietFromHour, 0)))) { change(s.copy(quietFromHour = it)) }
-    Stepper(s.quietToHour, 0..23, stringResource(R.string.to_time, Notifications.clock(LocalDate.now().atTime(s.quietToHour, 0)))) { change(s.copy(quietToHour = it)) }
-
-    Heading(R.string.limits)
-    Hint(R.string.limits_hint)
-    Stepper(s.maxSteps, 4..50, pluralStringResource(R.plurals.steps, s.maxSteps, s.maxSteps), 2) { change(s.copy(maxSteps = it)) }
-    TokenField(R.string.context_tokens, R.string.context_tokens_hint, s.contextTokens, 16_000..10_000_000) { change(s.copy(contextTokens = it)) }
-    TokenField(R.string.turn_tokens, R.string.turn_tokens_hint, s.turnTokens, 2_000..10_000_000) { change(s.copy(turnTokens = it)) }
-
-    if (all) {
+        val s = settings.thoughty
+        fun change(next: ThoughtySettings) { ui.graph.settings.update { it.copy(thoughty = next) } }
         Heading(R.string.voice_notes)
         Hint(R.string.voice_hint)
         Field(R.string.voice_address, s.voiceUrl) { change(s.copy(voiceUrl = it.trim())) }
         if (s.voiceUrl.isNotBlank()) {
             Field(R.string.model, s.voiceModel) { change(s.copy(voiceModel = it.trim())) }
             OptionalKey(Secrets.VOICE)
+        }
+    }
+}
+
+/** Reads the QR code that the server shows. */
+@Composable
+fun ScanServerScreen() {
+    val ui = LocalUi.current
+    var found by remember { mutableStateOf<Pairing?>(null) }
+    var trouble by remember { mutableStateOf("") }
+    val main = remember { ui.context.mainExecutor }
+    LaunchedEffect(found) {
+        val pairing = found ?: return@LaunchedEffect
+        try { ui.graph.thoughty.connect(pairing); ui.back(); ui.say(R.string.server_connected) } catch (e: LinkFailure) { trouble = ui.graph.explain(e) }
+    }
+    Page(stringResource(R.string.scan_server)) { space ->
+        Column(Modifier.fillMaxSize().padding(space).padding(16.dp)) {
+            val pairing = found
+            if (pairing == null) {
+                Text(stringResource(R.string.server_scan_hint), Modifier.padding(bottom = 12.dp))
+                CameraView(remember { CodeReader(careful = false) { text -> readPairing(text)?.let { p -> main.execute { found = p } } } }, Modifier.weight(1f).fillMaxWidth())
+            } else {
+                Text(pairing.url, style = MaterialTheme.typography.titleMedium)
+                if (trouble.isEmpty()) Hint(R.string.server_connecting) else {
+                    Text(trouble, color = MaterialTheme.colorScheme.error)
+                    OutlinedButton({ found = null; trouble = "" }) { Text(stringResource(R.string.scan_again)) }
+                }
+            }
         }
     }
 }
@@ -354,15 +364,5 @@ fun StopWaysScreen() {
         Heading(R.string.items)
         data.items.forEach { i -> ListItem({ Text(i.name) }, supportingContent = { Text(i.words.joinToString(" "), maxLines = 1) }, trailingContent = { Press(Icons.Default.Delete, R.string.delete) { ui.graph.alarms.deleteItem(i.name) } }) }
         OutlinedButton({ ui.go(Place.Learn(code = false)) }) { Text(stringResource(R.string.add_item)) }
-    }
-}
-
-/** Saves a number only while it is in [range], so half of a number does no harm. */
-@Composable
-private fun TokenField(label: Int, hint: Int, value: Int, range: IntRange, onChange: (Int) -> Unit) {
-    var typed by remember { mutableStateOf(value.toString()) }
-    Field(label, typed, hint, number = true) { text ->
-        typed = text.filter { it.isDigit() }
-        typed.toIntOrNull()?.takeIf { it in range }?.let(onChange)
     }
 }

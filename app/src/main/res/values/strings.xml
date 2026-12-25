@@ -315,7 +315,7 @@
 
     <!-- Thoughty -->
     <string name="thoughty_hello">What can I do for you?</string>
-    <string name="thoughty_not_ready">Thoughty needs a model before it can help. You can use an online service or a model on your own computer.</string>
+    <string name="thoughty_not_ready">Thoughty runs on your own server. Connect the app to it first.</string>
     <string name="set_up_thoughty">Set up Thoughty</string>
     <string name="try_plan">Help me plan today</string>
     <string name="try_late">What is late, and what should I do about it?</string>
@@ -362,10 +362,8 @@
 
     <!-- Thoughty settings -->
     <string name="thoughty_settings">Thoughty settings</string>
-    <string name="thoughty_about">Choose a model, and set how Thoughty works</string>
-    <string name="thoughty_setup_about">Thoughty works with any service that uses the OpenAI format, including a model on your home network.</string>
-    <string name="connection">Connection</string>
-    <string name="model_address_hint">For a model at home, use your computer\'s address. The address usually ends with /v1.</string>
+    <string name="thoughty_about">Connect the app to your server</string>
+    <string name="thoughty_setup_about">Thoughty is an agent that plans, finds notes and suggests changes. It runs on your own server, next to the model that you choose.</string>
     <string name="api_key">Key</string>
     <string name="optional_key">Key (optional)</string>
     <string name="key_optional">Leave this empty if your service doesn\'t need a key.</string>
@@ -373,36 +371,32 @@
     <string name="save_key">Save key</string>
     <string name="key_saved">Key saved</string>
     <string name="remove_key">Remove key</string>
+    <string name="your_server">Your server</string>
+    <string name="server_scan_hint">On your server, run \"reorgz-server pair\". On NixOS, run \"sudo reorgz pair\". Then scan the code that it shows.</string>
+    <string name="scan_server">Scan the server\'s code</string>
+    <string name="server_type_hint">Or type the address and the token that it shows.</string>
+    <string name="server_address_hint">The address starts with http:// or https://.</string>
+    <string name="connect">Connect</string>
+    <string name="server_connecting">Connecting to your server…</string>
+    <string name="server_connected">Connected to your server</string>
+    <string name="disconnect">Disconnect</string>
+    <string name="disconnect_title">Disconnect from your server?</string>
+    <string name="disconnect_text">Your chats and scheduled tasks stay on the server. To see them again, connect again.</string>
+    <string name="server_bad_address">This address isn\'t valid. Check that it starts with http:// or https://.</string>
+    <string name="server_bad_token">The server refused the token. Connect again with a new code from the server.</string>
+    <string name="server_offline">ReOrgz can\'t reach your server. Check that your phone is in your private network and that the server runs.</string>
+    <string name="server_problem">The server couldn\'t do this. Try again.</string>
+    <string name="server_no_git">Your server can\'t reach the Git repository, so Thoughty may see old notes. Run the server\'s \"check\" command to find out why.</string>
+    <string name="server_needs_git">Turn on Git sync</string>
+    <string name="server_needs_git_hint">Thoughty changes your notes through a Git repository. Sync the app with the same repository as your server, or you won\'t see the changes.</string>
+    <string name="set_up_git">Set up Git</string>
+    <string name="old_settings">Your old settings for Thoughty</string>
+    <string name="old_settings_hint">These settings now belong on your server. Copy them into its settings, under [thoughty]. Until you do, Thoughty can read the notebooks that you had hidden.</string>
+    <string name="old_settings_forget">Remove from the app</string>
+    <string name="reviews_where">To change reviews, edit the settings on your server.</string>
     <string name="model">Model</string>
-    <string name="model_hint">Choose a model that can use tools.</string>
-    <string name="show_models">Show models</string>
-    <string name="find_model">Find a model</string>
-    <string name="models_looking">Looking for models…</string>
-    <string name="privacy_hint">Thoughty sends the notes it reads to this service. Free online services may keep them. A model at home keeps them private.</string>
-    <string name="behavior">How Thoughty works</string>
-    <string name="instructions">Instructions</string>
-    <string name="instructions_hint">Tell Thoughty how to act, in your own words.</string>
-    <string name="use_default_text">Use the original text</string>
-    <string name="hidden_notebooks">Hidden notebooks</string>
-    <string name="hidden_hint">Thoughty can\'t see or change the notebooks you choose here.</string>
     <string name="reviews">Regular reviews</string>
-    <string name="reviews_hint">Thoughty looks over your notes, suggests changes and asks about open tasks.</string>
     <string name="reviews_off">No reviews</string>
-    <string name="review_text">What to do in a review</string>
-    <string name="at_time">At %1$s</string>
-    <string name="from_time">From %1$s</string>
-    <string name="to_time">Until %1$s</string>
-    <string name="thoughty_reminders">Reminders from Thoughty</string>
-    <string name="thoughty_reminders_hint">Thoughty can send you reminders without asking first. These limits always apply.</string>
-    <string name="per_day">Up to %1$d a day</string>
-    <string name="quiet_hours">Quiet hours</string>
-    <string name="limits">Limits</string>
-    <string name="limits_hint">Higher limits help with big requests, but they can cost more and take longer.</string>
-    <plurals name="steps"><item quantity="one">Up to %1$d step for each request</item><item quantity="other">Up to %1$d steps for each request</item></plurals>
-    <string name="context_tokens">Overall limit: context length in tokens</string>
-    <string name="context_tokens_hint">Use the context length that your model runs with, 16000 or more. A token is a short piece of text, often part of a word. When a chat is full, Thoughty forgets the oldest half.</string>
-    <string name="turn_tokens">Limit for each turn, in tokens</string>
-    <string name="turn_tokens_hint">A turn is your message and all that Thoughty reads and writes to answer it. Thoughty stops when it reaches this limit. Use 2000 or more.</string>
     <string name="voice_notes">Voice notes</string>
     <string name="voice_hint">To speak, use the microphone on your keyboard. To use your own Whisper service, add its address. The chat then shows a microphone button.</string>
     <string name="voice_address">Speech service address (optional)</string>
@@ -471,7 +465,7 @@
     <string name="setup_style">This is how dates remind you. You can change it later for each tag or notebook.</string>
     <string name="setup_stop_ways">You can also stop alarms with a code, an item or a small task. Look in Settings, under \"Ways to stop alarms\".</string>
     <string name="setup_sync">You can keep your notes the same on all your devices. Use one of these ways, more than one, or none.</string>
-    <string name="setup_thoughty">Thoughty is a helper that plans, finds notes and suggests changes. You can skip this step and set it up later.</string>
+    <string name="setup_thoughty">Thoughty is a helper that plans, finds notes and suggests changes. It needs a server of your own. You can skip this step and set it up later.</string>
     <string name="finish_setup">Start using ReOrgz</string>
     <string name="next">Next</string>
     <string name="setup_again">Go through setup again</string>
@@ -976,7 +970,6 @@
     <string name="scheduled_tasks">Scheduled tasks</string>
     <string name="scheduled_task">Scheduled task</string>
     <string name="scheduled_tasks_hint">Thoughty does these at the times you choose. Each run opens a new chat and sends you a notification. You still approve every change to your notes.</string>
-    <string name="open_tasks">Open scheduled tasks</string>
     <string name="new_task">New scheduled task</string>
     <string name="task_prompt">What Thoughty does</string>
     <string name="task_prompt_hint">Write it as you would in a chat.</string>

@@ -11,6 +11,7 @@ use orgzly::{Date, DateTime, Document, Entry, Query, Timestamp};
 use crate::agenda::{self, AgendaDay, AgendaPage, Scope};
 use crate::alarms::{self, AlarmLine, ReminderSettings, Ring, StopMethod};
 use crate::colors::{self, Shade};
+use crate::link::{self, Act, News, Pairing, Phone, ServerState};
 use crate::links::{self, LinkTarget};
 use crate::notebook::{self, EntryRef, Notebook};
 use crate::recognition::confirmation::{self, COCO};
@@ -19,10 +20,8 @@ use crate::recognition::written_reason;
 use crate::ringing::{AlarmEffect, AlarmEvent, AlarmState, WaysOut};
 use crate::sync::{self, FileAction, Health, Shared};
 use crate::thoughty::prose::{self, Block};
-use crate::thoughty::wire::{self, Collector};
-use crate::thoughty::{
-    self, Change, Chat, ChatEffect, ChatEvent, Effect, Message, Preview, Reply, ScheduledTask, SentReminder, Settings, Setup, TaskChange, Thoughty, Turn,
-};
+use crate::thoughty::wire;
+use crate::thoughty::{self, Change, Chat, Effect, Preview, ScheduledTask, SentReminder, Settings, Turn};
 use crate::updates::{self, Update};
 use crate::{objects, recent};
 
@@ -496,63 +495,6 @@ pub fn chat_title(chat: &Chat) -> String {
     chat.title().to_owned()
 }
 
-#[derive(uniffi::Record)]
-pub struct ChatStep {
-    pub chat: Chat,
-    pub effects: Vec<ChatEffect>,
-}
-
-#[uniffi::export]
-pub fn step_chat(chat: &Chat, event: ChatEvent, notebooks: &[Notebook], settings: &Settings, now: DateTime, setup: &Setup) -> ChatStep {
-    let (chat, effects) = Thoughty { notebooks, settings, now, setup }.step(chat, event);
-    ChatStep { chat, effects }
-}
-
-/// When the next review comes. Returns null if reviews are off.
-#[uniffi::export]
-pub fn next_review(settings: &Settings, last: Option<DateTime>, now: DateTime) -> Option<DateTime> {
-    settings.next_review(last, now)
-}
-
-/// The message that starts a review.
-#[uniffi::export]
-pub fn review_message(notebooks: &[Notebook], settings: &Settings, now: DateTime, setup: &Setup) -> ChatEvent {
-    Thoughty { notebooks, settings, now, setup }.review()
-}
-
-#[uniffi::export]
-pub fn review_chat(open: &Chat, now: DateTime) -> Chat {
-    thoughty::review_chat(open, now)
-}
-
-#[uniffi::export]
-pub fn reminder_chat(reminder: &SentReminder) -> Chat {
-    thoughty::reminder_chat(reminder)
-}
-
-#[uniffi::export]
-pub fn task_chat(task: &ScheduledTask, open: &Chat, now: DateTime) -> Chat {
-    thoughty::task_chat(task, open, now)
-}
-
-/// The message that runs a scheduled task.
-#[uniffi::export]
-pub fn task_message(task: &ScheduledTask) -> ChatEvent {
-    task.run()
-}
-
-/// One line for the notification about a chat that ran on its own.
-#[uniffi::export]
-pub fn last_words(chat: &Chat) -> String {
-    thoughty::last_words(chat).to_owned()
-}
-
-/// Puts an approved change into the list. Tasks with the same id are the same task.
-#[uniffi::export]
-pub fn tasks_with(tasks: Vec<ScheduledTask>, change: TaskChange) -> Vec<ScheduledTask> {
-    thoughty::with(tasks, change)
-}
-
 #[uniffi::export]
 pub fn chat_turns(chat: &Chat) -> Vec<Turn> {
     thoughty::turns(chat)
@@ -574,53 +516,42 @@ pub fn prose_blocks(text: &str) -> Vec<Block> {
     prose::blocks(text)
 }
 
-/// The text for a request to the model.
-#[uniffi::export]
-pub fn model_request(model: &str, system: &str, messages: &[Message], native_tools: bool, stream: bool, count: bool) -> String {
-    wire::request(model, system, messages, native_tools, stream, count)
-}
-
 /// The part of an unfinished reply that the user can see.
 #[uniffi::export]
 pub fn visible_text(text: &str) -> String {
     wire::visible(text)
 }
 
-/// The error that a service put in its answer.
+// Thoughty on the user's server
+
+/// The state before the first answer from the server.
 #[uniffi::export]
-pub fn error_in(answer: &str) -> Option<String> {
-    wire::error_in(&serde_json::from_str(answer).ok()?)
+pub fn new_server_state() -> ServerState {
+    ServerState::default()
 }
 
-/// Puts a reply together while its parts arrive.
-#[derive(Default, uniffi::Object)]
-pub struct ReplyReader(Mutex<Collector>);
-
+/// False if `new` is an answer that `old` overtook.
 #[uniffi::export]
-impl ReplyReader {
-    #[uniffi::constructor]
-    pub fn new() -> ReplyReader {
-        ReplyReader::default()
-    }
-
-    /// Takes one line. Returns the new text in it.
-    pub fn line(&self, line: &str) -> String {
-        self.lock().line(line)
-    }
-
-    pub fn error(&self) -> Option<String> {
-        self.lock().error.clone()
-    }
-
-    pub fn reply(&self, first_id: usize) -> Reply {
-        self.lock().reply(first_id)
-    }
+pub fn replaces(new: &ServerState, old: &ServerState) -> bool {
+    new.replaces(old)
 }
 
-impl ReplyReader {
-    fn lock(&self) -> std::sync::MutexGuard<'_, Collector> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
-    }
+/// Decides what the phone tells the user now, and when it looks at the server again.
+#[uniffi::export]
+pub fn server_news(state: &ServerState, told: Option<Vec<String>>, is_reachable: bool, now: DateTime) -> News {
+    state.news(told.as_deref(), is_reachable, now)
+}
+
+/// Reads the text of the server's QR code. Returns null for any other code.
+#[uniffi::export]
+pub fn read_pairing(text: &str) -> Option<Pairing> {
+    Pairing::parse(text)
+}
+
+/// The settings that the user had changed in the app, as lines for the server's settings file.
+#[uniffi::export]
+pub fn old_settings(settings: &Settings) -> String {
+    link::old_settings(settings)
 }
 
 /// Makes a function that writes a type as JSON and one that reads it, for the files on the phone.
@@ -639,12 +570,15 @@ macro_rules! saved {
 }
 
 saved! {
+    Act write_act read_act
     AlarmState write_alarm_state read_alarm_state
     Chat write_chat read_chat
     EntryRef write_entry_ref read_entry_ref
     Health write_health read_health
+    Phone write_phone read_phone
     ReminderSettings write_reminders read_reminders
     ScheduledTask write_task read_task
+    ServerState write_server_state read_server_state
     SentReminder write_sent_reminder read_sent_reminder
     Settings write_thoughty read_thoughty
     Shared write_shared read_shared

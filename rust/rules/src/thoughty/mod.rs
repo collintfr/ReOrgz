@@ -298,7 +298,6 @@ pub struct Approval {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-#[cfg_attr(feature = "phone", derive(uniffi::Enum))]
 pub enum ChatEvent {
     /// `note` is extra text for the model that doesn't show in the chat. A message from the user
     /// cancels the open cards, but a `review` keeps them.
@@ -337,7 +336,6 @@ pub enum ChatEvent {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-#[cfg_attr(feature = "phone", derive(uniffi::Enum))]
 pub enum ChatEffect {
     CallModel {
         system: String,

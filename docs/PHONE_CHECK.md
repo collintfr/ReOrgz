@@ -17,4 +17,5 @@ No test here can check these. Use a **copy** of your org files until you trust t
    voice typing. Check Thoughty's suggestions.
 10. **Your servers:** set up WebDAV, Git and Syncthing one at a time. Change the same note in
    two places and check the result.
-11. **Thoughty at home:** enter the address of your own model and ask what is late.
+11. **Thoughty:** scan the code that `reorgz-server pair` shows, and ask what is late. Approve a change, and
+   press **Undo**. Then schedule a task for 3 minutes from now, close the app and wait for the notification.

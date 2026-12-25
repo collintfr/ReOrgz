@@ -48,6 +48,17 @@ abstract class RustForKotlin : Cargo() {
     }
 }
 
+/** Builds the server that runs Thoughty, so that the tests can connect the app to the real one. */
+@CacheableTask
+abstract class ServerForTests : Cargo() {
+    @get:OutputDirectory abstract val program: DirectoryProperty
+
+    @TaskAction fun build() {
+        run("cargo", "build", "--quiet", "--locked", "-p", "server")
+        folder.file("target/debug/reorgz-server").get().asFile.let { it.copyTo(program.file(it.name).get().asFile, overwrite = true).setExecutable(true) }
+    }
+}
+
 /** Builds the library for phones. */
 @CacheableTask
 abstract class RustForPhones : Cargo() {
@@ -70,6 +81,12 @@ val rustForKotlin = tasks.register<RustForKotlin>("rustForKotlin") {
     rustCode()
     kotlin = layout.buildDirectory.dir("generated/rust/kotlin")
     library = layout.buildDirectory.dir("rust/computer")
+}
+
+val serverForTests = tasks.register<ServerForTests>("serverForTests") {
+    rustCode()
+    source.from(rootProject.fileTree("rust/server/src"))
+    program = layout.buildDirectory.dir("rust/server")
 }
 
 androidComponents.onVariants { variant ->
@@ -139,15 +156,15 @@ android {
                 it.maxParallelForks = 2
                 // The tests call the Rust code too.
                 it.inputs.files(rustForKotlin.map { rust -> rust.library })
+                it.inputs.files(serverForTests.map { server -> server.program })
+                it.systemProperty("server", layout.buildDirectory.file("rust/server/reorgz-server").get().asFile.path)
                 it.systemProperty("jna.library.path", layout.buildDirectory.dir("rust/computer").get().asFile.path)
                 // Android's cleaner frees Rust memory. Here, it is Java's own cleaner, which is closed by default.
                 it.jvmArgs("--add-exports=java.base/jdk.internal.ref=ALL-UNNAMED")
                 it.environment("LC_ALL", "C.UTF-8")
                 it.systemProperty("robolectric.graphicsMode", "NATIVE")
+                listOf("live.agent", "live.jobs", "live.only").forEach { name -> it.systemProperty(name, System.getProperty(name) ?: "") }
                 it.systemProperty("screenshots", System.getProperty("screenshots") ?: "")
-                it.systemProperty("live.agent", System.getProperty("live.agent") ?: "")
-                it.systemProperty("live.jobs", System.getProperty("live.jobs") ?: "")
-                it.systemProperty("live.only", System.getProperty("live.only") ?: "")
                 it.testLogging.showStandardStreams = System.getProperty("live.agent") != null
             }
         }
@@ -177,6 +194,7 @@ dependencies {
     implementation(libs.androidx.glance.material3)
 
     implementation(libs.okhttp)
+    implementation(libs.okhttp.sse)
     implementation(libs.okhttp.digest)
     implementation(libs.jgit)
     implementation(libs.jgit.ssh) { exclude(group = "org.apache.sshd", module = "sshd-sftp") }

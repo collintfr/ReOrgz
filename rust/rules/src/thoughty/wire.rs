@@ -71,7 +71,6 @@ impl Message {
 
 /// `tokens` is the size of the request, as the server counts it, or 0 if it doesn't say.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-#[cfg_attr(feature = "phone", derive(uniffi::Record))]
 pub struct Reply {
     pub text: String,
     pub calls: Vec<ToolCall>,

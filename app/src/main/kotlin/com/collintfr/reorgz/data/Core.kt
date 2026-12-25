@@ -40,11 +40,11 @@ open class RustJson<T>(name: String, private val write: (T) -> String, private v
 }
 
 object AlarmStateJson : RustJson<AlarmState>("AlarmState", ::writeAlarmState, ::readAlarmState)
-object ChatJson : RustJson<Chat>("Chat", ::writeChat, ::readChat)
 object EntryRefJson : RustJson<EntryRef>("EntryRef", ::writeEntryRef, ::readEntryRef)
 object HealthJson : RustJson<Health>("Health", ::writeHealth, ::readHealth)
 object RemindersJson : RustJson<ReminderSettings>("Reminders", ::writeReminders, ::readReminders)
 object SentReminderJson : RustJson<SentReminder>("SentReminder", ::writeSentReminder, ::readSentReminder)
+object ServerStateJson : RustJson<ServerState>("ServerState", ::writeServerState, ::readServerState)
 object SharedJson : RustJson<Shared>("Shared", ::writeShared, ::readShared)
 object TaskJson : RustJson<ScheduledTask>("Task", ::writeTask, ::readTask)
 object ThoughtyJson : RustJson<ThoughtySettings>("Thoughty", ::writeThoughty, ::readThoughty)
@@ -56,6 +56,7 @@ typealias SavedEntryRef = @Serializable(EntryRefJson::class) EntryRef
 typealias SavedHealth = @Serializable(HealthJson::class) Health
 typealias SavedReminders = @Serializable(RemindersJson::class) ReminderSettings
 typealias SavedSentReminder = @Serializable(SentReminderJson::class) SentReminder
+typealias SavedServerState = @Serializable(ServerStateJson::class) ServerState
 typealias SavedShared = @Serializable(SharedJson::class) Shared
 typealias SavedTask = @Serializable(TaskJson::class) ScheduledTask
 typealias SavedThoughty = @Serializable(ThoughtyJson::class) ThoughtySettings

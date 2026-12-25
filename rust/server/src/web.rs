@@ -12,7 +12,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use futures_util::{Stream, stream};
-use rules::link::{Act, Phone, State};
+use rules::link::{Act, Phone, ServerState};
 use serde_json::json;
 use subtle::ConstantTimeEq;
 use tokio::sync::broadcast::error::RecvError;
@@ -40,7 +40,7 @@ fn problem(status: StatusCode, text: &str) -> Response {
     (status, Json(json!({ "problem": text }))).into_response()
 }
 
-fn answer(result: Result<Arc<State>>) -> Response {
+fn answer(result: Result<Arc<ServerState>>) -> Response {
     match result {
         Ok(state) => Json(&*state).into_response(),
         Err(e) => {

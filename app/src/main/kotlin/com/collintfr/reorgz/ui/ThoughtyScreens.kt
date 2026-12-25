@@ -106,7 +106,7 @@ import com.collintfr.reorgz.core.*
 import com.collintfr.reorgz.data.*
 import com.collintfr.reorgz.alarm.Notifications
 import com.collintfr.reorgz.R
-import com.collintfr.reorgz.agent.PastChat
+import com.collintfr.reorgz.agent.LinkFailure
 import com.collintfr.reorgz.data.Secrets
 import kotlinx.coroutines.launch
 import java.io.File
@@ -116,7 +116,9 @@ import java.time.LocalDateTime
 @Composable
 fun ThoughtyScreen() {
     val ui = LocalUi.current
-    val chat by ui.graph.thoughty.state.collectAsState()
+    val link by ui.graph.thoughty.data.collectAsState()
+    val problem by ui.graph.thoughty.problem.collectAsState()
+    val chat = link.state.chat
     val typing by ui.graph.thoughty.typing.collectAsState()
     val settings by ui.graph.settings.flow.collectAsState()
     val drawer = rememberDrawerState(DrawerValue.Closed)
@@ -131,22 +133,31 @@ fun ThoughtyScreen() {
     val busy = chat.phase == Phase.THINKING
     // Only what arrives while this screen is open counts as new.
     val seen = remember(chat.id) { chat.messages.size to chat.nextId }
-    val ready = settings.thoughty.model.isNotBlank()
+    val ready = settings.server.isNotBlank()
+    // The message on its way to the server.
+    var sending by remember { mutableStateOf("") }
 
-    fun send(event: ChatEvent) {
-        if (event is ChatEvent.Said || event is ChatEvent.SayAgain) follow = true
+    fun send(act: Act, onDone: () -> Unit = {}) {
+        val before = ui.graph.notes.undoCount.value
+        ui.act(act) {
+            onDone()
+            if (act is Act.Approve && ui.graph.notes.undoCount.value > before) ui.sayWithUndo(R.string.changes_saved)
+        }
+    }
+    /** Sends a message. If that fails, the words come back into the box. */
+    fun say(words: String, again: Boolean = false) {
+        follow = true
+        sending = words
         ui.run {
-            val before = ui.graph.notes.undoCount.value
-            ui.graph.thoughty.send(event)
-            if (event is ChatEvent.ApproveMany && ui.graph.notes.undoCount.value > before) ui.sayWithUndo(R.string.changes_saved)
+            try { ui.graph.thoughty.act(if (again) Act.SayAgain(words) else Act.Say(words)) } catch (e: LinkFailure) { if (text.isBlank()) { text = words; editing = again }; if (ui.graph.thoughty.problem.value == null) ui.tell(ui.graph.explain(e)) } finally { sending = "" }
         }
     }
     fun type() = scope.launch { withFrameNanos { }; runCatching { focus.requestFocus() }; keyboard?.show() }
-    fun newChat() { editing = false; follow = true; ui.run { ui.graph.thoughty.fresh() }; scope.launch { drawer.close() }; if (ready) type() }
+    fun newChat() { editing = false; follow = true; ui.act(Act.NewChat); scope.launch { drawer.close() }; if (ready) type() }
 
     // Stay at the end while Thoughty writes, but only if the user hasn't gone up to read.
     val shown = typing.let { t -> remember(t) { visibleText(t) } }
-    LaunchedEffect(turns, shown.length, busy, list.layoutInfo.viewportSize.height) {
+    LaunchedEffect(turns, shown.length, busy, sending, list.layoutInfo.viewportSize.height) {
         if (!follow || list.isScrollInProgress) return@LaunchedEffect
         withFrameNanos { }
         val n = list.layoutInfo.totalItemsCount
@@ -156,7 +167,7 @@ fun ThoughtyScreen() {
     LaunchedEffect(ui.typeNow) { if (ui.typeNow) { ui.typeNow = false; if (ready) type() } }
     BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
 
-    ModalNavigationDrawer({ PastChats(chat.id, ::newChat, { scope.launch { drawer.snapTo(DrawerValue.Closed); ui.go(Place.Tasks) } }) { id -> editing = false; follow = true; ui.run { ui.graph.thoughty.open(id) }; scope.launch { drawer.close() } } }, drawerState = drawer) {
+    ModalNavigationDrawer({ PastChats(chat.id, ::newChat, { scope.launch { drawer.snapTo(DrawerValue.Closed); ui.go(Place.Tasks) } }) { id -> editing = false; follow = true; ui.act(Act.OpenChat(id)); scope.launch { drawer.close() } } }, drawerState = drawer) {
         Page(
             if (chat.kind == ChatKind.TASK) chat.name else stringResource(when (chat.kind) { ChatKind.USER -> R.string.thoughty; ChatKind.REVIEW -> R.string.review_chat; else -> R.string.reminder_chat }), lead = { Press(Icons.Default.Menu, R.string.past_chats) { keyboard?.hide(); scope.launch { drawer.open() } } },
             actions = {
@@ -166,14 +177,17 @@ fun ThoughtyScreen() {
             // The box sits in the page's bottom slot, so a short message never covers it.
             bottom = {
                 Column(Modifier.windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))) {
+                    val trouble = problem?.let { ui.graph.explain(it) } ?: link.state.problem.takeIf { it.isNotBlank() }?.let { stringResource(R.string.server_no_git) }
+                    if (ready && trouble != null) Text(trouble, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     if (chat.from > 0) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Hint(R.string.chat_long, Modifier.weight(1f))
                         TextButton({ newChat() }) { Text(stringResource(R.string.new_chat)) }
                     }
-                    InputBox(text, { text = it }, focus, ready, busy, editing, { editing = false; text = "" }, { send(ChatEvent.Stop) }) {
-                        send(if (editing) ChatEvent.SayAgain(text) else ChatEvent.Said(text, note = "", review = false))
+                    InputBox(text, { text = it }, focus, ready && sending.isEmpty(), busy, editing, { editing = false; text = "" }, { send(Act.Stop) }) {
+                        val (words, again) = text to editing
                         text = ""
                         editing = false
+                        say(words, again)
                     }
                 }
             },
@@ -182,11 +196,11 @@ fun ThoughtyScreen() {
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
                         if (!ready) item { Welcome(Modifier.fillParentMaxSize(), R.string.thoughty_not_ready) { Button({ ui.go(Place.ThoughtySetup) }) { Text(stringResource(R.string.set_up_thoughty)) } } }
-                        else if (turns.isEmpty()) item {
+                        else if (turns.isEmpty() && sending.isEmpty()) item {
                             Welcome(Modifier.fillParentMaxSize(), R.string.thoughty_hello) {
                                 listOf(R.string.try_plan, R.string.try_wake, R.string.try_late, R.string.try_tidy).forEach { t ->
                                     val ask = stringResource(t)
-                                    Surface({ send(ChatEvent.Said(ask, note = "", review = false)) }, Modifier.widthIn(max = 420.dp).fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer) { Text(ask, Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) }
+                                    Surface({ say(ask) }, Modifier.widthIn(max = 420.dp).fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer) { Text(ask, Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) }
                                 }
                             }
                         }
@@ -195,14 +209,15 @@ fun ThoughtyScreen() {
                             val turn = turns[i]
                             val last = i == turns.lastIndex
                             TurnView(
-                                turn, live = last && busy, typing = if (last) shown else "", isNew = { m -> m >= seen.first }, isNewCard = { it >= seen.second }, send = ::send,
+                                turn, live = last && busy, typing = if (last) shown else "", isNew = { m -> m >= seen.first }, isNewCard = { it >= seen.second }, send = { send(it) },
                                 onEdit = if (turn === lastSaid && !busy) ({ text = turn.said!!.text; editing = true; type() }) else null,
-                                onAgain = if (last && lastSaid != null && !busy) ({ send(ChatEvent.SayAgain(lastSaid.said!!.text)) }) else null,
+                                onAgain = if (last && lastSaid != null && !busy) ({ say(lastSaid.said!!.text, again = true) }) else null,
                             )
                         }
-                        if (chat.phase == Phase.FAILED) item {
+                        if (sending.isNotEmpty()) item { Said(sending, null); Live(null) }
+                        if (chat.phase == Phase.FAILED && sending.isEmpty()) item {
                             Text(chat.error.ifBlank { stringResource(R.string.model_problem) }, color = MaterialTheme.colorScheme.error)
-                            TextButton({ send(ChatEvent.Retry) }) { Text(stringResource(R.string.try_again)) }
+                            TextButton({ send(Act.Retry) }) { Text(stringResource(R.string.try_again)) }
                         }
                     }
                     if (!follow && list.canScrollForward) SmallFloatingActionButton({ follow = true; scope.launch { list.scrollToItem(list.layoutInfo.totalItemsCount - 1, 1_000_000) } }, Modifier.align(Alignment.BottomCenter).padding(8.dp), CircleShape) {
@@ -252,7 +267,7 @@ private fun InputBox(text: String, onText: (String) -> Unit, focus: FocusRequest
 private fun com.collintfr.reorgz.data.Store<com.collintfr.reorgz.data.AppSettings>.collectVoice(): Boolean { val s by flow.collectAsState(); return s.thoughty.voiceUrl.isNotBlank() }
 
 @Composable
-private fun TurnView(turn: Turn, live: Boolean, typing: String, isNew: (Int) -> Boolean, isNewCard: (Int) -> Boolean, send: (ChatEvent) -> Unit, onEdit: (() -> Unit)?, onAgain: (() -> Unit)?) = Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
+private fun TurnView(turn: Turn, live: Boolean, typing: String, isNew: (Int) -> Boolean, isNewCard: (Int) -> Boolean, send: (Act) -> Unit, onEdit: (() -> Unit)?, onAgain: (() -> Unit)?) = Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
     val ui = LocalUi.current
     turn.said?.let { Said(it.text, onEdit) }
     if (!live && turn.reasoning().isNotBlank()) Quiet(Icons.Default.Lightbulb, stringResource(R.string.reasoning)) { Hint(turn.reasoning()) }
@@ -270,14 +285,14 @@ private fun TurnView(turn: Turn, live: Boolean, typing: String, isNew: (Int) -> 
     turn.cards.filter { it.status != CardStatus.OPEN }.forEach { ClosedCard(it) }
     turn.cards.filter { it.status == CardStatus.OPEN && it.change != null }.let { open -> if (open.isNotEmpty()) BatchCard(open, isNewCard(open[0].id), send) }
     turn.cards.filter { it.status == CardStatus.OPEN && it.task != null }.forEach { TaskCard(it, isNewCard(it.id), send) }
-    turn.cards.filter { it.status == CardStatus.OPEN && it.question != null }.forEach { c -> QuestionCard(c, isNewCard(c.id)) { send(ChatEvent.Answer(c.id, it)) } }
+    turn.cards.filter { it.status == CardStatus.OPEN && it.question != null }.forEach { c -> QuestionCard(c, isNewCard(c.id)) { send(Act.Answer(c.id, it)) } }
     if (!live && texts.isNotEmpty()) Row {
         SmallPress(Icons.Default.ContentCopy, R.string.copy) { copy(ui, texts.joinToString("\n\n") { it.text }) }
         if (onAgain != null) SmallPress(Icons.Default.Refresh, R.string.try_again, onAgain)
     }
 }
 
-private fun copy(ui: Ui, text: String) {
+fun copy(ui: Ui, text: String) {
     ui.context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("ReOrgz", text))
 }
 
@@ -363,18 +378,18 @@ private fun stepText(s: Step, done: Boolean): String = when (s.look) {
     Look.HELP -> stringResource(if (done) R.string.did_help else R.string.doing_help)
 }
 
-/** The panel with every chat on this phone. */
+/** The panel with every chat. */
 @Composable
 private fun PastChats(now: String, onNew: () -> Unit, onTasks: () -> Unit, onOpen: (String) -> Unit) = ModalDrawerSheet(Modifier.width(310.dp), drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
     val ui = LocalUi.current
-    val chats by ui.graph.thoughty.past.collectAsState()
-    val settings by ui.graph.settings.flow.collectAsState()
+    val link by ui.graph.thoughty.data.collectAsState()
+    val chats = link.state.chats
     var deleting by remember { mutableStateOf<PastChat?>(null) }
     var canceling by remember { mutableStateOf<SentReminder?>(null) }
-    deleting?.let { c -> Ask(stringResource(R.string.delete_chat_title), stringResource(R.string.delete_chat_text), R.string.delete, { deleting = null }) { ui.run { ui.graph.thoughty.delete(c.id) } } }
-    canceling?.let { r -> Ask(stringResource(R.string.cancel_reminder_title), r.text, R.string.cancel_reminder, { canceling = null }) { ui.graph.settings.update { it.copy(coming = it.coming - r) } } }
+    deleting?.let { c -> Ask(stringResource(R.string.delete_chat_title), stringResource(R.string.delete_chat_text), R.string.delete, { deleting = null }) { ui.act(Act.DeleteChat(c.id)) } }
+    canceling?.let { r -> Ask(stringResource(R.string.cancel_reminder_title), r.text, R.string.cancel_reminder, { canceling = null }) { ui.act(Act.CancelReminder(r)) } }
     val today = LocalDate.now()
-    val coming = settings.coming.sortedBy { it.at }
+    val coming = link.state.coming.sortedBy { it.at }
     val groups = chats.groupBy { c ->
         when (c.kind) {
             ChatKind.SCHEDULED, ChatKind.TASK -> R.string.scheduled_chats
@@ -445,7 +460,7 @@ private fun VoiceButton(onWords: (String) -> Unit) {
         working = true
         val s = ui.graph.settings.value.thoughty
         ui.run {
-            runCatching { ui.graph.client.transcribe(s.voiceUrl, ui.graph.secrets[Secrets.VOICE], s.voiceModel, file) }.onSuccess(onWords).onFailure { ui.say(R.string.voice_server_problem) }
+            runCatching { ui.graph.speech.transcribe(s.voiceUrl, ui.graph.secrets[Secrets.VOICE], s.voiceModel, file) }.onSuccess(onWords).onFailure { ui.say(R.string.voice_server_problem) }
             file.delete()
             working = false
         }

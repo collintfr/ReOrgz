@@ -154,6 +154,14 @@ impl Notes {
         Ok(())
     }
 
+    /// Asks the Git server whether a commit would be welcome, without sending one.
+    pub async fn try_push(&self) -> Result<()> {
+        if self.commit().await.is_empty() {
+            self.run(&["commit", "--quiet", "--allow-empty", "--no-verify", "-m", "Try"]).await?;
+        }
+        self.run(&["push", "--quiet", "--dry-run", "origin", &format!("HEAD:refs/heads/{}", self.git.branch)]).await.map(drop)
+    }
+
     /// Reads every notebook. It reads again only the files that changed.
     pub async fn books(&mut self) -> Result<Vec<Notebook>> {
         let list = self.run(&["ls-files", "--stage", "-z"]).await?;

@@ -1,8 +1,5 @@
 # Run Thoughty on your server
 
-> **Not ready for daily use yet.** The app can't connect to this server until its chat window moves over.
-> Until then, Thoughty in the app works as before.
-
 The server runs Thoughty next to your model. It keeps its own copy of your notes and syncs it through the
 same Git repository as the app. Thoughty suggests changes, and nothing changes until you approve. Then the
 server commits and pushes at once.
@@ -11,6 +8,7 @@ You need:
 
 - a Git repository with your notes, which the app already syncs with
 - a model with an OpenAI-compatible address, such as Ollama or llama.cpp
+- **Git** turned on in the app, under Sync, with that same repository
 - a private network between your phone and the server, such as Tailscale
 
 **Keep the server off the open internet.** It doesn't encrypt its traffic, because your private network does.
@@ -52,6 +50,51 @@ You need:
 
        networking.firewall.interfaces.tailscale0.allowedTCPPorts = [ 8630 ];
 
+5. Rebuild your system. Then try the settings, and connect the app:
+
+       sudo reorgz check
+       sudo reorgz pair
+
+   `check` tries the Git repository and the model, and says what to fix. `pair` shows a QR code for the app.
+
+To see what the server does, run `journalctl -u reorgz`. It never writes your notes or messages there.
+
+## Set it up on another Linux
+
+Build it with `nix build .#server`, or with `cargo build --release -p server` in `rust`. It needs `git` and
+OpenSSH. Then run these as the user that will run the server:
+
+    reorgz-server setup   # asks for each setting, tries it and saves it
+    reorgz-server check   # tries the settings again, and says what to fix
+    reorgz-server pair    # shows a QR code that connects the app
+
+`setup` makes the token and the SSH key for you. It can also make a systemd service. It writes this file, which
+you can edit later, to `~/.config/reorgz/settings.toml`:
+
+    listen = "100.64.0.1:8630";   # the server's address in your private network
+         tokenFile = "/var/secrets/reorgz-token";
+         git = {
+           url = "git@example.com:me/notes.git";
+           sshKeyFile = "/var/secrets/reorgz-ssh";
+         };
+         thoughty = {
+           url = "http://127.0.0.1:11434/v1";
+           model = "qwen3:32b";
+           contextTokens = 65536;
+         };
+       };
+
+4. Open the port only for your private network:
+
+       networking.firewall.interfaces.tailscale0.allowedTCPPorts = [ 8630 ];
+
+5. Rebuild your system. Then try the settings, and connect the app:
+
+       sudo reorgz check
+       sudo reorgz pair
+
+   `check` tries the Git repository and the model, and says what to fix. `pair` shows a QR code for the app.
+
 To see what the server does, run `journalctl -u reorgz`. It never writes your notes or messages there.
 
 ## Set it up on another Linux
@@ -76,8 +119,7 @@ Build it with `nix build .#server`, or with `cargo build --release -p server` in
     url = "http://127.0.0.1:11434/v1"
     model = "qwen3:32b"
 
-Start it with `reorgz-server /etc/reorgz/settings.toml`, for example from a systemd service with a user of
-its own. That user must be able to read the secrets.
+To start it without systemd, run `reorgz-server run`. Each command also takes the path of another settings file.
 
 ## Thoughty's settings
 
@@ -94,6 +136,9 @@ its own. That user must be able to read the secrets.
 | `quietFromHour`, `quietToHour` | When Thoughty sends no reminders | 22 to 8 |
 | `remindersPerDay` | The most reminders in one day | 5 |
 
+If you used Thoughty in the app before, open **Settings > Thoughty settings** there. It shows the settings that
+you had changed, ready to copy. Copy your hidden notebooks before you connect.
+
 The server uses its own time zone for "now". Set it to the one where you live.
 
 ## What it does with your notes
@@ -105,6 +150,14 @@ The server uses its own time zone for "now". Set it to the one where you live.
 - It reads and writes only org files and their archives. It ignores hidden files and links.
 - It trusts your Git server's SSH key the first time, and refuses to connect if that key changes later. If you
   expected the change, delete `known_hosts` in the data folder.
+
+## What the app does
+
+- It sends your own edits to the Git repository before each message, so Thoughty sees them.
+- After you approve a change, it gets the change through Git. **Undo** takes it back, like any other edit.
+- It looks at the server a minute after a scheduled task or a review starts, and at each regular sync. Then it
+  tells you what is new. It knows reminders in advance, so they come on time without a network.
+- Without a network, you can still read the open chat.
 
 ## What the app can ask
 
