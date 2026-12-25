@@ -890,7 +890,7 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **What changes:** You can't approve a change to your notes while the server can't reach the Git repository.
 - **Other option:** Keeping the commit and pushing it later. Then the server needs your help with clashes.
 - **To change it later:** Easy
-- **Status:** Waiting for you
+- **Status:** Approved
 
 ### 107. The server runs the normal `git` program
 
@@ -898,7 +898,7 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **Why:** Git's own program is the most tested, and works with every Git server.
 - **Other option:** A Rust library such as `git2`. It needs more code of our own for SSH and for signing in.
 - **To change it later:** Easy
-- **Status:** Waiting for you
+- **Status:** Approved
 
 ### 108. The app connects over HTTP with a token
 
@@ -907,7 +907,7 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **What changes:** The server must never be on the open internet.
 - **Other option:** A certificate of our own, which the app must learn to trust.
 - **To change it later:** Easy. A web server such as Caddy can add encryption in front.
-- **Status:** Waiting for you
+- **Status:** Approved
 
 ### 109. Settings and secrets on the server
 
@@ -916,4 +916,4 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **What changes:** You change the instructions in your NixOS settings, not in the app. You still see and change scheduled tasks in the app.
 - **Other option:** Letting the app change these settings too.
 - **To change it later:** Easy
-- **Status:** Waiting for you
+- **Status:** Approved
