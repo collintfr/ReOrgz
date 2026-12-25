@@ -17,7 +17,7 @@ They then approved 76, which comes last in that section.
 
 They approved [77 to 88](#changes-after-130) for version 1.4.0, and changed 78 and 84.
 
-They approved [92 to 98](#the-move-to-rust), and changed 97.
+They approved [92 to 100](#the-move-to-rust), and changed 97.
 
 ## The ones that affect you most
 
@@ -826,7 +826,7 @@ You approved 92 to 98, and changed 97. They come from your plan to run Thoughty 
 - **What changes:** The Rust copy differs from Kotlin in five small ways. It refuses JSON that breaks the rules, and then Thoughty tells the model to try again. It writes some rare numbers in another form. It refuses a version such as "01.2.3". It can split words with hyphens and unusual marks in another place. Its last year is 262,142, and Kotlin's is 999,999,999.
 - **Other option:** Writing each part by hand to match Kotlin fully.
 - **To change it later:** Easy
-- **Status:** Waiting for you
+- **Status:** Approved
 
 ### 100. Archiving says where the note went
 
@@ -834,4 +834,4 @@ You approved 92 to 98, and changed 97. They come from your plan to run Thoughty 
 - **Why:** The search failed if the notebook has task words of its own, such as `#+TODO: A | B`. The id that Thoughty keeps could then point to another note. The comparison found this. Both copies have the fix.
 - **Other option:** A better search, which could still pick the wrong one of two equal notes.
 - **To change it later:** Easy
-- **Status:** Waiting for you
+- **Status:** Approved
