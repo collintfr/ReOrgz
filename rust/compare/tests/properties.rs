@@ -6,6 +6,8 @@ use std::sync::Arc;
 
 use compare::make::Bytes;
 use orgzly::{Date, Document, Keep, Plan, Property, Side, Time, Timestamp, diff, editing, merge};
+use rules::Notebook;
+use rules::thoughty::{Chat, ChatEffect, ChatEvent, Reply, Settings, Setup, Thoughty, ToolCall};
 
 /// Runs a test on many texts. A failure names the seed that repeats it.
 fn each(runs: u32, test: impl Fn(&mut Bytes)) {
@@ -119,4 +121,56 @@ fn an_archive_heading_can_start_with_a_finished_word() {
     let swept = doc.sweep("home.org", &Default::default(), at(2026, 12, 23, 10));
     assert_eq!(swept.moved, 2);
     assert_eq!(swept.source.entries().iter().map(|e| e.title()).collect::<Vec<_>>(), ["Garden", "tasks", "Pay", "Call"]);
+}
+
+#[test]
+fn archiving_says_where_the_entry_went() {
+    each(3000, |b| {
+        let doc = Document::parse(&b.org());
+        if doc.entries().is_empty() {
+            return;
+        }
+        let i = b.below(doc.entries().len());
+        let done = doc.archive(i, "home.org", None, at(2026, 1, 1, 9));
+        assert!(done.archive.entries()[done.at].property("ARCHIVE_TIME").is_some());
+        let texts = |d: &Document, i: usize| d.subtree_entries(i).iter().skip(1).map(|e| e.text().trim_end().to_owned()).collect::<Vec<_>>();
+        assert_eq!(texts(&done.archive, done.at), texts(&doc, i));
+    });
+}
+
+/// Lets the model answer once with random calls. Returns the chat and what the app must do next.
+fn one_answer(b: &mut Bytes, settings: &Settings, notebooks: &[Notebook]) -> (Chat, Vec<ChatEffect>) {
+    let setup = Setup::default();
+    let thoughty = Thoughty { notebooks, settings, now: at(2026, 1, 1, 9), setup: &setup };
+    let ids: Vec<String> = notebooks.iter().flat_map(|n| (0..n.doc.entries().len()).map(|i| n.entry_ref(i).handle())).collect();
+    let names: Vec<String> = notebooks.iter().map(|n| n.name.clone()).collect();
+    let calls = (0..5).map(|i| {
+        let (name, arguments) = b.call(&ids, &names);
+        ToolCall { id: i.to_string(), name, arguments }
+    });
+    let reply = Reply { calls: calls.collect(), ..Reply::default() };
+    let (chat, _) = thoughty.step(&Chat::default(), ChatEvent::Said { text: "Hi".to_owned(), note: String::new(), review: false });
+    thoughty.step(&chat, ChatEvent::Replied(reply))
+}
+
+#[test]
+fn thoughty_changes_nothing_before_you_approve() {
+    each(3000, |b| {
+        let notebooks = [Notebook { name: "home.org".to_owned(), doc: Document::parse(&b.org()) }];
+        let (_, effects) = one_answer(b, &Settings::default(), &notebooks);
+        // A reminder without a note changes no file, so it needs no approval.
+        assert!(!effects.iter().any(|e| matches!(e, ChatEffect::Write(_) | ChatEffect::Schedule(_))));
+    });
+}
+
+#[test]
+fn the_model_never_sees_a_hidden_notebook() {
+    each(3000, |b| {
+        let secret = Document::parse("* TODO XYZZY\nSCHEDULED: <2026-01-01 Thu>\n** XYZZY\nXYZZY\n");
+        let notebooks = [Notebook { name: "home.org".to_owned(), doc: Document::parse(&b.org()) }, Notebook { name: "secret.org".to_owned(), doc: secret }];
+        let settings = Settings { hidden_notebooks: vec!["secret.org".to_owned()], ..Settings::default() };
+        let (chat, effects) = one_answer(b, &settings, &notebooks);
+        assert!(chat.messages.iter().all(|m| !m.text.contains("XYZZY")));
+        assert!(effects.iter().all(|e| !matches!(e, ChatEffect::CallModel { system, .. } if system.contains("secret"))));
+    });
 }

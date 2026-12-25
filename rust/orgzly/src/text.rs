@@ -8,7 +8,7 @@ pub(crate) const END: &str = r"(?:\r\n|[\n\r\x{85}\x{2028}\x{2029}])?\z";
 /// Any character except a line break. This is `.` in Java.
 pub(crate) const DOT: &str = r"[^\n\r\x{85}\x{2028}\x{2029}]";
 /// `\s` in Java.
-pub(crate) const S: &str = r"[ \t\n\x0B\f\r]";
+pub const S: &str = r"[ \t\n\x0B\f\r]";
 /// `\S` in Java.
 pub(crate) const NOT_S: &str = r"[^ \t\n\x0B\f\r]";
 
@@ -20,9 +20,10 @@ macro_rules! pattern {
 }
 pub(crate) use pattern;
 
-pub(crate) fn compile(source: &str) -> regex::Regex {
+/// Builds a pattern with the rules above.
+pub fn compile(source: &str) -> regex::Regex {
     let full = source.replace("{S}", S).replace("{NOT_S}", NOT_S).replace("{DOT}", DOT).replace("{END}", END);
-    regex::Regex::new(&full).expect("every pattern in this library is fixed and valid")
+    regex::Regex::new(&full).expect("every pattern in this code is fixed and valid")
 }
 
 pub fn is_space(c: char) -> bool {
@@ -33,7 +34,13 @@ pub fn is_blank(text: &str) -> bool {
     text.chars().all(is_space)
 }
 
-fn is_digit(c: char) -> bool {
+/// Kotlin looks at one half of a rare letter at a time, so those don't count as letters.
+pub fn is_letter(c: char) -> bool {
+    pattern!(LETTER, r"\A\p{L}\z");
+    c.is_ascii_alphabetic() || c.len_utf16() == 1 && !c.is_ascii() && LETTER.is_match(c.encode_utf8(&mut [0; 4]))
+}
+
+pub fn is_digit(c: char) -> bool {
     pattern!(DIGIT, r"\A\p{Nd}\z");
     c.is_ascii_digit() || c.len_utf16() == 1 && !c.is_ascii() && DIGIT.is_match(c.encode_utf8(&mut [0; 4]))
 }

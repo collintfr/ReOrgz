@@ -91,9 +91,11 @@ class Document private constructor(val preamble: String, val entries: List<Entry
     fun append(parent: Int?, added: List<Entry>): Document {
         if (added.isEmpty()) return this
         val level = if (parent == null) 1 else entries[parent].level + 1
-        val at = if (parent == null) entries.size else subtree(parent).last + 1
-        return insert(at, added.relevel(level))
+        return insert(end(parent), added.relevel(level))
     }
+
+    /** The place just after everything under [parent], or after the whole file. */
+    fun end(parent: Int?): Int = if (parent == null) entries.size else subtree(parent).last + 1
 
     fun insert(at: Int, added: List<Entry>): Document = splice(at until at, added.map { it.terminated() })
 

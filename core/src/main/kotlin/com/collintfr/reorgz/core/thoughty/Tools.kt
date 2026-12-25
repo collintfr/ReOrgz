@@ -520,9 +520,7 @@ private fun Change.applyNow(notebooks: List<Notebook>, now: LocalDateTime): Appl
         ChangeKind.ARCHIVE -> {
             val target = doc.archiveTarget(found.index, found.notebook.name).fileName
             val done = doc.archive(found.index, found.notebook.name, notebooks.firstOrNull { it.name == target }?.doc, now)
-            // The archive can add a heading of its own, so look for the note from the end.
-            val at = done.archive.entries.indexOfLast { it.title == found.entry.title && it.property("ARCHIVE_TIME") != null }
-            Applied.Done(mapOf(target to done.archive, found.notebook.name to done.source), Shift(found.notebook.name, run, target, at))
+            Applied.Done(mapOf(target to done.archive, found.notebook.name to done.source), Shift(found.notebook.name, run, target, done.at))
         }
         ChangeKind.MOVE -> {
             if (parent != null && parent.notebook == found.notebook.name && found.notebook.find(parent)?.let { it in run } == true) return Applied.Expired

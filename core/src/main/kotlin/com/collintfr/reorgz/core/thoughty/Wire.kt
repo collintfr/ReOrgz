@@ -114,7 +114,7 @@ object Wire {
     }
 
     // Some servers leave the reasoning in the text, between these marks. The last part may still be coming.
-    private val THINK = Regex("""<think>(.*?)(?:</think>|$)""", RegexOption.DOT_MATCHES_ALL)
+    private val THINK = Regex("""<think>(.*?)(?:</think>|\z)""", RegexOption.DOT_MATCHES_ALL)
 
     /** The text without any reasoning in it. */
     fun visible(text: String): String = text.replace(THINK, "").trim()

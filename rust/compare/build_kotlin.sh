@@ -1,14 +1,12 @@
 #!/usr/bin/env bash
-# Compiles the Kotlin org library and the shared rules, with the program that answers cases, into target/kotlin.jar.
+# Compiles both Kotlin modules, with the program that answers cases, into target/kotlin/.
+# KOTLINX holds the kotlinx.serialization libraries, and SERIALIZATION_PLUGIN is the compiler plugin for them.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-core=../core/src/main/kotlin/com/collintfr/reorgz/core
-sources=(
-  ../liborgzly/src/main/kotlin/com/collintfr/orgzly/*.kt compare/kotlin/*.kt
-  "$core"/{Agenda,Alarms,Colors,Links,Notebook}.kt "$core"/recognition/ObjectCategories.kt
-)
-sum=$(cat "${sources[@]}" | sha256sum)
-if [ -f target/kotlin.jar ] && [ "$(cat target/kotlin.sum 2>/dev/null)" = "$sum" ]; then exit 0; fi
-mkdir -p target
-kotlinc "${sources[@]}" -include-runtime -nowarn -d target/kotlin.jar
-echo "$sum" > target/kotlin.sum
+mapfile -t sources < <(find ../liborgzly/src/main/kotlin ../core/src/main/kotlin compare/kotlin -name '*.kt' | sort)
+sum=$(cat "${sources[@]}" "$0" | sha256sum)
+if [ "$(cat target/kotlin/sum 2>/dev/null)" = "$sum" ]; then exit 0; fi
+mkdir -p target/kotlin
+install -m 644 "$KOTLINX"/*.jar target/kotlin/
+kotlinc "${sources[@]}" -include-runtime -nowarn -Xplugin="$SERIALIZATION_PLUGIN" -cp "$(printf '%s:' "$KOTLINX"/*.jar)" -d target/kotlin/answer.jar
+echo "$sum" > target/kotlin/sum

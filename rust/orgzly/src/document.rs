@@ -225,8 +225,13 @@ impl Document {
         if added.is_empty() {
             return self.clone();
         }
-        let (at, level) = parent.map_or((self.entries.len(), 1), |p| (self.subtree(p).end, self.entries[p].level() + 1));
-        self.insert(at, &relevel(added, level))
+        let level = parent.map_or(1, |p| self.entries[p].level() + 1);
+        self.insert(self.end(parent), &relevel(added, level))
+    }
+
+    /// The place just after everything under `parent`, or after the whole file.
+    pub fn end(&self, parent: Option<usize>) -> usize {
+        parent.map_or(self.entries.len(), |p| self.subtree(p).end)
     }
 
     pub fn insert(&self, at: usize, added: &[Entry]) -> Document {

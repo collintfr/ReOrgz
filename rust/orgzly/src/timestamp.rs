@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use crate::text::{pattern, trim};
-use crate::time::{Date, DateTime, MINUTE, Time};
+use crate::time::{Date, DateTime, Time};
 
 const DAY_NAMES: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
@@ -234,19 +234,20 @@ impl Timestamp {
         current
     }
 
-    /// The day a deadline warning starts, or the day a delayed task first shows.
+    /// The day a deadline warning starts, or the day a delayed task first shows. A warning that is
+    /// too long to count starts on the first day there is.
     pub fn warning_date(&self, default_days: i64) -> Date {
         let found = match self.delay {
             None => self.date.plus_days(-default_days),
             Some(d) if d.unit == TimeUnit::Hour => self.start().plus_hours(-i64::from(d.value)).map(|t| t.date),
             Some(d) => add(self.date.at(Time::MIDNIGHT), -i64::from(d.value), d.unit).map(|t| t.date),
         };
-        found.unwrap_or(self.date)
+        found.unwrap_or(Date::FIRST)
     }
 
     fn move_to(&self, target: DateTime) -> Timestamp {
         let end_time = match (self.time, self.end_time) {
-            (Some(time), Some(end)) => Some(end.plus_minutes((target.time.0 - time.0) / MINUTE)),
+            (Some(time), Some(end)) => end.plus_minutes(target.time.minutes_since(time)),
             _ => self.end_time,
         };
         Timestamp { date: target.date, time: self.time.map(|_| target.time), end_time, ..self.clone() }

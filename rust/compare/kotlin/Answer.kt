@@ -3,6 +3,7 @@ import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
+import java.time.DateTimeException
 import java.time.LocalDate
 import java.time.LocalDateTime
 
@@ -84,14 +85,14 @@ fun Answer.edit(a: List<String>) {
                     "archive" -> {
                         val t = doc.archiveTarget(i, c[2])
                         lines += "target: ${t.fileName}$ITEM${t.heading.show()}"
-                        doc.archive(i, c[2], if (c[3] == "new") null else other, now).let { doc = it.source; other = it.archive }
+                        doc.archive(i, c[2], if (c[3] == "new") null else other, now).let { lines += "at: ${it.at}"; doc = it.source; other = it.archive }
                     }
                     "sweep" -> doc.sweep(c[2], mapOf(c[3] to other), now).let {
                         lines += "swept: ${it.moved} ${it.stayed}"
                         it.archives.toSortedMap().forEach { (k, v) -> lines += "file: $k$ITEM${parts(v)}" }
                         doc = it.source
                     }
-                    "restore" -> if (other.entries.isNotEmpty()) other.restore(c[1].toInt() % other.entries.size, doc).let { doc = it.source; other = it.archive }
+                    "restore" -> if (other.entries.isNotEmpty()) other.restore(c[1].toInt() % other.entries.size, doc).let { lines += "at: ${it.at}"; doc = it.source; other = it.archive }
                     else -> error("Unknown step ${c[0]}")
                 }
             }
@@ -191,29 +192,45 @@ fun Answer.letters(from: Int, near: List<String>) = near.forEachIndexed { i, oth
 fun answer(case: List<String>): List<String> {
     if (case[0] != "letters" && !case.all { it.isKnown() }) return listOf("")
     val a = case.drop(1)
-    return Answer().apply {
-        when (case[0]) {
-            "document" -> document(Document.parse(a[1], a[0].keywords()))
-            "edit" -> edit(a)
-            "time" -> time(a)
-            "query" -> query(a)
-            "merge" -> merge(a)
-            "editor" -> editor(a)
-            "diff" -> Diff.lines(a[0], a[1]).forEach { lines += "${it.side.name.lowercase()}: ${it.text}" }
-            "words" -> {
-                add("tag") { Entry.cleanTag(a[0]).show() }
-                add("protect") { Entry.protect(a[0]) }
-                add("lines") { a[0].splitLines().show() }
-            }
-            "notebooks" -> notebooks(a)
-            "agenda" -> agenda(a)
-            "alarms" -> alarms(a)
-            "names" -> names(a[0])
-            "pair" -> add("pair") { pair(a[0], a[1]) }
-            "letters" -> letters(a[0].toInt(), a.drop(1))
-            else -> error("Unknown case ${case[0]}")
+    val answer = Answer()
+    // The rest of a case depends on the step that failed, so "!!" ends it.
+    try { answer.all(case[0], a) } catch (e: DateTimeException) { answer.lines += "!!DateTimeException ${case[0]}" }
+    return answer.lines
+}
+
+private fun Answer.all(kind: String, a: List<String>) {
+    when (kind) {
+        "document" -> document(Document.parse(a[1], a[0].keywords()))
+        "edit" -> edit(a)
+        "time" -> time(a)
+        "query" -> query(a)
+        "merge" -> merge(a)
+        "editor" -> editor(a)
+        "diff" -> Diff.lines(a[0], a[1]).forEach { lines += "${it.side.name.lowercase()}: ${it.text}" }
+        "words" -> {
+            add("tag") { Entry.cleanTag(a[0]).show() }
+            add("protect") { Entry.protect(a[0]) }
+            add("lines") { a[0].splitLines().show() }
         }
-    }.lines
+        "notebooks" -> notebooks(a)
+        "agenda" -> agenda(a)
+        "alarms" -> alarms(a)
+        "names" -> names(a[0])
+        "colors" -> colors(a[0].toInt(), a[1].toInt())
+        "sync" -> sync(a)
+        "update" -> update(a[0], a[1])
+        "ringing" -> ringing(a)
+        "label" -> label(a)
+        "confirm" -> confirm(a)
+        "reason" -> reason(a[0], a[1] == "true", a[2].toInt())
+        "prose" -> prose(a[0])
+        "when" -> whenever(a[0], a[1].moment())
+        "wire" -> wire(a)
+        "chat" -> chat(a)
+        "pair" -> add("pair") { pair(a[0], a[1]) }
+        "letters" -> letters(a[0].toInt(), a.drop(1))
+        else -> error("Unknown case $kind")
+    }
 }
 
 fun main() {

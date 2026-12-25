@@ -1,12 +1,17 @@
 //! Gives the same cases to the Rust library and to the Kotlin library, and compares the answers.
 
 pub mod answer;
+mod chat;
 pub mod make;
+mod parts;
 mod rules;
 
 use std::io::{BufReader, BufWriter, Read, Write};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::LazyLock;
+
+use regex::Regex;
 
 /// The Kotlin library, running in its own process.
 pub struct Kotlin {
@@ -16,10 +21,10 @@ pub struct Kotlin {
 }
 
 impl Kotlin {
-    /// `jar` holds the Kotlin library and `kotlin/Answer.kt`.
-    pub fn start(jar: &str) -> std::io::Result<Kotlin> {
+    /// `jars` is a class path, such as "target/kotlin/*". It holds the Kotlin code and `kotlin/Answer.kt`.
+    pub fn start(jars: &str) -> std::io::Result<Kotlin> {
         let mut child =
-            Command::new("java").args(["-Xss16m", "-XX:+UseSerialGC", "-cp", jar, "AnswerKt"]).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn()?;
+            Command::new("java").args(["-Xss16m", "-XX:+UseSerialGC", "-cp", jars, "AnswerKt"]).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn()?;
         let input = BufWriter::new(child.stdin.take().expect("the input is a pipe"));
         let output = BufReader::new(child.stdout.take().expect("the output is a pipe"));
         Ok(Kotlin { child, input, output })
@@ -55,10 +60,15 @@ impl Drop for Kotlin {
     }
 }
 
+/// A year that only Kotlin can reach, or a step that leads there.
+static FAR: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"[+-](?:[0-9]{6,}-[0-9]{2}-[0-9]{2}|[0-9]{8,}[dw]|[0-9]{7,}m|[0-9]{6,}y)").expect("the pattern is fixed and valid"));
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum Outcome {
     Same,
-    /// Kotlin threw an error for a date past the last year. Rust keeps the old date instead.
+    /// The case goes past the last year: 262,142 in Rust and 999,999,999 in Kotlin, which then
+    /// throws an error. Rust keeps the old date instead.
     PastLastYear,
     Different(String),
 }
@@ -76,6 +86,10 @@ pub fn compare(kotlin: &mut Kotlin, case: &[String]) -> Outcome {
         let (m, t) = (mine.get(i), theirs.get(i));
         if m == t || unknown(t) {
             continue;
+        }
+        // Everything after a year that Rust can't reach can differ.
+        if t.into_iter().chain(case).any(|t| FAR.is_match(t)) && mine[0] != "Rust panicked" {
+            return Outcome::PastLastYear;
         }
         let past = |t: &&String| t.starts_with("!DateTimeException") || t.starts_with("!!DateTimeException");
         if let (Some(_), Some(t)) = (m, t.filter(past))

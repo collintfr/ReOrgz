@@ -789,7 +789,7 @@ You approved 92 to 98, and changed 97. They come from your plan to run Thoughty 
 
 ### 95. Strange input never stops the Rust library
 
-- **Choice:** If a repeat would pass the year 999,999,999, the date stays as it is. A search reads at most 1,500 brackets inside each other and ignores the rest. The Kotlin library can stop with an error in both cases.
+- **Choice:** If a repeat would pass the last year, the date stays as it is. A search reads at most 1,500 brackets inside each other and ignores the rest. The Kotlin library can stop with an error in both cases.
 - **Why:** The server must keep running, whatever a file or a model sends it.
 - **Other option:** Passing an error to every caller, for cases that no real note has.
 - **To change it later:** Easy
@@ -818,3 +818,20 @@ You approved 92 to 98, and changed 97. They come from your plan to run Thoughty 
 - **Other option:** Refusing such a heading.
 - **To change it later:** Easy
 - **Status:** Approved
+
+### 99. The Rust code uses well-known libraries where it can
+
+- **Choice:** Libraries read JSON (`serde_json`), count dates (`chrono`), compare versions (`semver`), measure how alike two words are (`strsim`) and find words and sentences (`icu_segmenter`). Code of our own stays only where a result must match org or the Kotlin copy exactly, such as the org parser, the merge and the way dates print.
+- **Why:** You asked for this. Many people test these libraries, so we have less code to check.
+- **What changes:** The Rust copy differs from Kotlin in five small ways. It refuses JSON that breaks the rules, and then Thoughty tells the model to try again. It writes some rare numbers in another form. It refuses a version such as "01.2.3". It can split words with hyphens and unusual marks in another place. Its last year is 262,142, and Kotlin's is 999,999,999.
+- **Other option:** Writing each part by hand to match Kotlin fully.
+- **To change it later:** Easy
+- **Status:** Waiting for you
+
+### 100. Archiving says where the note went
+
+- **Choice:** The archive step now gives the exact place of the note in the archive. Before, Thoughty searched the archive for its title.
+- **Why:** The search failed if the notebook has task words of its own, such as `#+TODO: A | B`. The id that Thoughty keeps could then point to another note. The comparison found this. Both copies have the fix.
+- **Other option:** A better search, which could still pick the wrong one of two equal notes.
+- **To change it later:** Easy
+- **Status:** Waiting for you

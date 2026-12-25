@@ -1,6 +1,8 @@
 //! Turns bytes into a case. Random bytes give random cases. A fuzzer can also change the bytes one
 //! at a time to reach new code. When the bytes run out, every choice takes its first option.
 
+mod thoughty;
+
 use crate::answer::{ITEM, PART, show};
 
 pub struct Bytes<'a>(pub &'a [u8]);
@@ -402,7 +404,7 @@ impl Bytes<'_> {
         text
     }
 
-    fn org(&mut self) -> String {
+    pub fn org(&mut self) -> String {
         let end = self.of(&["\n", "\n", "\n", "\r\n"]);
         let mut text = String::new();
         for _ in 0..self.below(4) {
@@ -724,7 +726,8 @@ impl Bytes<'_> {
 
     pub fn case(&mut self) -> Vec<String> {
         let own = |parts: &[&str]| parts.iter().map(|p| p.to_string()).collect::<Vec<_>>();
-        match self.below(24) {
+        match self.below(36) {
+            24.. => self.thoughty_case(),
             16.. => self.rules_case(),
             0..=2 => vec!["document".to_owned(), self.keywords(), self.text()],
             3..=7 => {

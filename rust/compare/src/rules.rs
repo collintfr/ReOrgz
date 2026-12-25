@@ -10,7 +10,7 @@ use rules::{
 
 use crate::answer::{ITEM, PART, date, list, listed, moment, name, or_null, read, show};
 
-fn notebooks(a: &[String]) -> Vec<Notebook> {
+pub(crate) fn notebooks(a: &[String]) -> Vec<Notebook> {
     a.chunks(2).map(|c| Notebook { name: c[0].clone(), doc: Document::parse(&c[1]) }).collect()
 }
 
@@ -91,7 +91,7 @@ pub fn agenda(out: &mut Vec<String>, a: &[String]) {
     }
 }
 
-const STYLES: [NotifyStyle; 5] = [NotifyStyle::Silent, NotifyStyle::Standard, NotifyStyle::Persistent, NotifyStyle::Nag, NotifyStyle::Alarm];
+pub(crate) const STYLES: [NotifyStyle; 5] = [NotifyStyle::Silent, NotifyStyle::Standard, NotifyStyle::Persistent, NotifyStyle::Nag, NotifyStyle::Alarm];
 
 fn ring(r: &Ring) -> String {
     let at = |t: orgzly::DateTime| format!("{}T{}", t.date, t.time);
@@ -120,6 +120,7 @@ pub fn rings(out: &mut Vec<String>, a: &[String]) {
         rules: a[2].split(ITEM).filter(|r| !r.is_empty()).map(rule).collect(),
         snooze_minutes: p[7].parse().unwrap(),
         sound: "bell".to_owned(),
+        ..ReminderSettings::default()
     };
     let all = notebooks(&a[4..]);
     out.push(format!("rings: {}", listed(alarms::build(&all, after, &settings, a[1].parse().unwrap()).iter().map(ring))));

@@ -140,6 +140,8 @@ pub struct ArchiveTarget {
 pub struct Archived {
     pub source: Document,
     pub archive: Document,
+    /// The new place of the entry, in the file that it moved to.
+    pub at: usize,
 }
 
 /// `archives` holds each archive file that changed. `stayed` counts finished entries with open tasks inside.
@@ -240,8 +242,9 @@ impl Document {
                 result.entries().len() - 1
             })
         });
+        let at = result.end(parent);
         result = result.append(parent, &moved);
-        Archived { source: if same_file { result.clone() } else { source }, archive: result }
+        Archived { source: if same_file { result.clone() } else { source }, archive: result, at }
     }
 
     /// Moves every finished entry into its archive. One that still holds an open task stays.
@@ -283,7 +286,7 @@ impl Document {
         let parent = wanted.and_then(|path| (0..notebook.entries().len()).find(|&i| notebook.path(i) == path));
         let mut moved = self.subtree_entries(index).to_vec();
         moved[0] = ARCHIVE_PROPS.iter().fold(root.clone(), |e, name| e.with_property(name, None));
-        Archived { source: notebook.append(parent, &moved), archive: self.remove(index) }
+        Archived { source: notebook.append(parent, &moved), archive: self.remove(index), at: notebook.end(parent) }
     }
 }
 

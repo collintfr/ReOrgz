@@ -35,13 +35,14 @@ Run every command through it:
 
 Add tools to `flake.nix`, not to your machine. Add Kotlin and Android libraries to
 `gradle/libs.versions.toml`, and Rust libraries to the `Cargo.toml` that needs them.
+Use a well-kept library before you write your own code.
 
 ## 3. Keep logic pure
 
 - `:liborgzly` parses and edits org text. `:core` makes decisions. Both are pure Kotlin.
-- `rust/orgzly` is the Rust copy of `:liborgzly`, and `rust/rules` is the copy of the agenda, alarms
-  and links in `:core`. The server will use them, and later the app. Until the app does, change both
-  copies together. `nix run .#compare` checks that they match.
+- `rust/orgzly` is the Rust copy of `:liborgzly`, and `rust/rules` is the Rust copy of `:core`. The
+  server will use them, and later the app. Until the app does, change both copies together. `nix run
+  .#compare` checks that they match.
 - `:app` is a thin outer layer. It reads files, calls the network and talks to Android.
 - Pure code takes the time and random values as inputs. `./gradlew checkPurity` checks this.
 - A decision that needs a test belongs in `:core` or `:liborgzly`, not in `:app`.

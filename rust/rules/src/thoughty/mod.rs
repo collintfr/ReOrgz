@@ -1,0 +1,277 @@
+//! Thoughty's rules: chats, suggestions and scheduled tasks. [`Thoughty::step`] is the way in.
+
+mod agent;
+mod change;
+mod effect;
+mod guide;
+mod ids;
+mod preview;
+pub mod prose;
+mod tasks;
+pub mod tools;
+mod turn;
+pub mod when;
+pub mod wire;
+
+use orgzly::DateTime;
+
+pub use agent::{Thoughty, last_words, place_reminder, reminder_chat, review_chat, task_chat};
+pub use change::{Change, ChangeKind, Done, Refused};
+pub use effect::{Effect, Reminding};
+pub use guide::{REMINDERS, SOUNDS, STOPS, Setup, TOPICS, help};
+pub use ids::{IdBook, KnownId, Shift, follow, refresh};
+pub use preview::{Preview, Values};
+pub use tasks::{ScheduledTask, TaskChange, with};
+pub use turn::{Look, Step, Turn, step, turns};
+pub use wire::{Message, Reply, Role, ToolCall};
+
+use crate::notebook::EntryRef;
+
+pub const DEFAULT_INSTRUCTIONS: &str = "Help me plan my days and keep my notes in order. Be brief and practical. \
+    Put new entries in the notebook and under the heading that fit best. \
+    Suggest a date only if I give one or if it's clear from what I say.";
+pub const DEFAULT_REVIEW: &str = "Look at my late tasks, my tasks with no date, and the next two weeks. \
+    Suggest new dates for late tasks. Ask me about tasks that look stuck. \
+    Suggest archiving tasks that I finished a while ago. Send at most five suggestions.";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Settings {
+    pub url: String,
+    pub model: String,
+    pub instructions: String,
+    pub review_prompt: String,
+    pub hidden_notebooks: Vec<String>,
+    pub quiet_from_hour: u32,
+    pub quiet_to_hour: u32,
+    pub reminders_per_day: usize,
+    /// Days between reviews. 0 turns reviews off.
+    pub review_every_days: u32,
+    pub review_hour: u32,
+    /// How many times the model may look things up for one request.
+    pub max_steps: u32,
+    /// The most tokens that the model can hold: the instructions, the chat and its answer.
+    pub context_tokens: i32,
+    /// The most tokens for one turn: a message, and all that Thoughty reads and writes to answer it.
+    pub turn_tokens: i32,
+    pub voice_url: String,
+    pub voice_model: String,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            url: "https://openrouter.ai/api/v1".to_owned(),
+            model: String::new(),
+            instructions: DEFAULT_INSTRUCTIONS.to_owned(),
+            review_prompt: DEFAULT_REVIEW.to_owned(),
+            hidden_notebooks: Vec::new(),
+            quiet_from_hour: 22,
+            quiet_to_hour: 8,
+            reminders_per_day: 5,
+            review_every_days: 0,
+            review_hour: 18,
+            max_steps: 16,
+            context_tokens: 32_768,
+            turn_tokens: 16_384,
+            voice_url: String::new(),
+            voice_model: "whisper-1".to_owned(),
+        }
+    }
+}
+
+impl Settings {
+    /// The tokens for a request. The rest of the context is for the answer.
+    pub fn room(&self) -> i32 {
+        self.context_tokens - (self.context_tokens / 4).min(8192)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CardStatus {
+    Open,
+    Approved,
+    Rejected,
+    Expired,
+    Canceled,
+}
+
+/// What a card asks the user.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Asks {
+    Change(Change),
+    Task(TaskChange),
+    Question { text: String, choices: Vec<String> },
+}
+
+/// A suggestion or a question that waits for the user.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Card {
+    pub id: usize,
+    pub call_id: String,
+    pub asks: Asks,
+    pub status: CardStatus,
+    pub answer: String,
+    pub created: DateTime,
+    /// Suggestions from one request share a number, so the user can approve them together.
+    pub request: u32,
+}
+
+impl Card {
+    fn change(&self) -> Option<&Change> {
+        if let Asks::Change(change) = &self.asks { Some(change) } else { None }
+    }
+
+    fn is_question(&self) -> bool {
+        matches!(self.asks, Asks::Question { .. })
+    }
+
+    /// Points a suggestion at notes that moved.
+    fn point_to(&mut self, place: impl Fn(&EntryRef) -> EntryRef) {
+        let Asks::Change(c) = &mut self.asks else { return };
+        c.target = c.target.as_ref().map(&place);
+        c.parent = c.parent.as_ref().map(&place);
+        let stays = matches!(c.kind, ChangeKind::Update | ChangeKind::Delete | ChangeKind::Archive);
+        if let Some(home) = if stays { &c.target } else { &c.parent } {
+            c.notebook = home.notebook.clone();
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    Ready,
+    Thinking,
+    Failed,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SentReminder {
+    pub text: String,
+    pub at: DateTime,
+}
+
+/// Who started a chat: the user, a regular review, a reminder that came due, or a scheduled task.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChatKind {
+    User,
+    Review,
+    Scheduled,
+    Task,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Chat {
+    pub messages: Vec<Message>,
+    pub cards: Vec<Card>,
+    pub phase: Phase,
+    pub error: String,
+    pub steps: u32,
+    pub next_id: usize,
+    pub native_tools: bool,
+    pub reminders: Vec<SentReminder>,
+    pub request: u32,
+    /// Names the chat's file. Empty until the first message.
+    pub id: String,
+    pub last: Option<DateTime>,
+    pub ids: Vec<KnownId>,
+    pub kind: ChatKind,
+    /// The name of the scheduled task that made this chat.
+    pub name: String,
+    /// The first message that the model still gets.
+    pub from: usize,
+    /// Characters in one token. The server's own counts correct this first guess.
+    pub per_token: f64,
+}
+
+impl Default for Chat {
+    fn default() -> Self {
+        Chat {
+            messages: Vec::new(),
+            cards: Vec::new(),
+            phase: Phase::Ready,
+            error: String::new(),
+            steps: 0,
+            next_id: 1,
+            native_tools: true,
+            reminders: Vec::new(),
+            request: 0,
+            id: String::new(),
+            last: None,
+            ids: Vec::new(),
+            kind: ChatKind::User,
+            name: String::new(),
+            from: 0,
+            per_token: 3.0,
+        }
+    }
+}
+
+impl Chat {
+    pub fn tokens(&self, characters: usize) -> i32 {
+        (characters as f64 / self.per_token) as i32
+    }
+
+    /// The first thing the user said, or the reminder that started the chat.
+    pub fn title(&self) -> &str {
+        if !self.name.is_empty() {
+            return &self.name;
+        }
+        let role = if self.kind == ChatKind::Scheduled { Role::Assistant } else { Role::User };
+        self.messages.iter().find(|m| m.role == role && !m.hidden).map_or("", |m| &m.text)
+    }
+
+    pub fn open_cards(&self) -> impl Iterator<Item = &Card> {
+        self.cards.iter().filter(|c| c.status == CardStatus::Open)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum ChatEvent {
+    /// `note` is extra text for the model that doesn't show in the chat. A message from the user
+    /// cancels the open cards, but a `review` keeps them.
+    Said {
+        text: String,
+        note: String,
+        review: bool,
+    },
+    /// Takes back the last message and its answer, and sends this text in its place.
+    SayAgain(String),
+    Replied(Reply),
+    Failed(String),
+    /// The service says that this model can't call tools.
+    NoToolSupport,
+    /// The user approves. `edited` replaces the suggested org text.
+    Approve {
+        card: usize,
+        edited: Option<String>,
+    },
+    /// Approves several suggestions in one step, each with its edited text, if any.
+    ApproveMany {
+        approve: Vec<(usize, Option<String>)>,
+        reject: Vec<usize>,
+    },
+    Reject {
+        card: usize,
+        reason: String,
+    },
+    Answer {
+        card: usize,
+        text: String,
+    },
+    Stop,
+    Retry,
+    Clear,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum ChatEffect {
+    CallModel {
+        system: String,
+        messages: Vec<Message>,
+        native_tools: bool,
+    },
+    /// The only effect that writes notes. It comes only after the user approves.
+    Write(Done),
+    Remind(SentReminder),
+    Schedule(TaskChange),
+}

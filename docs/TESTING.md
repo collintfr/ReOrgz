@@ -50,8 +50,8 @@ This plants small bugs in the code and runs the tests. Look at
     nix run .#compare -- 1000000 7   # a million cases, from seed 7
     nix run .#fuzz                   # runs until you stop it
 
-Both give the same files, edits, merges, searches and settings to the two copies, and compare every
-result. The first also checks every Unicode letter. It prints the smallest case that differs. The
+Both give the same files, edits, merges, searches, settings, alarms and chats to the two copies, and
+compare every result. The first also checks every Unicode letter. It prints the smallest case that differs. The
 same seed gives the same cases.
 
 The second is a fuzzer. It changes cases that reach new code, so it finds rarer problems. Run it for
@@ -62,9 +62,18 @@ there as `timeout-…`, and often means that the code never ends. To see what is
 
     cargo run --release -p compare --example show -- <file>
 
-To add a new kind of case, change `make.rs`, `answer.rs` and `Answer.kt` in `rust/compare`, or `rules.rs` and
-`Rules.kt` for the agenda, alarms and links. Then plant
-a bug in the Rust code, and check that the comparison finds it.
+To add a new kind of case, change `make.rs` in `rust/compare` and one of these pairs. Then plant a bug in the
+Rust code, and check that the comparison finds it.
+
+| Rust | Kotlin | What it covers |
+|---|---|---|
+| `answer.rs` | `Answer.kt` | Org text |
+| `rules.rs` | `Rules.kt` | The agenda, alarm times and links |
+| `parts.rs` | `Parts.kt` | Ringing, sync, updates, colors and the camera's results |
+| `chat.rs` | `Chat.kt` | Thoughty |
+
+Two differences are on purpose, so the comparison leaves them out: JSON that breaks the rules, and dates past
+the year 262,142. Decision 99 lists the rest.
 
 ## Pictures of every screen
 

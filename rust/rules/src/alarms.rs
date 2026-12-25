@@ -9,12 +9,15 @@ use orgzly::{DateTime, Entry, Time, Timestamp};
 use crate::agenda::DateKind;
 use crate::notebook::{EntryRef, Notebook};
 use crate::objects;
+use crate::ringing::WaysOut;
 
 /// Tags that ReOrgz acts on.
 pub const ALARM: &str = "alarm";
 pub const NOTIFY: &str = "notify";
 pub const NAG: &str = "nag";
 pub const SILENT: &str = "silent";
+
+pub const TAGS: [&str; 4] = [ALARM, NOTIFY, NAG, SILENT];
 
 /// Properties that ReOrgz acts on.
 pub const ALARM_AT: &str = "ALARM_AT";
@@ -26,7 +29,7 @@ pub const ALARM_DAYS: &str = "ALARM_DAYS";
 /// Turns an alarm off and keeps its settings.
 pub const ALARM_OFF: &str = "ALARM_OFF";
 
-const DAYS: [&str; 7] = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
+pub(crate) const DAYS: [&str; 7] = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
 /// An alarm on chosen days looks this many repeats ahead.
 const MOST_TRIES: usize = 400;
 
@@ -106,8 +109,31 @@ pub struct ReminderSettings {
     pub style: NotifyStyle,
     pub lead_minutes: Vec<i32>,
     pub rules: Vec<NotifyRule>,
+    pub nag_minutes: i32,
     pub snooze_minutes: i32,
     pub sound: String,
+    /// When the summary of the day comes, if the user wants one.
+    pub summary: Option<Time>,
+    pub ways_out: WaysOut,
+}
+
+impl Default for ReminderSettings {
+    fn default() -> Self {
+        ReminderSettings {
+            all_day_time: Time::new(9, 0).expect("9:00 is a time"),
+            remind_scheduled: true,
+            remind_deadlines: true,
+            remind_events: true,
+            style: NotifyStyle::Standard,
+            lead_minutes: vec![0],
+            rules: Vec::new(),
+            nag_minutes: 10,
+            snooze_minutes: 10,
+            sound: "gentle_guitar".to_owned(),
+            summary: None,
+            ways_out: WaysOut::default(),
+        }
+    }
 }
 
 /// One alarm or notification at a set time.
@@ -176,7 +202,12 @@ pub fn parse_days(text: &str) -> BTreeSet<usize> {
 
 /// Returns `None` for every day, which needs no property.
 pub fn format_days(days: &BTreeSet<usize>) -> Option<String> {
-    if days.is_empty() || days.len() == 7 { None } else { Some(days.iter().map(|&d| &DAYS[d][..3]).collect::<Vec<_>>().join(" ")) }
+    if days.is_empty() || days.len() == 7 { None } else { Some(day_words(days)) }
+}
+
+/// The days in short, such as "mon fri".
+pub(crate) fn day_words(days: &BTreeSet<usize>) -> String {
+    days.iter().map(|&d| &DAYS[d][..3]).collect::<Vec<_>>().join(" ")
 }
 
 fn dates(e: &Entry, has_alarm: bool, s: &ReminderSettings) -> Vec<(DateKind, Timestamp)> {

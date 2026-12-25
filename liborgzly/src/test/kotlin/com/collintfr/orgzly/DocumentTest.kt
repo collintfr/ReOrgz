@@ -89,7 +89,7 @@ class DocumentTest {
         val i = n % doc.entries.size
         val done = doc.archive(i, "home.org", null, now)
         assertEquals(doc.entries.size, done.source.entries.size + done.archive.entries.size)
-        val root = done.archive.entries.first()
+        val root = done.archive.entries[done.at]
         assertEquals(1, root.level)
         assertEquals("home.org", root.archivedFrom)
         assertEquals("2026-12-23 Wed 10:00", root.property("ARCHIVE_TIME"))

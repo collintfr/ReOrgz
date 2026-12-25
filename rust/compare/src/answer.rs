@@ -14,7 +14,7 @@ use orgzly::text::{
 };
 use orgzly::{Date, DateTime, Document, Entry, Heading, Keep, Keywords, Plan, Query, Side, Time, TimeRange, Timestamp, Way, diff, merge};
 
-use crate::rules;
+use crate::{chat, parts, rules};
 
 pub const ITEM: &str = "\u{1}";
 pub const PART: &str = "\u{2}";
@@ -142,6 +142,7 @@ fn edit(out: &mut Vec<String>, a: &[String]) {
                 let t = doc.archive_target(i, c[2]);
                 out.push(format!("target: {}{ITEM}{}", t.file_name, show(t.heading)));
                 let result = doc.archive(i, c[2], (c[3] != "new").then_some(&other), now);
+                out.push(format!("at: {}", result.at));
                 (doc, other) = (result.source, result.archive);
             }
             "sweep" => {
@@ -155,6 +156,7 @@ fn edit(out: &mut Vec<String>, a: &[String]) {
             "restore" => {
                 if !other.entries().is_empty() {
                     let result = other.restore(n % other.entries().len(), &doc);
+                    out.push(format!("at: {}", result.at));
                     (doc, other) = (result.source, result.archive);
                 }
             }
@@ -328,6 +330,17 @@ pub fn answer(case: &[String]) -> Vec<String> {
         "names" => rules::names(&mut out, &a[0]),
         "pair" => out.push(format!("pair: {}", pair(&a[0], &a[1]))),
         "letters" => letters(&mut out, a[0].parse().unwrap(), a.len() as u32 - 1),
+        "colors" => parts::colors(&mut out, a[0].parse().unwrap(), a[1].parse().unwrap()),
+        "sync" => parts::sync(&mut out, a),
+        "update" => parts::update(&mut out, &a[0], &a[1]),
+        "ringing" => parts::ringing(&mut out, a),
+        "label" => parts::label(&mut out, a),
+        "confirm" => parts::confirm(&mut out, a),
+        "reason" => parts::reason(&mut out, &a[0], a[1] == "true", a[2].parse().unwrap()),
+        "prose" => chat::prose(&mut out, &a[0]),
+        "when" => chat::whenever(&mut out, &a[0], moment(&a[1])),
+        "wire" => chat::wire(&mut out, a),
+        "chat" => chat::chat(&mut out, a),
         kind => panic!("Unknown case {kind}"),
     }
     out

@@ -63,7 +63,7 @@ fn main() -> ExitCode {
                     let mut found = Vec::new();
                     for i in (thread..cases).step_by(threads as usize) {
                         let mut state = seed.wrapping_mul(0x0100_0000_01b3).wrapping_add(i);
-                        let bytes: Vec<u8> = (0..150).flat_map(|_| random(&mut state).to_le_bytes()).collect();
+                        let bytes: Vec<u8> = (0..300).flat_map(|_| random(&mut state).to_le_bytes()).collect();
                         let case = Bytes(&bytes).case();
                         let count = kinds.entry(case[0].clone()).or_default();
                         count.0 += 1;

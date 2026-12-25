@@ -122,7 +122,8 @@ private fun Document.archiveHeading(heading: String): (Entry) -> Boolean {
 private val ARCHIVE_PROPS =
     listOf("ARCHIVE_TIME", "ARCHIVE_FILE", "ARCHIVE_OLPATH", "ARCHIVE_CATEGORY", "ARCHIVE_TODO", "ARCHIVE_ITAGS")
 
-data class Archived(val source: Document, val archive: Document)
+/** [at] is the new place of the entry, in the file that it moved to. */
+data class Archived(val source: Document, val archive: Document, val at: Int)
 
 /** Moves an entry and its children into the archive, and records where they came from. */
 fun Document.archive(index: Int, fileName: String, archive: Document?, now: LocalDateTime): Archived {
@@ -149,8 +150,9 @@ fun Document.archive(index: Int, fileName: String, archive: Document?, now: Loca
             result.entries.lastIndex
         }
     }
+    val at = result.end(parent)
     result = result.append(parent, moved)
-    return if (sameFile) Archived(result, result) else Archived(source, result)
+    return Archived(if (sameFile) result else source, result, at)
 }
 
 /** [archives] holds each archive file that changed. [stayed] counts finished entries with open tasks inside. */
@@ -189,6 +191,7 @@ fun Document.restore(index: Int, notebook: Document): Archived {
     return Archived(
         source = notebook.append(parent, listOf(clean) + subtreeEntries(index).drop(1)),
         archive = remove(index),
+        at = notebook.end(parent),
     )
 }
 

@@ -5,9 +5,9 @@ use std::collections::HashMap;
 use orgzly::text::trim_end;
 use orgzly::{Document, Entry};
 
-const ARCHIVE_ENDING: &str = "_archive";
-/// The colors that a notebook can have. The names go into the org file.
-pub const COLORS: [&str; 10] = ["red", "orange", "yellow", "lime", "green", "teal", "blue", "violet", "pink", "gray"];
+use crate::colors::NOTEBOOKS;
+
+pub(crate) const ARCHIVE_ENDING: &str = "_archive";
 
 /// An org file. `name` is its path inside the notebooks folder, such as "home/bills.org".
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -51,7 +51,7 @@ impl Notebook {
 
     /// The color that the user picked.
     pub fn color(&self) -> Option<String> {
-        self.doc.setting("REORGZ_COLOR").map(str::to_lowercase).filter(|c| COLORS.contains(&c.as_str()))
+        self.doc.setting("REORGZ_COLOR").map(str::to_lowercase).filter(|c| NOTEBOOKS.iter().any(|n| n.0 == c))
     }
 
     /// The icon that the user picked.
