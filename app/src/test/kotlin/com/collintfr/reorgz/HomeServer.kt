@@ -1,0 +1,71 @@
+package com.collintfr.reorgz
+
+import com.collintfr.reorgz.core.Pairing
+import com.collintfr.reorgz.data.GitSettings
+import com.collintfr.reorgz.sync.Service
+import com.collintfr.reorgz.core.Trigger
+import kotlinx.coroutines.runBlocking
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import java.io.File
+import java.net.ServerSocket
+import java.net.Socket
+
+/** The real server on this computer, with a real Git repository. Only its model is a stand-in. */
+class HomeServer(private val folder: File) : AutoCloseable {
+    val model = MockWebServer().apply { start() }
+    val repo = File(folder, "notes.git")
+    val token = "a-long-token-for-this-test-only"
+    private val port = ServerSocket(0).use { it.localPort }
+    val pairing = Pairing("http://127.0.0.1:$port", token)
+    private var program: Process? = null
+
+    fun git(vararg command: String): String {
+        val run = ProcessBuilder("git", *command).directory(repo).redirectErrorStream(true).start()
+        return run.inputStream.bufferedReader().readText().also { check(run.waitFor() == 0) { it } }
+    }
+
+    /** Shares the notes on the phone through a new repository, and starts the server with it. */
+    fun start(graph: Graph, address: String = model.url("/v1").toString(), name: String = "test") {
+        repo.mkdirs()
+        git("init", "-q", "--bare", "-b", "main")
+        graph.settings.update { it.copy(git = GitSettings(on = true, url = repo.path)) }
+        runBlocking { graph.notes.reload(); graph.syncer.run(Trigger.YOU, Service.GIT) }
+        File(folder, "token").writeText(token)
+        File(folder, "settings.toml").writeText("""
+            listen = "127.0.0.1:$port"
+            data = "$folder/data"
+            tokenFile = "$folder/token"
+            [git]
+            url = "$repo"
+            [thoughty]
+            url = "$address"
+            model = "$name"
+        """.trimIndent())
+        run()
+    }
+
+    fun run() {
+        val log = File(folder, "log")
+        val server = ProcessBuilder(System.getProperty("server"), "run", "$folder/settings.toml").redirectErrorStream(true).redirectOutput(log).start()
+        program = server
+        repeat(200) {
+            if (runCatching { Socket("127.0.0.1", port).close() }.isSuccess) return
+            check(server.isAlive) { log.readText() }
+            Thread.sleep(50)
+        }
+        error("The server didn't start. ${log.readText()}")
+    }
+
+    fun stop() { program?.destroy(); program?.waitFor() }
+
+    /** Sets the model's next answer. */
+    fun says(text: String = "", vararg calls: String) {
+        val delta = listOfNotNull(""""content":${kotlinx.serialization.json.JsonPrimitive(text)}""", """"tool_calls":[${calls.joinToString(",")}]""".takeIf { calls.isNotEmpty() })
+        model.enqueue(MockResponse.Builder().addHeader("Content-Type", "text/event-stream").body("data: {\"choices\":[{\"delta\":{${delta.joinToString(",")}}}]}\n\ndata: [DONE]\n\n").build())
+    }
+
+    fun heard(): String = checkNotNull(model.takeRequest(10, java.util.concurrent.TimeUnit.SECONDS)) { "The model got no message" }.body!!.utf8()
+
+    override fun close() { stop(); model.close() }
+}

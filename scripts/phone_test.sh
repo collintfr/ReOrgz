@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests the app on an Android emulator. It has two parts:
-#   app    a model at home and an update. GitHub runs this on every push.
+#   app    a server at home and an update. GitHub runs this on every push.
 #   alarm  an alarm, a restart, and another alarm. GitHub runs this once a week.
 # Without a part, it runs both.
 set -euo pipefail
@@ -22,9 +22,9 @@ run youPickAFolder || { adb exec-out screencap -p > build/phone/pick-a-folder.pn
 adb shell cat $folder/home.org | grep "DONE Buy milk"
 adb shell "cat '$folder/sub/made here.org'" | grep "From the app"
 if [ "$part" != alarm ]; then
-  python3 scripts/home_model.py & server=$!
+  python3 scripts/home_server.py & server=$!
   trap 'kill $server' EXIT
-  run aModelAtHomeAnswers || { adb exec-out screencap -p > build/phone/chat.png; exit 1; }
+  run yourServerAnswers || { adb exec-out screencap -p > build/phone/chat.png; exit 1; }
   # An install over the old app stops the test, so compare the install times instead.
   installed() { adb shell dumpsys package $app | grep -m1 lastUpdateTime; }
   adb shell appops set $app REQUEST_INSTALL_PACKAGES allow

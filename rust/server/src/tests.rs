@@ -10,7 +10,7 @@ use axum::extract::State as Shared;
 use axum::routing::post;
 use axum::{Json, Router};
 use rules::Notebook;
-use rules::link::{Act, State};
+use rules::link::{Act, ServerState};
 use rules::thoughty::{Approval, CardStatus, ChatKind, Phase};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -110,13 +110,13 @@ impl World {
     }
 
     /// Does something in the app, and waits until the model has answered.
-    async fn act(&self, act: Act) -> Arc<State> {
+    async fn act(&self, act: Act) -> Arc<ServerState> {
         let (status, text) = self.post(act).await;
         assert_eq!(200, status, "{text}");
         self.until("the model answers", |s| s.chat.phase != Phase::Thinking).await
     }
 
-    async fn until(&self, what: &str, check: impl Fn(&State) -> bool) -> Arc<State> {
+    async fn until(&self, what: &str, check: impl Fn(&ServerState) -> bool) -> Arc<ServerState> {
         for _ in 0..400 {
             let state = self.runner.state().await;
             if check(&state) {
@@ -127,7 +127,7 @@ impl World {
         panic!("waited too long until {what}: {:?}", self.runner.state().await);
     }
 
-    async fn say(&self, text: &str) -> Arc<State> {
+    async fn say(&self, text: &str) -> Arc<ServerState> {
         self.act(Act::Say { text: text.to_owned() }).await
     }
 
@@ -351,8 +351,15 @@ async fn a_task_runs_at_its_time_in_its_own_chat() {
     let task = find(ChatKind::Task);
     assert_eq!(("Plan my day", 1, "Look at the cards."), (task.title.as_str(), task.waiting, task.words.as_str()));
     assert_eq!("Drink water", find(ChatKind::Scheduled).title);
-    assert!(state.coming.is_empty() && state.tasks[0].last.is_some());
+    assert!(state.coming.is_empty() && state.tasks[0].last.is_some() && state.running == 0);
     assert_eq!("Hi", state.chat.title(), "your own chat stays open");
+
+    world.model_says(json!({ "content": "Nothing is late." }));
+    assert_eq!(1, {
+        let (_, text) = world.post(Act::RunTask { id: "t1".to_owned() }).await;
+        serde_json::from_str::<ServerState>(&text).unwrap().running
+    });
+    world.until("the second run ends", |s| s.running == 0 && s.chats.iter().filter(|c| c.kind == ChatKind::Task).count() == 2).await;
 
     // You open its chat and approve. Your first chat waits in the list.
     let state = world.act(Act::OpenChat { id: task.id.clone() }).await;

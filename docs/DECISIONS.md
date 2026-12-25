@@ -926,3 +926,46 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **Other option:** A settings page in the browser. It needs its own sign-in, and can't change what NixOS wrote.
 - **To change it later:** Easy
 - **Status:** Waiting for you
+
+### 111. Thoughty leaves the app and runs only on your server
+
+- **Choice:** The app no longer talks to a model. It shows the chat, the suggestions and the tasks that the server keeps, and sends what you press.
+- **Why:** You agreed to remove it. With one Thoughty, the phone and the server can't disagree.
+- **What changes:** Without a server, Thoughty does nothing. Everything else in the app works as before.
+- **Other option:** Keeping a second Thoughty in the app for when the server is off.
+- **To change it later:** Hard. The rules are still shared, but the app's own model code is gone.
+- **Status:** Approved
+
+### 112. The phone checks by itself for news
+
+- **Choice:** The phone looks at the server a minute after a scheduled task or a review starts, every two minutes while one runs, and at each regular sync. It gives reminders by itself, because it knows them in advance.
+- **Why:** You chose this. Nothing passes through Google or another company.
+- **What changes:** If the phone can't reach the server, you hear about a finished task at the next regular sync.
+- **Other option:** A push service such as ntfy, which needs one more program on the server.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 113. Moving from the old Thoughty
+
+- **Choice:** Your scheduled tasks move to the server when you first connect. Reminders that were already set still come from the phone. Old chats don't move. The app shows the settings that you had changed, so that you can copy them to the server. It deletes the old model key when you connect.
+- **Why:** Tasks and settings matter later, and old chats rarely do. The app can't write the server's settings, by decision 109.
+- **What changes:** Thoughty can read notebooks that you had hidden until you copy that setting to the server. The app says so.
+- **Other option:** Sending the old chats and the hidden notebooks to the server too.
+- **To change it later:** Easy for now. The old chats stay in the app's folder, but nothing shows them.
+- **Status:** Waiting for you
+
+### 114. Undo takes back an approved change from the phone
+
+- **Choice:** After you approve, the app gets the change through Git and offers **Undo**. Undo is an edit on the phone, and the next sync sends it to the server.
+- **Why:** Undo works as before, and the Git history shows both steps.
+- **Other option:** Letting the server take back its commit. That fails once anything newer is there.
+- **To change it later:** Easy
+- **Status:** Waiting for you
+
+### 115. Voice notes stay on the phone for now
+
+- **Choice:** The address and the key of the speech service stay in the app.
+- **Why:** The recording starts on the phone, and most people use the microphone on their keyboard.
+- **Other option:** Sending recordings through the server, so that the key is there too.
+- **To change it later:** Easy
+- **Status:** Waiting for you

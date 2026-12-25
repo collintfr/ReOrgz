@@ -9,7 +9,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, anyhow};
 use orgzly::{DateTime, Document};
 use rules::Notebook;
-use rules::link::{Act, Phone, Plans, State};
+use rules::link::{Act, Phone, Plans, ServerState};
 use rules::thoughty::{
     Chat, ChatEffect, ChatEvent, Message, Phase, ScheduledTask, SentReminder, Settings, Thoughty, reminder_chat, review_chat, task_chat, with,
 };
@@ -28,7 +28,7 @@ const TICK: Duration = Duration::from_secs(15);
 /// What the app gets while it is open.
 #[derive(Clone, Debug)]
 pub enum News {
-    State(Arc<State>),
+    State(Arc<ServerState>),
     Typing(String),
 }
 
@@ -49,6 +49,8 @@ struct Inner {
     request: Option<AbortHandle>,
     commit: String,
     problem: String,
+    /// How many tasks and reviews run right now.
+    running: usize,
 }
 
 fn now() -> DateTime {
@@ -77,6 +79,7 @@ impl Runner {
             request: None,
             commit: String::new(),
             problem: String::new(),
+            running: 0,
         };
         let runner = Runner { settings, model, data, inner: Mutex::new(inner), typing: Shared::default(), news: broadcast::channel(256).0 };
         // Without the network, the server starts with the notes that it already has.
@@ -88,13 +91,16 @@ impl Runner {
         self.typing.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn show(&self, inner: &Inner) -> Arc<State> {
-        let state = Arc::new(State {
+    fn show(&self, inner: &Inner) -> Arc<ServerState> {
+        let state = Arc::new(ServerState {
+            at: chrono::Local::now().timestamp_millis(),
             chat: inner.chat.clone(),
             typing: self.typing().clone(),
             chats: inner.chats.list(&inner.chat),
             tasks: inner.plans.tasks.clone(),
             coming: inner.plans.coming.clone(),
+            next_review: inner.plans.last_review.and_then(|last| self.settings.next_review(Some(last), now())),
+            running: inner.running,
             commit: inner.commit.clone(),
             problem: inner.problem.clone(),
         });
@@ -104,19 +110,19 @@ impl Runner {
     }
 
     /// Saves the open chat and the plans, and tells the app.
-    fn save(&self, inner: &Inner) -> Result<Arc<State>> {
+    fn save(&self, inner: &Inner) -> Result<Arc<ServerState>> {
         files::write(&self.data.join("chat.json"), &inner.chat)?;
         files::write(&self.data.join("plans.json"), &inner.plans)?;
         Ok(self.show(inner))
     }
 
-    pub async fn state(&self) -> Arc<State> {
+    pub async fn state(&self) -> Arc<ServerState> {
         let inner = self.inner.lock().await;
         self.show(&inner)
     }
 
     /// The state now, and everything after it.
-    pub async fn listen(&self) -> (Arc<State>, broadcast::Receiver<News>) {
+    pub async fn listen(&self) -> (Arc<ServerState>, broadcast::Receiver<News>) {
         let inner = self.inner.lock().await;
         let state = self.show(&inner);
         (state, self.news.subscribe())
@@ -141,7 +147,7 @@ impl Runner {
         Thoughty { notebooks: books, settings: &self.settings, now: now(), setup: &plans.setup() }.step(chat, event)
     }
 
-    pub async fn act(self: &Arc<Self>, act: Act) -> Result<Arc<State>> {
+    pub async fn act(self: &Arc<Self>, act: Act) -> Result<Arc<ServerState>> {
         if let Some(event) = act.chat_event() {
             return self.send(event).await;
         }
@@ -160,14 +166,15 @@ impl Runner {
             Act::ChangeTask { change } => inner.plans.tasks = with(std::mem::take(&mut inner.plans.tasks), change),
             Act::RunTask { id } => {
                 let task = inner.plans.tasks.iter().find(|t| t.id == id).cloned().context("this task is gone")?;
-                self.run_task(task);
+                self.run_task(&mut inner, task);
             }
+            Act::CancelReminder { reminder } => inner.plans.coming.retain(|r| *r != reminder),
             _ => {}
         }
         self.save(&inner)
     }
 
-    pub async fn set_phone(&self, phone: Phone) -> Result<Arc<State>> {
+    pub async fn set_phone(&self, phone: Phone) -> Result<Arc<ServerState>> {
         let mut inner = self.inner.lock().await;
         inner.plans.phone = phone;
         self.save(&inner)
@@ -196,7 +203,7 @@ impl Runner {
         Ok(())
     }
 
-    fn send(self: &Arc<Self>, event: ChatEvent) -> Later<Result<Arc<State>>> {
+    fn send(self: &Arc<Self>, event: ChatEvent) -> Later<Result<Arc<ServerState>>> {
         let me = self.clone();
         // The box is there because an answer from the model can start the next request.
         Box::pin(async move {
@@ -289,21 +296,35 @@ impl Runner {
         }
     }
 
-    fn run_task(self: &Arc<Self>, task: ScheduledTask) {
-        self.alone(move |open, _| (task_chat(&task, open, now()), task.run()));
+    fn run_task(self: &Arc<Self>, inner: &mut Inner, task: ScheduledTask) {
+        self.alone(inner, move |open, _| (task_chat(&task, open, now()), task.run()));
     }
 
     /// Runs a review or a task in its own chat, away from the open one.
-    fn alone(self: &Arc<Self>, start: impl FnOnce(&Chat, &Thoughty) -> (Chat, ChatEvent) + Send + 'static) {
+    fn alone(self: &Arc<Self>, inner: &mut Inner, start: impl FnOnce(&Chat, &Thoughty) -> (Chat, ChatEvent) + Send + 'static) {
+        inner.running += 1;
         let me = self.clone();
         tokio::spawn(async move {
-            if let Err(e) = me.run_alone(start).await {
+            let done = me.run_alone(start).await;
+            let mut inner = me.inner.lock().await;
+            inner.running -= 1;
+            let saved = done.and_then(|chat| {
+                // The daily limit on reminders counts the ones from every chat.
+                for reminder in &chat.reminders {
+                    if !inner.chat.reminders.contains(reminder) {
+                        inner.chat.reminders.push(reminder.clone());
+                    }
+                }
+                inner.chats.save(&chat)
+            });
+            if let Err(e) = saved.and_then(|()| me.save(&inner)) {
                 tracing::error!("a scheduled chat stopped: {e:#}");
+                me.show(&inner);
             }
         });
     }
 
-    async fn run_alone(&self, start: impl FnOnce(&Chat, &Thoughty) -> (Chat, ChatEvent)) -> Result<()> {
+    async fn run_alone(&self, start: impl FnOnce(&Chat, &Thoughty) -> (Chat, ChatEvent)) -> Result<Chat> {
         let mut inner = self.inner.lock().await;
         self.pull(&mut inner).await;
         let books = inner.notes.books().await?;
@@ -327,15 +348,7 @@ impl Runner {
                 }
             }
         }
-        // The daily limit on reminders counts the ones from every chat.
-        for reminder in &chat.reminders {
-            if !inner.chat.reminders.contains(reminder) {
-                inner.chat.reminders.push(reminder.clone());
-            }
-        }
-        inner.chats.save(&chat)?;
-        self.save(&inner)?;
-        Ok(())
+        Ok(chat)
     }
 
     /// Puts a reminder that came due in its own chat, where the user can answer it.
@@ -356,10 +369,11 @@ impl Runner {
         }
         // Save first, so that a crash can't run the same task again and again.
         self.save(&inner)?;
-        due.tasks.into_iter().for_each(|task| self.run_task(task));
+        due.tasks.into_iter().for_each(|task| self.run_task(&mut inner, task));
         if due.review {
-            self.alone(|open, thoughty| (review_chat(open, now()), thoughty.review()));
+            self.alone(&mut inner, |open, thoughty| (review_chat(open, now()), thoughty.review()));
         }
+        self.show(&inner);
         Ok(())
     }
 

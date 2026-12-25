@@ -16,7 +16,8 @@ import com.collintfr.reorgz.core.AlarmEvent
 import com.collintfr.reorgz.data.title
 import com.collintfr.reorgz.core.Proof
 import com.collintfr.reorgz.core.findUpdate
-import com.collintfr.reorgz.core.ChatEvent
+import com.collintfr.reorgz.core.Act
+import com.collintfr.reorgz.core.Pairing
 import com.collintfr.reorgz.ui.MainActivity
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
@@ -71,14 +72,12 @@ class PhoneTest {
         runBlocking { graph.notes.access { write("sub/made here.org", "* From the app\n") } }
     }
 
-    /** scripts/phone_test.sh starts a server without a key or a certificate. The emulator reaches it at 10.0.2.2. */
+    /** scripts/phone_test.sh starts a stand-in for the user's server. The emulator reaches it at 10.0.2.2. */
     @Test
-    fun aModelAtHomeAnswers() {
-        val list = runBlocking { graph.client.models("http://10.0.2.2:8099/v1", "") }
-        assertEquals(listOf("home-model_iq2"), list.names, "${list.bad}")
-        graph.settings.update { it.copy(thoughty = it.thoughty.copy(url = "http://10.0.2.2:8099/v1", model = "home-model_iq2")) }
-        runBlocking { graph.thoughty.send(ChatEvent.Said("Which notebooks do I have?", note = "", review = false)) }
-        until("Thoughty didn't answer: ${graph.thoughty.state.value}", 20) { graph.thoughty.state.value.messages.lastOrNull()?.text == "You have one notebook." }
+    fun yourServerAnswers() {
+        runBlocking { graph.thoughty.connect(Pairing("http://10.0.2.2:8099", "a token")) }
+        runBlocking { graph.thoughty.act(Act.Say("Which notebooks do I have?")) }
+        until("Thoughty didn't answer: ${graph.thoughty.state.chat}", 20) { graph.thoughty.state.chat.messages.lastOrNull()?.text == "You have one notebook." }
         theTextBoxSitsOnTheKeyboard()
     }
 

@@ -40,7 +40,6 @@ import com.collintfr.reorgz.core.*
 import com.collintfr.reorgz.data.*
 import com.collintfr.reorgz.R
 import com.collintfr.reorgz.alarm.Notifications
-import com.collintfr.reorgz.work.TaskWorker
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -64,30 +63,32 @@ fun taskTimes(t: ScheduledTask): String {
 fun TasksScreen() {
     val ui = LocalUi.current
     val settings by ui.graph.settings.flow.collectAsState()
+    val link by ui.graph.thoughty.data.collectAsState()
+    val tasks = link.state.tasks
     var editing by remember { mutableStateOf<ScheduledTask?>(null) }
-    fun save(change: TaskChange) { ui.graph.settings.update { it.copy(tasks = tasksWith(it.tasks, change)) }; ui.graph.timers.arm() }
+    fun save(change: TaskChange) = ui.act(Act.ChangeTask(change))
     fun new(name: String = "", prompt: String = "", every: Repeater? = Repeater(RepeatKind.NEXT_FUTURE, 1, TimeUnit.DAY, null), at: LocalTime = LocalTime.of(8, 0), day: DayOfWeek? = null): ScheduledTask {
         val now = LocalDateTime.now()
         var date = LocalDate.now()
         while (date.atTime(at) <= now || day != null && date.dayOfWeek != day) date = date.plusDays(1)
         return ScheduledTask("task-" + UUID.randomUUID(), name, prompt, at = dateStamp(date).copy(time = at, repeater = every).toString().trim('<', '>'), days = emptySet(), on = true, made = now, last = null)
     }
-    editing?.let { t -> TaskSheet(t, settings.tasks.any { it.id == t.id }, { editing = null }, ::save) }
-    Page(stringResource(R.string.scheduled_tasks), fab = { AddButton(R.string.new_task) { editing = new() } }) { space ->
+    editing?.let { t -> TaskSheet(t, tasks.any { it.id == t.id }, { editing = null }, ::save) }
+    Page(stringResource(R.string.scheduled_tasks), fab = { if (settings.server.isNotBlank()) AddButton(R.string.new_task) { editing = new() } }) { space ->
         LazyColumn(Modifier.fillMaxSize().padding(space).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item { Hint(R.string.scheduled_tasks_hint, Modifier.padding(vertical = 4.dp)) }
-            if (settings.thoughty.model.isBlank()) item { Button({ ui.go(Place.ThoughtySetup) }) { Text(stringResource(R.string.set_up_thoughty)) } }
-            items(settings.tasks.size, { settings.tasks[it].id }) { i -> TaskRow(settings.tasks[i], { editing = settings.tasks[i] }) { on -> save(TaskChange(settings.tasks[i].turn(on, LocalDateTime.now()), removes = false, replaces = false)) } }
+            if (settings.server.isBlank()) item { Button({ ui.go(Place.ThoughtySetup) }) { Text(stringResource(R.string.set_up_thoughty)) } }
+            items(tasks.size, { tasks[it].id }) { i -> TaskRow(tasks[i], { editing = tasks[i] }) { on -> save(TaskChange(tasks[i].turn(on, LocalDateTime.now()), removes = false, replaces = false)) } }
             item {
-                Surface({ ui.go(Place.ThoughtySetup) }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+                Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
                     Column(Modifier.padding(16.dp)) {
                         Text(stringResource(R.string.reviews), style = MaterialTheme.typography.titleMedium)
-                        val s = settings.thoughty
-                        Hint(if (s.reviewEveryDays == 0) stringResource(R.string.reviews_off) else stringResource(R.string.day_at, repeatText(Repeater(RepeatKind.NEXT_FUTURE, s.reviewEveryDays, TimeUnit.DAY, null)), Notifications.clock(LocalDate.now().atTime(s.reviewHour, 0))))
+                        Hint(link.state.nextReview?.let { stringResource(R.string.next_run, shortTime(it)) } ?: stringResource(R.string.reviews_off))
+                        Hint(R.string.reviews_where)
                     }
                 }
             }
-            if (settings.tasks.isEmpty()) {
+            if (tasks.isEmpty() && settings.server.isNotBlank()) {
                 item { Text(stringResource(R.string.task_ideas), Modifier.padding(top = 16.dp), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.titleSmall) }
                 val day = Repeater(RepeatKind.NEXT_FUTURE, 1, TimeUnit.DAY, null)
                 val week = Repeater(RepeatKind.NEXT_FUTURE, 1, TimeUnit.WEEK, null)
@@ -163,7 +164,7 @@ private fun TaskSheet(task: ScheduledTask, isOld: Boolean, onClose: () -> Unit, 
         Row2 {
             Button({ onSave(TaskChange(saved, removes = false, replaces = false)); onClose() }, enabled = next != null && isFull) { Text(stringResource(R.string.save_task)) }
             if (isOld) {
-                OutlinedButton({ onSave(TaskChange(saved, removes = false, replaces = false)); TaskWorker.start(ui.context, saved); ui.say(R.string.task_started); onClose() }, enabled = isFull) { Text(stringResource(R.string.run_now)) }
+                OutlinedButton({ ui.act(Act.ChangeTask(TaskChange(saved, removes = false, replaces = false))) { ui.act(Act.RunTask(saved.id)) { ui.say(R.string.task_started) } }; onClose() }, enabled = isFull) { Text(stringResource(R.string.run_now)) }
                 TextButton({ removing = true }) { Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error) }
             }
         }

@@ -51,6 +51,9 @@ import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBars
 import com.collintfr.reorgz.Graph
 import com.collintfr.reorgz.R
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.collintfr.orgzly.*
 import com.collintfr.reorgz.core.*
 import com.collintfr.reorgz.data.*
@@ -107,6 +110,9 @@ fun ReOrgz(graph: Graph, incoming: MutableStateFlow<Intent?> = MutableStateFlow(
     var capture by remember { mutableStateOf<Capture?>(null) }
     val keep = rememberSaveableStateHolder()
 
+    // Thoughty's answers arrive while the app is open. A new address starts a new connection.
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(settings.server) { owner.repeatOnLifecycle(Lifecycle.State.STARTED) { graph.thoughty.follow() } }
     LaunchedEffect(intent) {
         val i = intent ?: return@LaunchedEffect
         incoming.update { null }
@@ -118,12 +124,12 @@ fun ReOrgz(graph: Graph, incoming: MutableStateFlow<Intent?> = MutableStateFlow(
         i.getStringExtra(MainActivity.DAY)?.let { ui.root(Place.Calendar(LocalDate.parse(it))) }
         when (i.getStringExtra(MainActivity.SCREEN)) {
             MainActivity.AGENDA -> ui.root(Place.Agenda)
-            MainActivity.THOUGHTY -> { i.getStringExtra(MainActivity.CHAT)?.let { graph.thoughty.open(it) }; ui.root(Place.Thoughty) }
+            MainActivity.THOUGHTY -> { i.getStringExtra(MainActivity.CHAT)?.let { ui.act(Act.OpenChat(it)) }; ui.root(Place.Thoughty) }
             MainActivity.SYNC -> { ui.root(Place.Notebooks); ui.go(Place.Sync) }
             MainActivity.UPDATES -> { ui.root(Place.Agenda); ui.go(Place.Updates) }
             MainActivity.CAPTURE -> capture = Capture()
             // The phone's own voice typing does the listening.
-            MainActivity.VOICE -> if (settings.thoughty.model.isBlank()) capture = Capture() else { graph.thoughty.fresh(); ui.root(Place.Thoughty); ui.typeNow = true }
+            MainActivity.VOICE -> if (settings.server.isBlank()) capture = Capture() else { ui.act(Act.NewChat); ui.root(Place.Thoughty); ui.typeNow = true }
         }
         if (i.action == Intent.ACTION_SEND) capture = Capture(listOfNotNull(i.getStringExtra(Intent.EXTRA_SUBJECT), i.getStringExtra(Intent.EXTRA_TEXT)).joinToString("\n"))
     }
@@ -158,10 +164,10 @@ fun rememberUi(graph: Graph): Ui {
 @Composable
 private fun Bar(place: Place) {
     val ui = LocalUi.current
-    val chat by ui.graph.thoughty.state.collectAsState()
-    val chats by ui.graph.thoughty.past.collectAsState()
+    val link by ui.graph.thoughty.data.collectAsState()
+    val chat = link.state.chat
     // Reviews run in their own chats, so count what waits there too.
-    val waiting = chat.openCards.size + chats.filter { it.kind != ChatKind.USER && it.id != chat.id }.sumOf { it.waiting }
+    val waiting = chat.openCards.size + link.state.chats.filter { it.kind != ChatKind.USER && it.id != chat.id }.sumOf { it.waiting }
     // Five names must fit on a narrow phone, so they keep one size. Long names would lose their end with large text.
     val (size, gap) = with(LocalDensity.current) { 12.dp.toSp() to 0.4.dp.toSp() }
     NavigationBar {
@@ -198,6 +204,7 @@ private fun Show(place: Place, capture: (Capture) -> Unit) {
         Place.Settings -> SettingsScreen()
         Place.ReminderSetup -> ReminderScreen()
         Place.ThoughtySetup -> ThoughtySetupScreen()
+        Place.ScanServer -> ScanServerScreen()
         Place.StopWays -> StopWaysScreen()
         is Place.Learn -> LearnScreen(place.code)
         Place.PickFolder -> FolderScreen()

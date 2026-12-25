@@ -9,8 +9,8 @@ Tests exist to find real problems. If a test never catches anything, delete it.
 | `rust/server` | Real tasks with real Git repositories and a made-up model | 12 tests, 10 seconds |
 | NixOS machine | The service, its secrets, and Git over SSH | 1 test, 3 minutes |
 | `:app` outer layer | Unit tests with real WebDAV, Git and Syncthing servers | 20 tests, 30 seconds |
-| `:app` scenarios | One real task from start to end | 21 tests, 90 seconds |
-| Emulator, every push | The folder picker, a model at home, the keyboard, and an update | 3 tests, 2 minutes |
+| `:app` scenarios | One real task from start to end. Thoughty runs on the real server with a made-up model. | 21 tests, 90 seconds |
+| Emulator, every push | The folder picker, a stand-in for your server, the keyboard, and an update | 3 tests, 2 minutes |
 | Emulator, once a week | An alarm, a restart, and another alarm | 2 tests, 8 minutes |
 
 Every push skips Android's code check (lint) and the slow alarm tests. Run them before you change how
@@ -56,15 +56,11 @@ new file.
 
 ## Try Thoughty with a real model
 
-This sends made-up notes, never yours. Set the key in your network proxy or in the test.
+This counts how many everyday jobs a model finishes, such as "Wake me at 7 on weekdays". It runs the real
+server, and sends made-up notes, never yours. Your network proxy must add the key. Run it before and after
+you change Thoughty's instructions. Each round has 13 jobs.
 
     nix develop --command ./gradlew :app:testDebugUnitTest --tests '*LiveThoughty*' \
-        -Dlive.agent=nvidia/nemotron-3.5-lightning:free
-
-To count how many everyday jobs a model finishes, add the number of rounds. Each round has 13 jobs,
-such as "Wake me at 7 on weekdays". Run it before and after you change Thoughty's instructions.
-
-    nix develop --command ./gradlew :app:testDebugUnitTest --tests '*LiveThoughty*jobs*' \
-        -Dlive.agent=nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free -Dlive.jobs=3
+        -Dlive.agent=nvidia/nemotron-3.5-lightning:free -Dlive.jobs=3
 
 To run one job, add a word from its name, such as `-Dlive.only=nag`.

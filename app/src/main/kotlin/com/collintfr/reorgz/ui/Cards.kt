@@ -121,7 +121,7 @@ fun QuestionCard(card: Card, isNew: Boolean, onAnswer: (String) -> Unit) = CardF
 
 /** A scheduled task that Thoughty suggests. It starts to run only after the user approves it. */
 @Composable
-fun TaskCard(card: Card, isNew: Boolean, send: (ChatEvent) -> Unit) = CardFrame(isNew) {
+fun TaskCard(card: Card, isNew: Boolean, send: (Act) -> Unit) = CardFrame(isNew) {
     val change = card.task!!
     val color = if (change.removes) MaterialTheme.colorScheme.error else LocalMarks.current.thoughty
     Text(stringResource(if (change.removes) R.string.task_remove else if (change.replaces) R.string.task_change else R.string.task_new), color = color, style = MaterialTheme.typography.titleSmall)
@@ -132,14 +132,14 @@ fun TaskCard(card: Card, isNew: Boolean, send: (ChatEvent) -> Unit) = CardFrame(
     }
     if (!change.removes) Text(change.task.prompt, style = MaterialTheme.typography.bodyMedium)
     Row2 {
-        Button({ send(ChatEvent.Approve(card.id, null)) }) { Text(stringResource(R.string.approve)) }
-        OutlinedButton({ send(ChatEvent.Reject(card.id, "")) }) { Text(stringResource(R.string.reject)) }
+        Button({ send(Act.Approve(listOf(Approval(card.id, null)), emptyList())) }) { Text(stringResource(R.string.approve)) }
+        OutlinedButton({ send(Act.Reject(card.id, "")) }) { Text(stringResource(R.string.reject)) }
     }
 }
 
 /** Every suggestion from one turn. Nothing changes until the user approves it. */
 @Composable
-fun BatchCard(cards: List<Card>, isNew: Boolean, send: (ChatEvent) -> Unit) = CardFrame(isNew) {
+fun BatchCard(cards: List<Card>, isNew: Boolean, send: (Act) -> Unit) = CardFrame(isNew) {
     var off by rememberSaveable { mutableStateOf(emptyList<Int>()) }
     val edits = remember { mutableStateMapOf<Int, String>() }
     val on = cards.filter { it.id !in off }
@@ -149,15 +149,15 @@ fun BatchCard(cards: List<Card>, isNew: Boolean, send: (ChatEvent) -> Unit) = Ca
         Hint(R.string.untick_hint)
     }
     cards.forEach { c ->
-        ChangePart(c, if (one) null else c.id !in off, { v -> off = if (v) off - c.id else off + c.id }, edits[c.id], { v -> if (v == null) edits.remove(c.id) else edits[c.id] = v }, { why -> send(ChatEvent.Reject(c.id, why)) })
+        ChangePart(c, if (one) null else c.id !in off, { v -> off = if (v) off - c.id else off + c.id }, edits[c.id], { v -> if (v == null) edits.remove(c.id) else edits[c.id] = v }, { why -> send(Act.Reject(c.id, why)) })
     }
     val valid = on.all { c -> edits[c.id]?.let { t -> Document.parse(t).let { it.size() == 1 && it.preamble().isBlank() } } != false }
     if (!valid) Text(stringResource(R.string.edit_not_a_note), color = MaterialTheme.colorScheme.error)
     Row2 {
-        Button({ send(ChatEvent.ApproveMany(on.map { Approval(it.id, edits[it.id]) }, off.filter { id -> cards.any { it.id == id } })) }, enabled = valid && on.isNotEmpty()) {
+        Button({ send(Act.Approve(on.map { Approval(it.id, edits[it.id]) }, off.filter { id -> cards.any { it.id == id } })) }, enabled = valid && on.isNotEmpty()) {
             Text(if (one) stringResource(R.string.approve) else pluralStringResource(R.plurals.approve_changes, on.size, on.size))
         }
-        OutlinedButton({ if (one) send(ChatEvent.Reject(cards[0].id, "")) else send(ChatEvent.ApproveMany(emptyList(), cards.map { it.id })) }) { Text(stringResource(if (one) R.string.reject else R.string.reject_all)) }
+        OutlinedButton({ if (one) send(Act.Reject(cards[0].id, "")) else send(Act.Approve(emptyList(), cards.map { it.id })) }) { Text(stringResource(if (one) R.string.reject else R.string.reject_all)) }
     }
 }
 

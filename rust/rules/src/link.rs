@@ -1,10 +1,12 @@
 //! What the phone and the server say to each other, and what the server does at set times.
 
+use std::collections::BTreeSet;
+
 use orgzly::DateTime;
 use serde::{Deserialize, Serialize};
 
 use crate::alarms::ReminderSettings;
-use crate::thoughty::{Approval, Chat, ChatEvent, ChatKind, ScheduledTask, SentReminder, Settings, Setup, TaskChange, last_words};
+use crate::thoughty::{Approval, Chat, ChatEvent, ChatKind, Phase, ScheduledTask, SentReminder, Settings, Setup, TaskChange, last_words, reminder_chat};
 
 /// What the app needs to reach the server. A QR code holds it as one line of text.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -31,6 +33,7 @@ impl Pairing {
 
 /// What the user does in the app. The server refuses anything else, so only it can speak for the model.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "phone", derive(uniffi::Enum))]
 #[serde(tag = "do", rename_all = "camelCase")]
 pub enum Act {
     Say {
@@ -73,6 +76,9 @@ pub enum Act {
     RunTask {
         id: String,
     },
+    CancelReminder {
+        reminder: SentReminder,
+    },
 }
 
 impl Act {
@@ -87,13 +93,16 @@ impl Act {
             Act::Stop => ChatEvent::Stop,
             Act::Retry => ChatEvent::Retry,
             Act::Clear => ChatEvent::Clear,
-            Act::NewChat | Act::OpenChat { .. } | Act::DeleteChat { .. } | Act::ChangeTask { .. } | Act::RunTask { .. } => return None,
+            Act::NewChat | Act::OpenChat { .. } | Act::DeleteChat { .. } | Act::ChangeTask { .. } | Act::RunTask { .. } | Act::CancelReminder { .. } => {
+                return None;
+            }
         })
     }
 }
 
 /// One line in the list of chats.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
 pub struct PastChat {
     pub id: String,
     pub title: String,
@@ -103,18 +112,33 @@ pub struct PastChat {
     pub waiting: usize,
     /// One line for the notification about a chat that ran on its own.
     pub words: String,
+    /// True if the model didn't answer.
+    #[serde(default)]
+    pub failed: bool,
 }
 
 impl PastChat {
     pub fn new(chat: &Chat) -> PastChat {
         let waiting = chat.open_cards().count();
-        PastChat { id: chat.id.clone(), title: chat.title().to_owned(), last: chat.last, kind: chat.kind, waiting, words: last_words(chat).to_owned() }
+        PastChat {
+            id: chat.id.clone(),
+            title: chat.title().to_owned(),
+            last: chat.last,
+            kind: chat.kind,
+            waiting,
+            words: last_words(chat).to_owned(),
+            failed: chat.phase == Phase::Failed,
+        }
     }
 }
 
 /// Everything that the app shows about Thoughty.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct State {
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
+#[serde(default)]
+pub struct ServerState {
+    /// When the server wrote this, in milliseconds. A slow answer must not replace a newer one.
+    pub at: i64,
     pub chat: Chat,
     /// The reply so far, while the model writes it.
     pub typing: String,
@@ -122,15 +146,73 @@ pub struct State {
     pub chats: Vec<PastChat>,
     pub tasks: Vec<ScheduledTask>,
     pub coming: Vec<SentReminder>,
+    pub next_review: Option<DateTime>,
+    /// How many tasks and reviews run right now.
+    pub running: usize,
     /// The server's latest commit. If the phone has another one, it's time to sync.
     pub commit: String,
     /// Why the server can't reach the Git repository, or empty.
     pub problem: String,
 }
 
+impl ServerState {
+    /// False if this is an answer that another one overtook. A much older one comes from a server
+    /// with a new clock, so it counts.
+    pub fn replaces(&self, old: &ServerState) -> bool {
+        !(1..60_000).contains(&(old.at - self.at))
+    }
+
+    /// Decides what the phone tells the user now, and when it looks at the server again.
+    /// `told` holds the chats that the phone knows. It is `None` right after the user connects, so
+    /// that old chats make no noise. `is_reachable` is false if the last look failed.
+    pub fn news(&self, told: Option<&[String]>, is_reachable: bool, now: DateTime) -> News {
+        let id = |r: &SentReminder| reminder_chat(r).id;
+        let own = || self.chats.iter().filter(|c| c.kind != ChatKind::User);
+        let is_told = |id: &String| told.map_or_else(|| own().any(|c| c.id == *id), |told| told.contains(id));
+        // The phone knows these in advance, so they come on time even without a network.
+        let reminders: Vec<SentReminder> = self.coming.iter().filter(|r| r.at <= now && !is_told(&id(r))).cloned().collect();
+        let is_news = |c: &&PastChat| !is_told(&c.id) && !(c.kind == ChatKind::Review && c.waiting == 0);
+        let chats = own().filter(is_news).cloned().collect();
+        let known = self.coming.iter().filter(|r| r.at <= now).map(id);
+        let told = own().map(|c| c.id.clone()).chain(known).collect::<BTreeSet<_>>().into_iter().collect();
+
+        // Give the server a minute to start.
+        let looks: Vec<DateTime> = self.tasks.iter().filter_map(ScheduledTask::next).chain(self.next_review).filter_map(|at| at.plus_minutes(1)).collect();
+        let look = self.running > 0 || looks.iter().any(|at| *at <= now);
+        let again = if look && is_reachable { now.plus_minutes(2) } else { None };
+        let next = looks.into_iter().chain(self.coming.iter().map(|r| r.at)).filter(|at| *at > now).chain(again).min();
+        News { reminders, chats, told, look, next }
+    }
+}
+
+/// What the phone does after it looked at the time or at the server.
+#[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
+pub struct News {
+    pub reminders: Vec<SentReminder>,
+    /// Chats that ran on their own and have something for the user.
+    pub chats: Vec<PastChat>,
+    /// The chats that the phone knows from now on.
+    pub told: Vec<String>,
+    /// True if the server may have something new.
+    pub look: bool,
+    /// When to check again.
+    pub next: Option<DateTime>,
+}
+
+/// The settings that the user had changed in the app, as lines for the server's settings file.
+pub fn old_settings(settings: &Settings) -> String {
+    let [old, usual] = [settings, &Settings::default()].map(|s| serde_json::to_value(s).unwrap_or_default());
+    let is_voice = |name: &str| name.starts_with("voice");
+    let changed = old.as_object().into_iter().flatten().filter(|(name, value)| usual[name.as_str()] != **value && !is_voice(name));
+    // These values look the same in JSON and in TOML.
+    changed.map(|(name, value)| format!("{name} = {value}\n")).collect()
+}
+
 /// What the user set up on the phone. Thoughty needs only the names of codes and items.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
 pub struct Phone {
     pub codes: Vec<String>,
     pub items: Vec<String>,

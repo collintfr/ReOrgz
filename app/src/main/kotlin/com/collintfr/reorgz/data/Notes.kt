@@ -145,11 +145,26 @@ class Notes(private val folder: () -> Folder?) {
         isOwn = !mark
         change()
         if (changes.isEmpty()) return@access false
-        undoSteps.addLast(changes.toMap())
-        if (undoSteps.size > 50) undoSteps.removeFirst()
-        canUndoState.value++
+        remember(changes.toMap())
         true
     }?.also { if (it) edited.emit(Unit) } ?: false
+
+    /** Lets the user undo what [work] brings in from the server, such as a suggestion that they just approved. */
+    suspend fun <T> undoable(work: suspend () -> T): T {
+        fun texts() = state.value.associate { it.name to it.doc.text() }
+        val before = texts()
+        val result = work()
+        val after = texts()
+        val step = (before.keys + after.keys).filter { before[it] != after[it] }.associateWith { Edit(before[it], after[it], known[it]?.charset) }
+        if (step.isNotEmpty()) access { remember(step) }
+        return result
+    }
+
+    private fun remember(step: Map<String, Edit>) {
+        undoSteps.addLast(step)
+        if (undoSteps.size > 50) undoSteps.removeFirst()
+        canUndoState.value++
+    }
 
     /** Changes one notebook. */
     suspend fun edit(name: String, change: (Notebook) -> Document?): Boolean = edit { all ->

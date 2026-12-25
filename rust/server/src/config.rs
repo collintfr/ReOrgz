@@ -26,7 +26,7 @@ pub struct Config {
     /// The key for the model's service, if it needs one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model_key_file: Option<PathBuf>,
-    /// The same settings as on Thoughty's page in the app. Each one is optional.
+    /// Thoughty's settings. docs/SERVER.md lists them. Each one is optional.
     #[serde(default)]
     pub thoughty: toml::Table,
 }

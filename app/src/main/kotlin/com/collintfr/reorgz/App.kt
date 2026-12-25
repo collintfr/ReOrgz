@@ -11,11 +11,11 @@ import android.net.NetworkCapabilities
 import android.os.UserManager
 import androidx.core.net.toUri
 import androidx.work.Configuration
-import com.collintfr.reorgz.agent.Answer
-import com.collintfr.reorgz.agent.ChatFiles
-import com.collintfr.reorgz.agent.ModelClient
-import com.collintfr.reorgz.agent.ModelProblem
-import com.collintfr.reorgz.agent.ThoughtyRunner
+import com.collintfr.reorgz.agent.LinkData
+import com.collintfr.reorgz.agent.LinkFailure
+import com.collintfr.reorgz.agent.LinkProblem
+import com.collintfr.reorgz.agent.Speech
+import com.collintfr.reorgz.agent.Thoughty
 import com.collintfr.reorgz.alarm.AlarmEngine
 import com.collintfr.reorgz.alarm.Notifications
 import com.collintfr.reorgz.data.AppSettings
@@ -121,11 +121,10 @@ class Graph(private val app: ReOrgzApp, box: Box) {
     )
 
     val updater = Updater(http, Store(File(app.filesDir, "update.json"), UpdateData.serializer(), UpdateData()), File(app.cacheDir, "update.apk"), app.packageManager.getPackageInfo(app.packageName, 0).versionName.orEmpty())
-    val client = ModelClient(http)
-    val thoughty = ThoughtyRunner(
-        ChatFiles(File(app.filesDir, "chats")), { Setup(alarms.flow.value.codes.map { it.name }, alarms.flow.value.items.map { it.name }, settings.value.reminders, settings.value.tasks) },
-        Store(File(app.filesDir, "chat.json"), ChatJson, newChat()), notes, client, scope, { settings.value.thoughty }, { secrets[Secrets.MODEL] },
-        { LocalDateTime.now() }, { timers.remind(it) }, { change -> settings.update { it.copy(tasks = tasksWith(it.tasks, change)) }; timers.arm() }, ::explain,
+    val speech = Speech(http)
+    val thoughty = Thoughty(
+        http, settings, secrets, Store(File(app.filesDir, "thoughty.json"), LinkData.serializer(), LinkData()), notes, syncer, syncData, scope,
+        { Phone(alarms.flow.value.codes.map { it.name }, alarms.flow.value.items.map { it.name }, settings.value.reminders) }, { timers.tell() },
     )
     val timers = Timers(app, this)
     private val diskChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -136,17 +135,13 @@ class Graph(private val app: ReOrgzApp, box: Box) {
         return manager.getNetworkCapabilities(manager.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
     }
 
-    fun explain(bad: Answer.Bad): String = app.getString(
-        when (bad.problem) {
-            ModelProblem.ADDRESS -> R.string.model_bad_address
-            ModelProblem.KEY -> if (secrets.has(Secrets.MODEL)) R.string.model_bad_key else R.string.model_needs_key
-            ModelProblem.MODEL -> R.string.model_missing
-            ModelProblem.BUSY -> R.string.model_busy
-            ModelProblem.OFFLINE -> R.string.model_offline
-            ModelProblem.NO_LIST -> R.string.model_no_list
-            ModelProblem.OTHER -> R.string.model_problem
-        }
-    ) + if (bad.detail.isBlank() || bad.detail.toLongOrNull() != null) "" else "\n" + bad.detail
+    /** What went wrong between the app and the server, and what to do next. */
+    fun explain(e: LinkFailure): String = when (e.problem) {
+        LinkProblem.ADDRESS -> app.getString(R.string.server_bad_address)
+        LinkProblem.TOKEN -> app.getString(R.string.server_bad_token)
+        LinkProblem.OFFLINE -> app.getString(R.string.server_offline)
+        LinkProblem.OTHER -> app.getString(R.string.server_problem) + "\n" + e.detail
+    }
 
     @OptIn(FlowPreview::class)
     fun start() {

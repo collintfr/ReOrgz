@@ -1,0 +1,234 @@
+package com.collintfr.reorgz.agent
+
+import com.collintfr.reorgz.core.*
+import com.collintfr.reorgz.data.AppSettings
+import com.collintfr.reorgz.data.Notes
+import com.collintfr.reorgz.data.SavedServerState
+import com.collintfr.reorgz.data.Secrets
+import com.collintfr.reorgz.data.Store
+import com.collintfr.reorgz.sync.Service
+import com.collintfr.reorgz.sync.SyncData
+import com.collintfr.reorgz.sync.Syncer
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import okhttp3.sse.EventSource
+import okhttp3.sse.EventSourceListener
+import okhttp3.sse.EventSources
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+
+enum class LinkProblem { ADDRESS, TOKEN, OFFLINE, OTHER }
+
+/** Why the server didn't do something. [detail] is the server's own words, if it gave any. */
+class LinkFailure(val problem: LinkProblem, val detail: String) : IOException(detail)
+
+/** What the phone keeps, so that it can show the chat without a network. */
+@Serializable
+data class LinkData(
+    val state: SavedServerState = newServerState(),
+    /** The chats that the phone knows, or null right after the user connects. */
+    val told: List<String>? = null,
+    /** The commit on the server that this phone got last. */
+    val commit: String = "",
+    /** What the server last heard about this phone. */
+    val phone: String = "",
+)
+
+/** Talks to Thoughty on the user's own server. The server decides everything, and this shows it. */
+class Thoughty(
+    http: OkHttpClient, private val settings: Store<AppSettings>, private val secrets: Secrets, private val saved: Store<LinkData>,
+    private val notes: Notes, private val syncer: Syncer, private val syncData: Store<SyncData>, private val scope: CoroutineScope,
+    private val phone: () -> Phone, private val onNews: () -> Unit,
+) {
+    // Before it answers, the server gets the latest notes from Git. That can take a minute.
+    private val http = http.newBuilder().readTimeout(150, TimeUnit.SECONDS).build()
+    // The server sends a sign of life every few seconds.
+    private val live = http.newBuilder().readTimeout(45, TimeUnit.SECONDS).build()
+    private val pulling = Mutex()
+    private val partial = MutableStateFlow("")
+    private val failure = MutableStateFlow<LinkFailure?>(null)
+
+    val data: StateFlow<LinkData> get() = saved.flow
+    val state: ServerState get() = saved.value.state
+    /** The reply so far, while the model writes it. */
+    val typing: StateFlow<String> get() = partial
+    /** Why the phone can't reach the server now, or null if it can. */
+    val problem: StateFlow<LinkFailure?> get() = failure
+    val isOn: Boolean get() = settings.value.server.isNotBlank()
+
+    private fun request(path: String, address: String = settings.value.server, token: String = secrets[Secrets.SERVER]): Request.Builder {
+        val url = (address.trim().trimEnd('/') + "/v1/" + path).toHttpUrlOrNull() ?: throw LinkFailure(LinkProblem.ADDRESS, "")
+        return Request.Builder().url(url).header("Authorization", "Bearer $token")
+    }
+
+    private fun failed(code: Int, body: String): LinkFailure {
+        val words = runCatching { ((Json.parseToJsonElement(body) as JsonObject)["problem"] as JsonPrimitive).contentOrNull }.getOrNull()
+        return LinkFailure(if (code == 401) LinkProblem.TOKEN else LinkProblem.OTHER, words ?: "HTTP $code")
+    }
+
+    private suspend fun ask(request: Request.Builder): ServerState = withContext(Dispatchers.IO) {
+        val text = try {
+            http.newCall(request.build()).execute().use { r -> r.body.string().also { if (!r.isSuccessful) throw failed(r.code, it) } }
+        } catch (e: LinkFailure) {
+            throw e
+        } catch (e: IOException) {
+            throw LinkFailure(LinkProblem.OFFLINE, e.message ?: e.javaClass.simpleName)
+        }
+        // Another program may answer at this address.
+        runCatching { readServerState(text) }.getOrElse { throw LinkFailure(LinkProblem.OTHER, text.take(200)) }
+    }
+
+    /** Runs [work], and remembers whether the server can be reached. */
+    private suspend fun <T> watched(work: suspend () -> T): T = try {
+        work().also { failure.value = null }
+    } catch (e: LinkFailure) {
+        // Words from the server mean that it can be reached.
+        failure.value = e.takeIf { it.problem != LinkProblem.OTHER }
+        throw e
+    }
+
+    /** Shows what the server says. Returns false if a newer answer came first. */
+    private fun take(new: ServerState): Boolean {
+        var isNew = false
+        saved.update { d -> isNew = replaces(new, d.state); if (isNew) d.copy(state = new) else d }
+        if (isNew) { partial.value = new.typing; onNews() }
+        return isNew
+    }
+
+    /** Gets the notes that the server changed. */
+    private suspend fun pull(trigger: Trigger = Trigger.TIMER) = pulling.withLock {
+        val commit = state.commit
+        if (commit.isEmpty() || commit == saved.value.commit || !settings.value.git.on) return@withLock
+        syncer.run(trigger, Service.GIT)
+        if (syncData.value.health[Service.GIT]?.failures == 0) saved.update { it.copy(commit = commit) }
+    }
+
+    /** Checks the address and the token, and then keeps them. */
+    suspend fun connect(pairing: Pairing) {
+        val first = ask(request("state", pairing.url, pairing.token))
+        secrets[Secrets.SERVER] = pairing.token
+        secrets[Secrets.MODEL] = ""
+        failure.value = null
+        partial.value = first.typing
+        saved.update { LinkData(first) }
+        settings.update { it.copy(server = pairing.url) }
+        refresh()
+    }
+
+    fun disconnect() {
+        settings.update { it.copy(server = "") }
+        secrets[Secrets.SERVER] = ""
+        saved.update { LinkData() }
+        partial.value = ""
+        failure.value = null
+        onNews()
+    }
+
+    /** Asks the server for its state, and tells it what changed on the phone. */
+    suspend fun refresh() {
+        if (!isOn) return
+        watched {
+            // Tasks from before Thoughty moved to the server.
+            for (task in settings.value.tasks) {
+                send(Act.ChangeTask(TaskChange(task, removes = false, replaces = false)))
+                settings.update { s -> s.copy(tasks = s.tasks.filter { it.id != task.id }) }
+            }
+            if (!introduce()) take(ask(request("state")))
+        }
+        pull()
+    }
+
+    /** Tells the server which codes, items and reminders this phone has. Returns false if it already knows. */
+    private suspend fun introduce(): Boolean {
+        val about = writePhone(phone())
+        if (about == saved.value.phone) return false
+        take(ask(request("phone").put(about.toRequestBody(JSON))))
+        saved.update { it.copy(phone = about) }
+        return true
+    }
+
+    private suspend fun send(act: Act) = take(ask(request("act").post(writeAct(act).toRequestBody(JSON))))
+
+    /** Does what the user pressed. Throws [LinkFailure] if the server can't do it. */
+    suspend fun act(act: Act) {
+        val needsNotes = act is Act.Say || act is Act.SayAgain || act is Act.Retry || act is Act.Approve || act is Act.Reject
+        // Send the user's own edits first, so that Thoughty sees them.
+        if (needsNotes && settings.value.git.on) syncer.run(Trigger.YOU, Service.GIT)
+        val work = suspend { watched { introduce(); send(act) }; pull(Trigger.YOU) }
+        if (act is Act.Approve) notes.undoable(work) else work()
+    }
+
+    /** Follows the server for as long as the app is open. */
+    suspend fun follow() {
+        if (!isOn) return
+        var wait = 1L
+        while (true) {
+            val began = System.nanoTime()
+            runCatching { refresh() }
+            if (failure.value == null) failure.value = listen()
+            // A wrong token stays wrong until the user changes it.
+            if (failure.value?.problem == LinkProblem.TOKEN || failure.value?.problem == LinkProblem.ADDRESS) return
+            wait = if (System.nanoTime() - began > 60_000_000_000) 1 else (wait * 2).coerceAtMost(30)
+            delay(wait * 1000)
+        }
+    }
+
+    /** Returns when the connection ends. */
+    private suspend fun listen(): LinkFailure? {
+        val request = try { request("live").build() } catch (e: LinkFailure) { return e }
+        return suspendCancellableCoroutine { c ->
+            fun end(why: LinkFailure?) { if (c.isActive) c.resume(why) }
+            val source = EventSources.createFactory(live).newEventSource(request, object : EventSourceListener() {
+                override fun onEvent(eventSource: EventSource, id: String?, type: String?, data: String) {
+                    if (!c.isActive) return
+                    when (type) {
+                        "typing" -> partial.update { it + (Json.parseToJsonElement(data) as JsonPrimitive).content }
+                        "state" -> { failure.value = null; if (take(readServerState(data))) scope.launch { pull() } }
+                    }
+                }
+                override fun onClosed(eventSource: EventSource) = end(null)
+                override fun onFailure(eventSource: EventSource, t: Throwable?, response: Response?) =
+                    end(if (response != null && !response.isSuccessful) failed(response.code, "") else LinkFailure(LinkProblem.OFFLINE, t?.message.orEmpty()))
+            })
+            c.invokeOnCancellation { source.cancel() }
+        }
+    }
+
+    /** Decides what to tell the user now. It gives each thing once. */
+    @Synchronized
+    fun news(now: java.time.LocalDateTime): News? {
+        if (!isOn) return null
+        val d = saved.value
+        val news = serverNews(d.state, d.told, failure.value == null, now)
+        saved.update { it.copy(told = news.told) }
+        return news
+    }
+
+    /** True if a task or a review on the server may be done by now. */
+    fun isDue(now: java.time.LocalDateTime): Boolean = isOn && serverNews(state, saved.value.told, failure.value == null, now).look
+
+    private companion object {
+        val JSON = "application/json".toMediaType()
+    }
+}

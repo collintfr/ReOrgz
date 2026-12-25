@@ -73,6 +73,7 @@ import com.collintfr.reorgz.R
 import com.collintfr.orgzly.*
 import com.collintfr.reorgz.core.*
 import com.collintfr.reorgz.data.*
+import com.collintfr.reorgz.agent.LinkFailure
 import androidx.core.net.toUri
 import com.collintfr.reorgz.data.AppSettings
 import com.collintfr.reorgz.data.ThemeMode
@@ -103,6 +104,7 @@ sealed interface Place {
     data object Settings : Place
     data object ReminderSetup : Place
     data object ThoughtySetup : Place
+    data object ScanServer : Place
     data object StopWays : Place
     data class Learn(val code: Boolean) : Place
     data object PickFolder : Place
@@ -142,7 +144,13 @@ class Ui(val graph: Graph, val context: Context, val scope: CoroutineScope) {
 
     private fun view(intent: Intent) = try { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: ActivityNotFoundException) { say(R.string.link_no_app) }
 
+    /** Asks the server to do something. If that fails, it says why and doesn't call [onDone]. */
+    fun act(act: Act, onDone: () -> Unit = {}) = run {
+        try { graph.thoughty.act(act); onDone() } catch (e: LinkFailure) { tell(graph.explain(e)) }
+    }
+
     fun text(id: Int, vararg values: Any): String = context.getString(id, *values)
+    fun tell(words: String) { scope.launch { show(words, null) } }
     fun say(id: Int, vararg values: Any) { scope.launch { show(text(id, *values), null) } }
 
     /** Shows a message for three seconds. A new one takes its place at once. Returns true if the user pressed the button. */

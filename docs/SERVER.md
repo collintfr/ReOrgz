@@ -1,8 +1,5 @@
 # Run Thoughty on your server
 
-> **Not ready for daily use yet.** The app can't connect to this server until its chat window moves over.
-> Until then, Thoughty in the app works as before.
-
 The server runs Thoughty next to your model. It keeps its own copy of your notes and syncs it through the
 same Git repository as the app. Thoughty suggests changes, and nothing changes until you approve. Then the
 server commits and pushes at once.
@@ -11,6 +8,7 @@ You need:
 
 - a Git repository with your notes, which the app already syncs with
 - a model with an OpenAI-compatible address, such as Ollama or llama.cpp
+- **Git** turned on in the app, under Sync, with that same repository
 - a private network between your phone and the server, such as Tailscale
 
 **Keep the server off the open internet.** It doesn't encrypt its traffic, because your private network does.
@@ -138,6 +136,9 @@ To start it without systemd, run `reorgz-server run`. Each command also takes th
 | `quietFromHour`, `quietToHour` | When Thoughty sends no reminders | 22 to 8 |
 | `remindersPerDay` | The most reminders in one day | 5 |
 
+If you used Thoughty in the app before, open **Settings > Thoughty settings** there. It shows the settings that
+you had changed, ready to copy. Copy your hidden notebooks before you connect.
+
 The server uses its own time zone for "now". Set it to the one where you live.
 
 ## What it does with your notes
@@ -149,6 +150,14 @@ The server uses its own time zone for "now". Set it to the one where you live.
 - It reads and writes only org files and their archives. It ignores hidden files and links.
 - It trusts your Git server's SSH key the first time, and refuses to connect if that key changes later. If you
   expected the change, delete `known_hosts` in the data folder.
+
+## What the app does
+
+- It sends your own edits to the Git repository before each message, so Thoughty sees them.
+- After you approve a change, it gets the change through Git. **Undo** takes it back, like any other edit.
+- It looks at the server a minute after a scheduled task or a review starts, and at each regular sync. Then it
+  tells you what is new. It knows reminders in advance, so they come on time without a network.
+- Without a network, you can still read the open chat.
 
 ## What the app can ask
 

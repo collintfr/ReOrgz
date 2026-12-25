@@ -16,8 +16,8 @@ that Emacs and other apps can open. Orgzly Revived is its main inspiration.
 - **Reminders:** five styles, with rules for each tag or notebook.
 - **Sync:** Syncthing, WebDAV and Git. ReOrgz merges changes note by note.
 - **Widgets:** agenda, calendar and quick note.
-- **Thoughty:** an agent that uses the model you choose, online or at home. It suggests
-  changes, and you approve each one.
+- **Thoughty:** an agent that runs on [your own server](docs/SERVER.md), with the model you choose.
+  It suggests changes, and you approve each one.
 - **Voice notes:** speak with your phone's voice typing, and Thoughty suggests notes.
 
 ReOrgz needs Android 12 or later.
@@ -41,6 +41,7 @@ To make the key that signs releases, run `nix run .#setup-key`. See
 ## Learn more
 
 - [How ReOrgz uses org files](docs/ORG_FORMAT.md)
+- [Run Thoughty on your server](docs/SERVER.md)
 - [Decisions](docs/DECISIONS.md)
 - [Releases](docs/RELEASES.md)
 - [Check these on your phone](docs/PHONE_CHECK.md)
