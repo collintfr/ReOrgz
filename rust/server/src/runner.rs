@@ -15,8 +15,8 @@ use rules::calendar::refresh;
 use rules::link::{Act, MailState, Phone, Plans, ServerState};
 use rules::thoughty::tools::OUTSIDE;
 use rules::thoughty::{
-    Approval, Asks, Chat, ChatEffect, ChatEvent, Email, Message, Phase, ScheduledTask, SentReminder, Settings, Sorting, Thoughty, ToolCall, Tools, batches,
-    remember, reminder_chat, review_chat, task_chat, with,
+    Approval, Asks, CardStatus, Chat, ChatEffect, ChatEvent, Draft, Email, Message, Phase, ScheduledTask, SentReminder, Settings, Sorting, Thoughty, ToolCall,
+    Tools, batches, remember, reminder_chat, review_chat, task_chat, with,
 };
 use serde_json::Value;
 use tokio::sync::{Mutex, broadcast};
@@ -248,8 +248,9 @@ impl Runner {
                         me.pull(&mut inner).await;
                     }
                     let books = inner.notes.books().await?;
+                    let before = inner.chat.cards.len();
                     let (chat, effects) = me.step(&inner.chat, event, &books, &inner.plans);
-                    inner.chat = chat;
+                    inner.chat = me.save_drafts(chat, before).await;
                     Ok(effects)
                 }
             };
@@ -273,6 +274,24 @@ impl Runner {
         })
     }
 
+    /// Saves each new draft in its mailbox. A draft can't do any harm until the user sends it, so nobody
+    /// has to approve it first. If one fails, its card stays open, and the user can try again.
+    async fn save_drafts(&self, mut chat: Chat, before: usize) -> Chat {
+        let new: Vec<_> = chat.cards.iter().skip(before).filter(|c| c.status == CardStatus::Open).map(|c| (c.id, c.asks.clone())).collect();
+        for (card, asks) in new {
+            let Asks::Draft(draft) = asks else { continue };
+            match self.save_draft(&draft).await {
+                Ok(()) => chat = self.step(&chat, ChatEvent::Approve { card, edited: None }, &[], &Plans::default()).0,
+                Err(e) => tracing::warn!("can't save a draft in {}: {e:#}", draft.account),
+            }
+        }
+        chat
+    }
+
+    async fn save_draft(&self, draft: &Draft) -> Result<()> {
+        self.mail.get(&draft.account)?.save_draft(draft).await
+    }
+
     /// Saves the notes in one step, and then each draft. So a mailbox that doesn't work can't hold up
     /// the notes, and trying again saves no draft twice.
     async fn approve_all(&self, inner: &mut Inner, event: ChatEvent) -> Result<Vec<ChatEffect>> {
@@ -284,14 +303,11 @@ impl Runner {
             let books = inner.notes.books().await?;
             let (chat, more) = self.step(&inner.chat, ChatEvent::Approve { card, edited }, &books, &inner.plans);
             for effect in &more {
-                if let ChatEffect::SaveDraft(draft) = effect {
-                    let saved = async { self.mail.get(&draft.account)?.save_draft(draft).await }.await;
-                    if let Err(e) = saved {
-                        self.save(inner)?;
-                        return Err(anyhow!(
-                            "Your server couldn't save the draft, because {e:#}. Its card stays open. Everything else that you approved is done."
-                        ));
-                    }
+                if let ChatEffect::SaveDraft(draft) = effect
+                    && let Err(e) = self.save_draft(draft).await
+                {
+                    self.save(inner)?;
+                    return Err(anyhow!("Your server couldn't save the draft, because {e:#}. Its card stays open. Everything else that you approved is done."));
                 }
             }
             inner.chat = chat;
@@ -361,7 +377,7 @@ impl Runner {
         }
     }
 
-    /// Does what the model asks for outside of the notes. Nothing here changes a mailbox.
+    /// Looks up what the model asks for outside of the notes. Nothing here changes a mailbox.
     async fn outside(&self, call: &ToolCall) -> Result<String> {
         let given: Value = serde_json::from_str(&call.arguments).context("the arguments aren't valid JSON")?;
         let arg = |name: &str| given[name].as_str().unwrap_or_default().trim().trim_matches(['[', ']']);
@@ -392,7 +408,10 @@ impl Runner {
         inner.running += 1;
         let me = self.clone();
         tokio::spawn(async move {
-            let done = me.sort_new_mail().await;
+            let done = match me.sort_new_mail().await {
+                Ok(Some(chat)) => Ok(Some(me.save_drafts(chat, 0).await)),
+                other => other,
+            };
             let mut inner = me.inner.lock().await;
             inner.is_sorting = false;
             inner.running -= 1;
@@ -557,7 +576,9 @@ impl Runner {
         while let Some(next) = event.take() {
             let books = inner.notes.books().await?;
             let effects;
+            let before = chat.cards.len();
             (chat, effects) = self.step(&chat, next, &books, &inner.plans);
+            chat = self.save_drafts(chat, before).await;
             for effect in effects {
                 match effect {
                     ChatEffect::Remind(reminder) => inner.plans.coming.push(reminder),

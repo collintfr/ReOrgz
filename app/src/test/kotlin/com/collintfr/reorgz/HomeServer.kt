@@ -20,6 +20,7 @@ class HomeServer(private val folder: File) : AutoCloseable {
     val pairing = Pairing("http://127.0.0.1:$port", token)
     /** Set this before the start to give the server an email account. */
     var hasMail = false
+    @Volatile var savesDrafts = true
     val drafts = java.util.concurrent.LinkedBlockingQueue<String>()
     /** Stands in for Thunderbird with one email in its inbox. */
     private val thunderbird by lazy {
@@ -30,7 +31,7 @@ class HomeServer(private val folder: File) : AutoCloseable {
                     "accounts/a1/folders" -> """[{"id":"a1://INBOX","path":"/INBOX","type":"inbox"}]"""
                     "messages/search" -> """{"messages":[{"id":7,"date":"${java.time.Instant.now()}","author":"Prof. Kim <kim@school.example>","subject":"Essay","recipients":["me@school.example"],"headerMessageId":"essay@school.example"}]}"""
                     "messages/7" -> """{"id":7,"parts":{"text":"Can you hand in the essay on Friday?"}}"""
-                    "reply" -> { drafts += request.body!!.utf8(); """{"success":true,"action":"draft_saved"}""" }
+                    "reply" -> if (!savesDrafts) """{"error":"The mailbox is full"}""" else { drafts += request.body!!.utf8(); """{"success":true,"action":"draft_saved"}""" }
                     else -> """{"error":"Not found"}"""
                 }).build()
             }

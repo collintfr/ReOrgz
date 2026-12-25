@@ -98,7 +98,7 @@ fun ClosedCard(c: Card) {
     val marks = LocalMarks.current
     val gray = MaterialTheme.colorScheme.onSurfaceVariant
     val (icon, color, word) = when (c.status) {
-        CardStatus.APPROVED -> Triple(Icons.Default.CheckCircle, marks.done, if (c.question != null) R.string.answered else R.string.approved)
+        CardStatus.APPROVED -> Triple(Icons.Default.CheckCircle, marks.done, if (c.question != null) R.string.answered else if (c.draft != null) R.string.draft_saved else R.string.approved)
         CardStatus.REJECTED -> Triple(Icons.Default.Cancel, gray, R.string.rejected)
         CardStatus.CANCELED -> Triple(Icons.Default.RemoveCircleOutline, gray, R.string.canceled)
         else -> Triple(Icons.Default.History, gray, R.string.expired)
@@ -164,7 +164,7 @@ fun BatchCard(cards: List<Card>, isNew: Boolean, send: (Act) -> Unit) = CardFram
     }
 }
 
-/** An email that Thoughty wrote. Approval saves it as a draft, and only the user can send it. */
+/** A draft that the server couldn't save. Approval tries again. Only the user can send it. */
 @Composable
 private fun DraftPart(card: Card, ticked: Boolean?, onTick: (Boolean) -> Unit, text: String, onText: (String) -> Unit) = Row(Modifier.fillMaxWidth()) {
     val draft = card.draft!!

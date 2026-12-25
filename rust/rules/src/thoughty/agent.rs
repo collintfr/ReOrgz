@@ -82,7 +82,7 @@ impl Thoughty<'_> {
                     (chat, vec![ChatEffect::Schedule(task)])
                 }
                 Some(Card { asks: Asks::Draft(draft), .. }) => {
-                    chat.close(card, CardStatus::Approved, "", format!("The user approved suggestion {card}. The draft is in the user's mailbox."));
+                    chat.close(card, CardStatus::Approved, "", format!("Draft {card} is in the user's mailbox."));
                     (chat, vec![ChatEffect::SaveDraft(mail::edited(&draft, edited))])
                 }
                 _ => (chat, Vec::new()),
@@ -309,8 +309,13 @@ impl Thoughty<'_> {
                 format!("Suggestion {id} is on the user's screen. Nothing is scheduled until the user approves it.")
             }
             ToolResult::Draft(draft) => {
-                let id = self.add_card(chat, call, Asks::Draft(draft));
-                format!("Suggestion {id} is on the user's screen. The draft goes to the user's mailbox once the user approves it. Only the user can send it.")
+                let asks = Asks::Draft(draft);
+                // Nobody checks a draft before it goes to the mailbox, so don't make the same one twice.
+                if let Some(same) = chat.cards.iter().find(|c| c.request == chat.request && c.asks == asks) {
+                    return format!("This is already draft {}.", same.id);
+                }
+                let id = self.add_card(chat, call, asks);
+                format!("Draft {id} goes to the user's mailbox now. If that fails, its card stays on the user's screen. Only the user can send it.")
             }
             ToolResult::Ask { question, choices } => {
                 self.add_card(chat, call, Asks::Question { text: question, choices });

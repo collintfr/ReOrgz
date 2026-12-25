@@ -83,6 +83,8 @@ class ThoughtyScenarios : Scenario() {
         says("""{"results":[${result("draft", "\"text\":\"Yes, on Friday.\"")}]}""")
         screen.runOnIdle { ui.root(Place.ThoughtySetup) }
         scrollTo("Check email now")
+        // The draft can't be saved at first, so it waits for you. A draft that works needs no approval.
+        savesDrafts = false
         tap("Check email now")
         until("No email chat") { state.chats.any { it.kind == ChatKind.MAIL && it.waiting == 1 } }
         see("Last check:")
@@ -98,8 +100,9 @@ class ThoughtyScenarios : Scenario() {
         listOf("Prof. Kim, \"Essay\": The professor asks for Friday.", "Re: Essay", "To: Prof. Kim <kim@school.example>").forEach { see(it) }
         picture("email-draft")
         retype("Yes, on Friday.", "Yes, I hand it in on Friday.")
+        savesDrafts = true
         tap("Approve")
-        see("Approved: To: Prof. Kim")
+        see("Saved in your drafts: To: Prof. Kim")
         assertTrue("Yes, I hand it in on Friday." in drafts.single(), "$drafts")
     }
 

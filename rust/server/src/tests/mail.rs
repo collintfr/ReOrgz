@@ -243,7 +243,7 @@ async fn new_email_from_every_account_waits_for_you_in_one_chat() {
         );
     }
     let chat = state.chats.iter().find(|c| c.kind == ChatKind::Mail).expect("a chat with the results");
-    assert_eq!(2, chat.waiting);
+    assert_eq!(1, chat.waiting, "a saved draft doesn't wait for you");
     let state = world.act(Act::OpenChat { id: chat.id.clone() }).await;
     assert_eq!("Ana López, \"Café on Tuesday?\": Ana asks about Tuesday.", state.chat.cards[0].why);
 
@@ -260,15 +260,14 @@ async fn new_email_from_every_account_waits_for_you_in_one_chat() {
     assert!(read.contains("Sort these 10 emails") && read.contains("Sort these 2 emails"));
     assert!(!read.contains("The essay is due"), "an email came twice");
     assert!(dovecot.files(false).iter().all(|(name, _)| !name.contains(":2,") || name.ends_with(":2,")), "{:?}", dovecot.files(false));
-    assert!(dovecot.files(true).is_empty(), "a draft needs your approval");
-
-    let edited = Some("Hi Ana,\n\nyes!".to_owned());
-    world.act(Act::Approve { approve: vec![Approval { card: 1, edited }, Approval { card: 2, edited: None }], reject: vec![] }).await;
+    // The draft is there already. The note waits for you.
+    assert!(!String::from_utf8(world.remote("home.org")).unwrap().contains("essay"));
+    world.act(World::approve(&[1, 2])).await;
     let drafts = dovecot.files(true);
     assert_eq!(1, drafts.len());
     let (name, draft) = &drafts[0];
     assert!(name.contains('D'), "{name} isn't marked as a draft");
-    for part in ["ana@example.com", "In-Reply-To: <cafe-1@example.com>", "yes!", "From: <me@proton.example>"] {
+    for part in ["ana@example.com", "In-Reply-To: <cafe-1@example.com>", "Tuesday is fine.", "From: <me@proton.example>"] {
         assert!(draft.contains(part), "{part} isn't in {draft}");
     }
     let notes = String::from_utf8(world.remote("home.org")).unwrap();
@@ -291,14 +290,20 @@ async fn you_talk_about_an_email_and_a_failed_draft_waits() {
     world.model_calls(&[
         ("read_mail", json!({ "id": id })),
         ("draft_mail", json!({ "reply_to": id, "text": "It's done." })),
+        ("draft_mail", json!({ "reply_to": id, "text": "It's done." })),
         ("create_entry", json!({ "notebook": "home.org", "title": "Rest" })),
     ]);
+    // The model repeats itself, but the mailbox gets one draft at a time.
     let state = world.say("Tell Kim it's done, and add a rest").await;
     assert!(state.chat.messages.iter().any(|m| m.text.contains("The essay is due on Friday.")));
-    let cards: Vec<usize> = state.chat.open_cards().map(|c| c.id).collect();
-    assert_eq!(2, cards.len());
+    let count = || bridge.lock().unwrap().asked.iter().filter(|(path, _)| path == "reply").count();
+    assert_eq!((1, 1), (count(), state.chat.open_cards().count()), "the draft is saved, and the note waits");
 
     bridge.lock().unwrap().is_off = true;
+    world.model_calls(&[("draft_mail", json!({ "reply_to": id, "text": "Thanks." })), ("create_entry", json!({ "notebook": "home.org", "title": "Rest" }))]);
+    let state = world.say("Thank Kim too").await;
+    let cards: Vec<usize> = state.chat.open_cards().map(|c| c.id).collect();
+    assert_eq!(2, cards.len(), "a draft that failed waits");
     let (status, text) = world.post(World::approve(&cards)).await;
     assert!(status != 200 && text.contains("Thunderbird isn't running"), "{text}");
     let state = world.runner.state().await;
@@ -312,7 +317,7 @@ async fn you_talk_about_an_email_and_a_failed_draft_waits() {
     world.act(World::approve(&cards)).await;
     let asked = &bridge.lock().unwrap().asked;
     let replies: Vec<_> = asked.iter().filter(|(path, _)| path == "reply").collect();
-    assert_eq!(1, replies.len());
+    assert_eq!(2, replies.len());
     assert_eq!(json!({ "messageId": 7, "body": "It's done.", "replyAll": false, "draft": true }), replies[0].1);
     let safe = ["accounts", "accounts/account2/folders", "messages/search", "messages/7", "reply"];
     assert!(asked.iter().all(|(path, body)| safe.contains(&path.as_str()) && body.get("send").is_none()));

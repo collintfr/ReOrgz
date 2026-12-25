@@ -1037,13 +1037,14 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **To change it later:** Easy to add
 - **Status:** Needs your approval
 
-### 124. Where drafts go
+### 124. Drafts need no approval
 
-- **Choice:** To the account that got the email, as an answer to it. Your notes save first, and then each draft. If a draft fails, only its card stays open.
-- **Why:** A broken mailbox doesn't hold up your notes, and trying again saves nothing twice.
-- **Other option:** All or nothing. A mailbox can't take a draft back safely, so that isn't possible.
-- **To change it later:** Medium
-- **Status:** Needs your approval
+- **Choice:** Thoughty saves a draft at once, in the account that got the email and as an answer to it. The chat shows what it saved. If that fails, a card stays open so that you can edit it and try again. Notes and scheduled tasks still wait for your approval.
+- **Why:** You said that a draft isn't critical. It does nothing until you send it.
+- **What changes:** Your drafts folder can hold answers that you never asked for. Delete the ones you don't want.
+- **Other option:** A card for each draft. It asks you to check the same text twice.
+- **To change it later:** Easy
+- **Status:** You asked for this
 
 ### 125. How the server reaches Thunderbird
 

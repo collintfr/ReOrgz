@@ -242,35 +242,46 @@ impl Sorting {
         let first = sorted.first()?.emails.first()?;
         let id = format!("mail-{}-{}", stamp(now), first.handle());
         let mut chat = Chat { name: "Email".to_owned(), kind: ChatKind::Mail, request: 1, id, last: Some(now), ..review_chat(open, now) };
-        let (mut lines, mut quiet, mut lost, mut list) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        let (mut lines, mut drafts, mut quiet, mut lost, mut list) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
         for s in sorted {
             for (i, email) in s.emails.iter().enumerate() {
                 list.push(email.line());
                 let name = format!("{}, \"{}\"", sender(&email.from), one_line(&email.subject));
                 match s.outcomes.get(&(i + 1)) {
                     Some(Outcome { why, label, asks: Some(asks) }) => {
+                        let is_draft = matches!(asks, Asks::Draft(_));
                         let card = thoughty.add_card(&mut chat, "", asks.clone());
                         chat.cards.last_mut()?.why = format!("{name}: {why}");
-                        list.push(format!("Suggestion {card} is about this email."));
-                        lines.push(format!("- {label}: {name}"));
+                        if is_draft {
+                            list.push(format!("Draft {card} answers this email."));
+                            drafts.push(format!("- {name}: {why}"));
+                        } else {
+                            list.push(format!("Suggestion {card} is about this email."));
+                            lines.push(format!("- {label}: {name}"));
+                        }
                     }
                     Some(outcome) => quiet.push(format!("- {name}: {}", outcome.why)),
                     None => lost.push(format!("- {name}")),
                 }
             }
         }
-        if lines.is_empty() && lost.is_empty() {
+        if lines.is_empty() && drafts.is_empty() && lost.is_empty() {
             return None;
         }
         let part = |title: &str, lines: Vec<String>| if lines.is_empty() { None } else { Some(format!("{title}\n{}", lines.join("\n"))) };
         let count = list.iter().filter(|l| l.starts_with('[')).count();
-        let summary = match (lines.len(), count) {
+        let summary = match (lines.len() + drafts.len(), count) {
             (0, _) => "I couldn't sort some new emails.".to_owned(),
             (1, 1) => "Your new email needs something from you.".to_owned(),
             (n, all) => format!("{n} of {all} new emails need something from you."),
         };
-        let text =
-            [Some(summary), part("What I suggest:", lines), part("I couldn't sort these, so please read them yourself:", lost), part("Nothing to do:", quiet)];
+        let text = [
+            Some(summary),
+            part("What I suggest:", lines),
+            part("Drafts for you to check and send:", drafts),
+            part("I couldn't sort these, so please read them yourself:", lost),
+            part("Nothing to do:", quiet),
+        ];
         let note = format!(
             "You sorted the user's new email, and the user sees your suggestions. To see an email again, call read_mail with its id.\n{}",
             list.join("\n")

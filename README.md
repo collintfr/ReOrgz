@@ -17,7 +17,7 @@ that Emacs and other apps can open. Orgzly Revived is its main inspiration.
 - **Reminders:** five styles, with rules for each tag or notebook.
 - **Sync:** Syncthing, WebDAV and Git. ReOrgz merges changes note by note.
 - **Widgets:** agenda, calendar and quick note.
-- **Email:** your server sorts new email from Thunderbird or Proton Mail into tasks and drafts. You approve each one, and only you can send.
+- **Email:** your server sorts new email from Thunderbird or Proton Mail into tasks and drafts. You approve each task, and only you can send an email.
 - **Thoughty:** an agent that runs on [your own server](docs/SERVER.md), with the model you choose.
   It suggests changes, and you approve each one.
 - **Voice notes:** speak with your phone's voice typing, and Thoughty suggests notes.

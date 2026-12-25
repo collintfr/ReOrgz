@@ -712,7 +712,7 @@
     <string name="doing_email">Reading an email</string>
     <string name="did_email">Read an email</string>
     <string name="mail_chats">Email</string>
-    <string name="email_about">Your server looks for new email. Thoughty reads it and suggests notes and drafts. Nothing changes until you approve it, and only you can send an email.</string>
+    <string name="email_about">Your server looks for new email. Thoughty reads it, suggests notes, and saves drafts in your mailbox. Your notes don\'t change until you approve it, and only you can send an email.</string>
     <string name="email_checked">Last check: %1$s</string>
     <string name="email_problem">Your server can\'t read this account: %1$s</string>
     <string name="email_checking">Your server looks for new email now</string>
@@ -720,7 +720,8 @@
     <string name="draft_new">New draft</string>
     <string name="draft_to">To: %1$s</string>
     <string name="draft_text">Text</string>
-    <string name="draft_hint">Approve it to save it in the drafts of %1$s. You send it yourself from your email app.</string>
+    <string name="draft_hint">Your server couldn\'t save this draft in %1$s. Approve it to try again. You send it yourself from your email app.</string>
+    <string name="draft_saved">Saved in your drafts</string>
     <string name="draft_empty">Write some text for the draft first.</string>
     <string name="doing_help">Reading how ReOrgz works</string>
     <string name="did_help">Read how ReOrgz works</string>

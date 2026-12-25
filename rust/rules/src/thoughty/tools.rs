@@ -152,7 +152,7 @@ pub static TOOLS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
         tool("read_mail", "Show one email.", vec![param("id", "The email's id, such as m1a2b3c4d.").required()]),
         tool(
             "draft_mail",
-            "Suggest an email. After the user approves, it is a draft in the user's mailbox. You can't send email.",
+            "Write an email. It becomes a draft in the user's mailbox at once, and only the user can send it.",
             vec![
                 param("text", "The whole email, as the user would write it.").required(),
                 param("reply_to", "The id of the email to answer. Then leave out the rest."),
