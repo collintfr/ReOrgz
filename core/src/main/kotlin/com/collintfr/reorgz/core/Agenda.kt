@@ -34,6 +34,12 @@ object Agenda {
     const val WARNING_DAYS = 14L
 
     /**
+     * This date and the ones after it. A date with no time can't move by one hour, so it stops
+     * there, or it would give the same date forever.
+     */
+    internal fun later(first: Timestamp): Sequence<Timestamp> = generateSequence(first) { s -> s.shift().takeIf { it.start > s.start } }
+
+    /**
      * Every date in this repeat from [from] to [to], up to the end date of the repeat. The date
      * in the file always counts, so a wrong end date never hides a task.
      */
@@ -45,7 +51,7 @@ object Agenda {
         }
         if ((stamp.repeater?.value ?: 0) <= 0) return listOf(first).filter { it.date <= to }
         // An hourly repeat shows once for each day.
-        return generateSequence(first) { it.shift() }.takeWhile { it.date <= minOf(last, to) }
+        return later(first).takeWhile { it.date <= minOf(last, to) }.filter { it.date >= from }
             .let { if (stamp.repeater?.unit == TimeUnit.HOUR) it.distinctBy { s -> s.date } else it }.toList()
     }
 
@@ -128,7 +134,7 @@ object Schedule {
     /** The next [count] dates if you finish each one on its day. */
     fun preview(stamp: Timestamp, until: LocalDate?, count: Int = 5): List<Timestamp> =
         if ((stamp.repeater?.value ?: 0) <= 0) listOf(stamp)
-        else generateSequence(stamp) { it.shift() }.take(count).takeWhile { until == null || it.date <= until }.toList()
+        else Agenda.later(stamp).take(count).takeWhile { until == null || it.date <= until }.toList()
 }
 
 /** Puts recent and common words first. */

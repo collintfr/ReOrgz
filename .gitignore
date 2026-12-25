@@ -8,3 +8,5 @@ keystore.properties
 result
 .idea/
 *.iml
+target/
+fuzz-*.log

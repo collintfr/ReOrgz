@@ -1,0 +1,12 @@
+[package]
+name = "compare"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+orgzly = { path = "../orgzly" }
+regex = "1.13.2"
+rules = { path = "../rules" }
+serde_json = { version = "1.0.157", features = ["preserve_order"] }

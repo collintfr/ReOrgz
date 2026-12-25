@@ -1,0 +1,21 @@
+[package]
+name = "fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4.13"
+compare = { path = "../compare" }
+
+[[bin]]
+name = "same_as_kotlin"
+path = "fuzz_targets/same_as_kotlin.rs"
+test = false
+doc = false
+bench = false

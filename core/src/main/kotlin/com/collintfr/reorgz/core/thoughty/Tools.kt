@@ -446,7 +446,8 @@ object Tools {
             }
         }.ifEmpty { "Nothing is planned for these days." }
 
-    private fun String.short() = if (length <= MAX_RESULT) this else take(MAX_RESULT) + "\n(The rest is cut. Use search or read_entry to see more.)"
+    // An emoji takes two places, so don't keep half of one.
+    private fun String.short() = if (length <= MAX_RESULT) this else take(MAX_RESULT).dropLastWhile { it.isHighSurrogate() } + "\n(The rest is cut. Use search or read_entry to see more.)"
 }
 
 sealed interface Applied {
@@ -520,9 +521,7 @@ private fun Change.applyNow(notebooks: List<Notebook>, now: LocalDateTime): Appl
         ChangeKind.ARCHIVE -> {
             val target = doc.archiveTarget(found.index, found.notebook.name).fileName
             val done = doc.archive(found.index, found.notebook.name, notebooks.firstOrNull { it.name == target }?.doc, now)
-            // The archive can add a heading of its own, so look for the note from the end.
-            val at = done.archive.entries.indexOfLast { it.title == found.entry.title && it.property("ARCHIVE_TIME") != null }
-            Applied.Done(mapOf(target to done.archive, found.notebook.name to done.source), Shift(found.notebook.name, run, target, at))
+            Applied.Done(mapOf(target to done.archive, found.notebook.name to done.source), Shift(found.notebook.name, run, target, done.at))
         }
         ChangeKind.MOVE -> {
             if (parent != null && parent.notebook == found.notebook.name && found.notebook.find(parent)?.let { it in run } == true) return Applied.Expired

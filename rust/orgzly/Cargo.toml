@@ -1,0 +1,11 @@
+[package]
+name = "orgzly"
+description = "Reads, edits and merges org text without changing the rest of the file"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+chrono = { version = "0.4.46", default-features = false, features = ["alloc"] }
+regex = "1.13"

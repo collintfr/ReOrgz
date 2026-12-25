@@ -113,10 +113,17 @@ fun Document.archiveTarget(index: Int, fileName: String): ArchiveTarget {
     return ArchiveTarget(if (file.isEmpty()) fileName else if (folder.isEmpty()) file else "$folder/$file", heading)
 }
 
+/** Finds the heading for archived notes. In "* DONE tasks", the first word reads as a state and not as part of the title. */
+private fun Document.archiveHeading(heading: String): (Entry) -> Boolean {
+    val made = append(null, listOf(Entry.create(1, heading))).entries.last()
+    return { it.state == made.state && it.title == made.title }
+}
+
 private val ARCHIVE_PROPS =
     listOf("ARCHIVE_TIME", "ARCHIVE_FILE", "ARCHIVE_OLPATH", "ARCHIVE_CATEGORY", "ARCHIVE_TODO", "ARCHIVE_ITAGS")
 
-data class Archived(val source: Document, val archive: Document)
+/** [at] is the new place of the entry, in the file that it moved to. */
+data class Archived(val source: Document, val archive: Document, val at: Int)
 
 /** Moves an entry and its children into the archive, and records where they came from. */
 fun Document.archive(index: Int, fileName: String, archive: Document?, now: LocalDateTime): Archived {
@@ -138,13 +145,14 @@ fun Document.archive(index: Int, fileName: String, archive: Document?, now: Loca
         ?: Document.parse("#    -*- mode: org -*-\n\n\nArchived entries from file $fileName\n\n\n", defaults)
     var result = base
     val parent = target.heading?.let { heading ->
-        result.entries.indexOfFirst { it.title == heading }.takeIf { it >= 0 } ?: run {
+        base.archiveHeading(heading).let { same -> base.entries.indexOfFirst { it.title == heading || same(it) } }.takeIf { it >= 0 } ?: run {
             result = result.append(null, listOf(Entry.create(1, heading)))
             result.entries.lastIndex
         }
     }
+    val at = result.end(parent)
     result = result.append(parent, moved)
-    return if (sameFile) Archived(result, result) else Archived(source, result)
+    return Archived(if (sameFile) result else source, result, at)
 }
 
 /** [archives] holds each archive file that changed. [stayed] counts finished entries with open tasks inside. */
@@ -163,7 +171,9 @@ fun Document.sweep(fileName: String, archives: Map<String, Document>, now: Local
         if (source.entries[i].property("ARCHIVE_TIME") != null) { i = run.last + 1; continue }
         val done = source.entries[i].isDone
         if (!done || run.any { source.entries[it].isOpen }) { if (done) stayed++; i++; continue }
-        val target = source.archiveTarget(i, fileName).fileName
+        val (target, heading) = source.archiveTarget(i, fileName)
+        // The heading itself can look finished. Moving it would make a new one each time.
+        if (target == fileName && heading != null && source.archiveHeading(heading)(source.entries[i])) { i++; continue }
         val result = source.archive(i, fileName, changed[target] ?: archives[target], now)
         source = result.source
         if (target != fileName) changed[target] = result.archive
@@ -181,6 +191,7 @@ fun Document.restore(index: Int, notebook: Document): Archived {
     return Archived(
         source = notebook.append(parent, listOf(clean) + subtreeEntries(index).drop(1)),
         archive = remove(index),
+        at = notebook.end(parent),
     )
 }
 

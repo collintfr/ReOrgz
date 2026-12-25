@@ -68,6 +68,10 @@ class TimestampTest {
     }
 
     @Test
+    fun `an hourly repeat without a time stops at today`() =
+        assertEquals("<2026-12-23 Wed ++1h>", Timestamp.parse("<2026-12-20 Sun ++1h>")!!.afterDone(now).toString())
+
+    @Test
     fun `a warning starts before the date`() {
         val day = LocalDate.of(2026, 1, 15)
         assertEquals(day.minusDays(14), Timestamp(day).warningDate(14))

@@ -89,7 +89,7 @@ class DocumentTest {
         val i = n % doc.entries.size
         val done = doc.archive(i, "home.org", null, now)
         assertEquals(doc.entries.size, done.source.entries.size + done.archive.entries.size)
-        val root = done.archive.entries.first()
+        val root = done.archive.entries[done.at]
         assertEquals(1, root.level)
         assertEquals("home.org", root.archivedFrom)
         assertEquals("2026-12-23 Wed 10:00", root.property("ARCHIVE_TIME"))
@@ -98,6 +98,14 @@ class DocumentTest {
         fun all(d: Document) = d.entries.indices.map { d.path(it) to d.entries[it].terminated().raw }.sortedBy { it.toString() }
         // Two parents with the same path are the same place.
         if (doc.entries.indices.map { doc.path(it) }.toSet().size == doc.entries.size) assertEquals(all(doc), all(back.source))
+    }
+
+    @Test
+    fun `an archive heading can start with a finished word`() {
+        val doc = Document.parse("#+ARCHIVE: ::* DONE tasks\n* DONE Pay\n* DONE Call\n* Garden\n")
+        val swept = doc.sweep("home.org", emptyMap(), now)
+        assertEquals(2, swept.moved)
+        assertEquals(listOf("Garden", "tasks", "Pay", "Call"), swept.source.entries.map { it.title })
     }
 
     @Test

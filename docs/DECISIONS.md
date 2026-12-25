@@ -17,6 +17,8 @@ They then approved 76, which comes last in that section.
 
 They approved [77 to 88](#changes-after-130) for version 1.4.0, and changed 78 and 84.
 
+They approved [92 to 100](#the-move-to-rust), and changed 97.
+
 ## The ones that affect you most
 
 ### 1. Every note change by Thoughty needs a card
@@ -754,5 +756,82 @@ These come from your notes on versions 1.2.0 and 1.3.0.
 - **Choice:** There are two limits, and you type both. The overall limit is the model's context length, 32,768 tokens at first. ReOrgz keeps a quarter of it free for the answer, up to 8,192 tokens. The limit for each turn is 16,384 tokens at first, and covers your message and all that Thoughty reads and writes to answer it. At that limit, Thoughty stops, as it does after its last step. ReOrgz uses the server's own count of tokens to correct its estimate. The old limit in characters is gone, and its value doesn't carry over.
 - **Why:** You asked for limits that fit how models work, and for one limit for each turn and one for the whole chat.
 - **Other option:** Reading the context length from the server. Many servers don't give it, or give the most that the model supports instead of what you set.
+- **To change it later:** Easy
+- **Status:** Approved
+
+## The move to Rust
+
+You approved 92 to 98, and changed 97. They come from your plan to run Thoughty on your server.
+
+### 92. One org library in Rust, for the server and the app
+
+- **Choice:** `rust/orgzly` does all that `:liborgzly` does: it reads, edits, merges, searches and archives org files, and helps the editor. The app still uses the Kotlin copy. It moves to Rust later, and then the Kotlin copy goes.
+- **Why:** You asked for this. The server and the app change the same files, so they must follow the same rules.
+- **Other option:** Running the Kotlin library on the server, which needs Java there.
+- **To change it later:** Easy until the app uses it, then hard
+- **Status:** Approved
+
+### 93. A comparison proves that both copies match
+
+- **Choice:** One program makes random files, edits and merges, gives them to both copies, and compares each result. A fuzzer does the same and looks for cases that reach new code. GitHub compares 300,000 new cases on each push, and runs the fuzzer once a week.
+- **Why:** You asked for fuzzing. Tests written by hand miss rare cases: random cases alone didn't find all of the differences that this found.
+- **Other option:** Only translating the Kotlin tests to Rust.
+- **To change it later:** Easy. It goes when the Kotlin copy goes.
+- **Status:** Approved
+
+### 94. An hourly repeat without a time stops at today
+
+- **Choice:** A date such as `<2026-12-20 Sun ++1h>` has no time, so one hour can't move it. When you finish such a task, its date now becomes today. The agenda shows it on its own date, and today if it's late.
+- **Why:** The app used to stop responding when it showed or finished such a task, because it looked for the next date forever. The comparison found both.
+- **Other option:** Refusing to finish the task, as Emacs does.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 95. Strange input never stops the Rust library
+
+- **Choice:** If a repeat would pass the last year, the date stays as it is. A search reads at most 1,500 brackets inside each other and ignores the rest. The Kotlin library can stop with an error in both cases.
+- **Why:** The server must keep running, whatever a file or a model sends it.
+- **Other option:** Passing an error to every caller, for cases that no real note has.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 96. Letters and spaces follow Java on a computer
+
+- **Choice:** Rust counts spaces, line ends and capital letters as Java does on a computer. The comparison skips letters that are newer than Java's list.
+- **Why:** A different idea of a space would change the bytes in your files. Android reads a few patterns in its own way: it can take digits from other scripts as a date, for example. The Rust library will read such text the same way on the phone and on the server.
+- **Other option:** Rust's own rules, which differ for rare spaces and line ends.
+- **To change it later:** Medium
+- **Status:** Approved
+
+### 97. All of `:core` moves to Rust too
+
+- **Choice:** Every rule in `:core` gets a Rust copy in `rust/rules`, and the comparison covers each one. The agenda, alarm times, links and tags come first. Then come the ringing of alarms, sync, updates, colors, the camera's results and Thoughty. When all of it is there, the app uses the Rust code, and both Kotlin modules go.
+- **Why:** You asked for this. The app and the server then share one set of rules, and Kotlin keeps only the screens and the parts that talk to Android.
+- **Other option:** Keeping the rules that only the phone needs in Kotlin. That was my first choice, and you changed it.
+- **To change it later:** Hard once the app uses it
+- **Status:** Approved, with your change
+
+### 98. A sweep never archives its own archive heading
+
+- **Choice:** An archive setting can name a heading in the same file. ReOrgz now finds that heading even if it starts with a state, such as `#+ARCHIVE: ::* DONE tasks`, and leaves it in place.
+- **Why:** "Archive done notes" never ended in such a file, because the new heading looked finished too. The fuzzer found this.
+- **Other option:** Refusing such a heading.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 99. The Rust code uses well-known libraries where it can
+
+- **Choice:** Libraries read JSON (`serde_json`), count dates (`chrono`), compare versions (`semver`), measure how alike two words are (`strsim`) and find words and sentences (`icu_segmenter`). Code of our own stays only where a result must match org or the Kotlin copy exactly, such as the org parser, the merge and the way dates print.
+- **Why:** You asked for this. Many people test these libraries, so we have less code to check.
+- **What changes:** The Rust copy differs from Kotlin in five small ways. It refuses JSON that breaks the rules, and then Thoughty tells the model to try again. It writes some rare numbers in another form. It refuses a version such as "01.2.3". It can split words with hyphens and unusual marks in another place. Its last year is 262,142, and Kotlin's is 999,999,999.
+- **Other option:** Writing each part by hand to match Kotlin fully.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 100. Archiving says where the note went
+
+- **Choice:** The archive step now gives the exact place of the note in the archive. Before, Thoughty searched the archive for its title.
+- **Why:** The search failed if the notebook has task words of its own, such as `#+TODO: A | B`. The id that Thoughty keeps could then point to another note. The comparison found this. Both copies have the fix.
+- **Other option:** A better search, which could still pick the wrong one of two equal notes.
 - **To change it later:** Easy
 - **Status:** Approved

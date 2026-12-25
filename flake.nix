@@ -38,7 +38,30 @@
 
         # Real servers and Emacs, which the tests compare against.
         testTools = [ pkgs.emacs-nox pkgs.rclone pkgs.syncthing pkgs.git pkgs.openssh ];
-        buildTools = [ pkgs.jdk21 pkgs.python3 androidSdk ] ++ testTools;
+        # The Rust org library, and the compiler for the Kotlin copy that it is compared with.
+        rustTools = [ pkgs.cargo pkgs.rustc pkgs.clippy pkgs.rustfmt pkgs.cargo-fuzz pkgs.stdenv.cc pkgs.kotlin pkgs.jdk21 ];
+        buildTools = [ pkgs.jdk21 pkgs.python3 androidSdk ] ++ testTools ++ rustTools;
+
+        # The JSON library that the Kotlin copy uses. Keep the version the same as in gradle/libs.versions.toml.
+        kotlinx = part: hash: rec {
+          name = "kotlinx-serialization-${part}-jvm-1.11.0.jar";
+          path = pkgs.fetchurl {
+            inherit hash;
+            url = "https://repo1.maven.org/maven2/org/jetbrains/kotlinx/kotlinx-serialization-${part}-jvm/1.11.0/${name}";
+          };
+        };
+        buildKotlin = ''
+          export KOTLINX=${pkgs.linkFarm "kotlinx" [
+            (kotlinx "json" "sha256-VjoltOtckSiunCR589GlxE3NF2ESuRzwNoLpBuulyTU=")
+            (kotlinx "core" "sha256-9KgBxkfUNRMnzZ4axBE+K+nqN6ZKsKuuJpwlpS4o810=")
+          ]}
+          export SERIALIZATION_PLUGIN=${pkgs.kotlin}/lib/kotlinx-serialization-compiler-plugin.jar
+          compare/build_kotlin.sh
+        '';
+
+        rustChecks = ''
+          (cd rust && cargo fmt --check && cargo clippy --quiet --all-targets -- -D warnings && cargo test --quiet --release)
+        '';
 
         environment = ''
           export JAVA_HOME=${pkgs.jdk21.home}
@@ -66,8 +89,28 @@
 
         apps = {
           build = command "build" ''./gradlew :app:assembleDebug "$@"'';
-          test = command "test" ''./gradlew check "$@"'';
+          test = command "test" ''
+            ./gradlew check "$@"
+            ${rustChecks}
+          '';
+          # Checks only the Rust code, which takes a few seconds.
+          rust = program rustTools "rust" rustChecks;
           mutate = command "mutate" ''./gradlew mutationTest "$@"'';
+          # Checks that the Rust code gives the same results as the Kotlin code.
+          compare = program rustTools "compare" ''
+            cd rust
+            ${buildKotlin}
+            cargo run --release --quiet -p compare -- 'target/kotlin/*' "$@"
+          '';
+          # Does the same, but looks for cases that reach new code. It runs until you stop it.
+          fuzz = program rustTools "fuzz" ''
+            cd rust
+            ${buildKotlin}
+            mkdir -p fuzz/corpus/same_as_kotlin
+            # The fuzzer needs a compiler setting that is still new. The library has no unsafe code to check.
+            export RUSTC_BOOTSTRAP=1 KOTLIN_JARS="$PWD/target/kotlin/*"
+            cargo fuzz run --sanitizer none same_as_kotlin fuzz/corpus/same_as_kotlin -- -max_len=2500 -timeout=20 "$@"
+          '';
           # Only GitHub runs this. See docs/RELEASES.md.
           release = commandWith [ pkgs.semantic-release ] "release" ''semantic-release "$@"'';
           setup-key = program [ pkgs.jdk21 pkgs.git pkgs.gh pkgs.openssl ] "setup-key" ''bash scripts/setup_key.sh "$@"'';

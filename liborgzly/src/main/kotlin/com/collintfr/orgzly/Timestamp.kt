@@ -98,7 +98,12 @@ data class Timestamp(
             else -> 0L
         }
         if (hours > 0) current = current.shift(ChronoUnit.HOURS.between(current.start, now) / hours)
-        while (current.start <= now) current = current.shift()
+        while (current.start <= now) {
+            val next = current.shift()
+            // A date with no time can't move by one hour, so it would never get past now.
+            if (next.start <= current.start) return current
+            current = next
+        }
         return current
     }
 

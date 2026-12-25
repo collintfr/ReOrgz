@@ -1,0 +1,345 @@
+//! When alarms and notifications ring. The phone does the ringing, so that part stays in the app.
+
+use std::collections::{BTreeSet, HashMap};
+
+use orgzly::entry::ARCHIVE_TAG;
+use orgzly::text::{compare, eq_ignore_case, is_blank, starts_with_ignore_case, trim, utf16_len, whole_number};
+use orgzly::{DateTime, Entry, Time, Timestamp};
+
+use crate::agenda::DateKind;
+use crate::notebook::{EntryRef, Notebook};
+use crate::objects;
+use crate::ringing::WaysOut;
+
+/// Tags that ReOrgz acts on.
+pub const ALARM: &str = "alarm";
+pub const NOTIFY: &str = "notify";
+pub const NAG: &str = "nag";
+pub const SILENT: &str = "silent";
+
+pub const TAGS: [&str; 4] = [ALARM, NOTIFY, NAG, SILENT];
+
+/// Properties that ReOrgz acts on.
+pub const ALARM_AT: &str = "ALARM_AT";
+pub const ALARM_LEAD: &str = "ALARM_LEAD";
+pub const ALARM_DISMISS: &str = "ALARM_DISMISS";
+pub const ALARM_SOUND: &str = "ALARM_SOUND";
+pub const ALARM_SNOOZE: &str = "ALARM_SNOOZE";
+pub const ALARM_DAYS: &str = "ALARM_DAYS";
+/// Turns an alarm off and keeps its settings.
+pub const ALARM_OFF: &str = "ALARM_OFF";
+
+pub(crate) const DAYS: [&str; 7] = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
+/// An alarm on chosen days looks this many repeats ahead.
+const MOST_TRIES: usize = 400;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotifyStyle {
+    Silent,
+    Standard,
+    Persistent,
+    Nag,
+    Alarm,
+}
+
+/// How you stop an alarm. In org text: "none", "code:Kitchen", "object:toothbrush", "item:Pills, Vitamins", "slider", "numbers", "reason".
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StopMethod {
+    Button,
+    Code(String),
+    Thing(&'static str),
+    Items(Vec<String>),
+    /// These three need no camera, so they are also the ways out when you can't scan.
+    Slider,
+    Numbers,
+    WrittenReason,
+}
+
+impl StopMethod {
+    /// Returns `None` if the text isn't valid.
+    pub fn parse(text: Option<&str>) -> Option<StopMethod> {
+        let Some(text) = text else { return Some(StopMethod::Button) };
+        let (kind, value) = text.split_once(':').unwrap_or((text, ""));
+        let value = trim(value);
+        match trim(kind).to_lowercase().as_str() {
+            "" | "none" => Some(StopMethod::Button),
+            "slider" => Some(StopMethod::Slider),
+            "numbers" => Some(StopMethod::Numbers),
+            "reason" => Some(StopMethod::WrittenReason),
+            "code" if !value.is_empty() => Some(StopMethod::Code(value.to_owned())),
+            "object" => objects::IDS.into_iter().find(|id| eq_ignore_case(id, value)).map(StopMethod::Thing),
+            "item" => {
+                let names: Vec<String> = value.split(',').map(trim).filter(|n| !n.is_empty()).map(str::to_owned).collect();
+                (!names.is_empty()).then_some(StopMethod::Items(names))
+            }
+            _ => None,
+        }
+    }
+
+    /// The text for the org file.
+    pub fn text(&self) -> String {
+        match self {
+            StopMethod::Button => "none".to_owned(),
+            StopMethod::Code(name) => format!("code:{name}"),
+            StopMethod::Thing(id) => format!("object:{id}"),
+            StopMethod::Items(names) => format!("item:{}", names.join(", ")),
+            StopMethod::Slider => "slider".to_owned(),
+            StopMethod::Numbers => "numbers".to_owned(),
+            StopMethod::WrittenReason => "reason".to_owned(),
+        }
+    }
+}
+
+/// How notes with this tag or in this notebook remind you.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NotifyRule {
+    pub tag: String,
+    pub notebook: String,
+    pub style: NotifyStyle,
+    pub lead_minutes: Vec<i32>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReminderSettings {
+    /// When a date without a time reminds you.
+    pub all_day_time: Time,
+    pub remind_scheduled: bool,
+    pub remind_deadlines: bool,
+    pub remind_events: bool,
+    pub style: NotifyStyle,
+    pub lead_minutes: Vec<i32>,
+    pub rules: Vec<NotifyRule>,
+    pub nag_minutes: i32,
+    pub snooze_minutes: i32,
+    pub sound: String,
+    /// When the summary of the day comes, if the user wants one.
+    pub summary: Option<Time>,
+    pub ways_out: WaysOut,
+}
+
+impl Default for ReminderSettings {
+    fn default() -> Self {
+        ReminderSettings {
+            all_day_time: Time::new(9, 0).expect("9:00 is a time"),
+            remind_scheduled: true,
+            remind_deadlines: true,
+            remind_events: true,
+            style: NotifyStyle::Standard,
+            lead_minutes: vec![0],
+            rules: Vec::new(),
+            nag_minutes: 10,
+            snooze_minutes: 10,
+            sound: "gentle_guitar".to_owned(),
+            summary: None,
+            ways_out: WaysOut::default(),
+        }
+    }
+}
+
+/// One alarm or notification at a set time.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ring {
+    pub entry_ref: EntryRef,
+    pub kind: DateKind,
+    pub at: DateTime,
+    pub due: DateTime,
+    pub all_day: bool,
+    pub style: NotifyStyle,
+    pub stop: StopMethod,
+    pub sound: String,
+    pub snooze_minutes: i32,
+    pub has_task: bool,
+}
+
+impl Ring {
+    /// Two rings of the same date share a key, so a later one replaces the earlier notification.
+    pub fn key(&self) -> String {
+        format!("{}{}", self.entry_ref.handle(), self.kind as usize)
+    }
+}
+
+/// One line in the list of alarms. `next` is `None` if the alarm is off, or if it has no date ahead.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AlarmLine {
+    pub entry_ref: EntryRef,
+    pub entry: Entry,
+    pub next: Option<Ring>,
+}
+
+pub fn is_off(entry: &Entry) -> bool {
+    entry.property(ALARM_OFF).is_some_and(|v| !is_blank(v))
+}
+
+/// Reads "10", "10min", "2h", "1d 1h". Returns minutes.
+pub fn parse_lead(text: &str) -> Vec<i32> {
+    text.split([' ', ',']).filter_map(|part| one_lead(trim(part))).collect()
+}
+
+fn one_lead(part: &str) -> Option<i32> {
+    let digits = part.len() - part.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    let (count, unit) = part.split_at(digits);
+    let unit = unit.trim_start_matches([' ', '\t', '\n', '\x0B', '\x0C', '\r']);
+    let unit = unit.strip_suffix('\u{85}').unwrap_or(unit);
+    let units = [("", 1), ("m", 1), ("min", 1), ("h", 60), ("d", 1440), ("w", 10_080)];
+    let minutes = units.iter().find(|u| eq_ignore_case(unit, u.0))?.1;
+    count.parse::<i32>().ok().filter(|c| *c <= 100_000).map(|c| c * minutes)
+}
+
+pub fn format_lead(minutes: &[i32]) -> String {
+    let one = |&m: &i32| match m {
+        m if m > 0 && m % 1440 == 0 => format!("{}d", m / 1440),
+        m if m > 0 && m % 60 == 0 => format!("{}h", m / 60),
+        m => format!("{m}min"),
+    };
+    minutes.iter().map(one).collect::<Vec<_>>().join(" ")
+}
+
+/// Reads "mon fri". 0 is Monday.
+pub fn parse_days(text: &str) -> BTreeSet<usize> {
+    let one = |word: &str| DAYS.iter().position(|d| utf16_len(word) >= 2 && starts_with_ignore_case(d, trim(word)));
+    text.split([' ', ',']).filter_map(one).collect()
+}
+
+/// Returns `None` for every day, which needs no property.
+pub fn format_days(days: &BTreeSet<usize>) -> Option<String> {
+    if days.is_empty() || days.len() == 7 { None } else { Some(day_words(days)) }
+}
+
+/// The days in short, such as "mon fri".
+pub(crate) fn day_words(days: &BTreeSet<usize>) -> String {
+    days.iter().map(|&d| &DAYS[d][..3]).collect::<Vec<_>>().join(" ")
+}
+
+fn dates(e: &Entry, has_alarm: bool, s: &ReminderSettings) -> Vec<(DateKind, Timestamp)> {
+    let scheduled = e.scheduled().map(|d| (DateKind::Scheduled, d));
+    let deadline = e.deadline().map(|d| (DateKind::Deadline, d));
+    let events = e.events().into_iter().map(|r| (DateKind::Event, r.from));
+    if !has_alarm {
+        let tasks = [scheduled.filter(|_| s.remind_scheduled), deadline.filter(|_| s.remind_deadlines)];
+        return tasks.into_iter().flatten().chain(events.filter(|_| s.remind_events)).collect();
+    }
+    match e.property(ALARM_AT).map(|w| trim(w).to_lowercase()).as_deref() {
+        Some("deadline") => deadline.into_iter().collect(),
+        Some("scheduled") => scheduled.into_iter().collect(),
+        Some("event") => events.collect(),
+        Some("all") => [scheduled, deadline].into_iter().flatten().chain(events).collect(),
+        _ => deadline.or(scheduled).or_else(|| events.min_by_key(|e| e.1.start())).into_iter().collect(),
+    }
+}
+
+/// True if the entry has a date, but still no settings for its alarm.
+pub fn is_plain(e: &Entry) -> bool {
+    (e.scheduled().is_some() || e.deadline().is_some()) && e.property(ALARM_DISMISS).is_none()
+}
+
+fn has_tag(tags: &[String], tag: &str) -> bool {
+    tags.iter().any(|t| t == tag)
+}
+
+/// The alarms of every open note in every notebook: the next to ring first, then the ones that won't ring.
+pub fn list(notebooks: &[Notebook], now: DateTime, s: &ReminderSettings) -> Vec<AlarmLine> {
+    let mut next: HashMap<EntryRef, Ring> = HashMap::new();
+    for ring in build(notebooks, now, s, 1).into_iter().filter(|r| r.style == NotifyStyle::Alarm) {
+        next.entry(ring.entry_ref.clone()).or_insert(ring);
+    }
+    let mut lines = Vec::new();
+    for n in notebooks.iter().filter(|n| !n.is_archive()) {
+        for (i, entry) in n.doc.entries().iter().enumerate() {
+            if has_tag(entry.tags(), ALARM) && !entry.is_done() && !has_tag(&n.doc.all_tags(i), ARCHIVE_TAG) {
+                let entry_ref = n.entry_ref(i);
+                lines.push(AlarmLine { next: next.get(&entry_ref).cloned(), entry_ref, entry: entry.clone() });
+            }
+        }
+    }
+    lines.sort_by_key(|l| (l.next.is_none(), l.next.as_ref().map(|r| r.at), is_off(&l.entry)));
+    lines
+}
+
+/// Every ring after `after`, in order. Each repeating date gives its next `ahead` rings, so
+/// alarms still work after a restart, before the phone unlocks and the app can read notes.
+pub fn build(notebooks: &[Notebook], after: DateTime, s: &ReminderSettings, ahead: usize) -> Vec<Ring> {
+    let mut rings: Vec<(String, Ring)> = Vec::new();
+    for n in notebooks.iter().filter(|n| !n.is_archive()) {
+        for (i, e) in n.doc.entries().iter().enumerate() {
+            rings.extend(entry_rings(n, i, e, after, s, ahead).into_iter().map(|r| (r.key(), r)));
+        }
+    }
+    rings.sort_by(|a, b| a.1.at.cmp(&b.1.at).then_with(|| compare(&a.0, &b.0)));
+    rings.into_iter().map(|r| r.1).collect()
+}
+
+fn entry_rings(n: &Notebook, index: usize, e: &Entry, after: DateTime, s: &ReminderSettings, ahead: usize) -> Vec<Ring> {
+    // Only the entry's own tag sets an alarm, so tagging a parent never sets off its children.
+    let has_alarm = has_tag(e.tags(), ALARM);
+    if e.is_done() || has_alarm && is_off(e) {
+        return Vec::new();
+    }
+    let dates = dates(e, has_alarm, s);
+    let tags = n.doc.all_tags(index);
+    if dates.is_empty() || has_tag(&tags, ARCHIVE_TAG) {
+        return Vec::new();
+    }
+    let short = |name: &str| name.strip_suffix(".org").unwrap_or(name).to_owned();
+    let rule = s.rules.iter().find(|r| {
+        (!r.tag.is_empty() || !r.notebook.is_empty())
+            && (r.tag.is_empty() || tags.iter().any(|t| eq_ignore_case(t, &r.tag)))
+            && (r.notebook.is_empty() || eq_ignore_case(&short(&n.name), &short(&r.notebook)))
+    });
+    let style = if has_alarm {
+        NotifyStyle::Alarm
+    } else if has_tag(&tags, NAG) {
+        NotifyStyle::Nag
+    } else if has_tag(&tags, SILENT) {
+        NotifyStyle::Silent
+    } else if has_tag(&tags, NOTIFY) {
+        NotifyStyle::Standard
+    } else {
+        rule.map_or(s.style, |r| r.style)
+    };
+    let mut leads = e.property(ALARM_LEAD).map(parse_lead).unwrap_or_default();
+    if leads.is_empty() {
+        leads = if has_alarm { vec![0] } else { rule.map_or(&s.lead_minutes, |r| &r.lead_minutes).clone() };
+    }
+    let weekdays = e.property(ALARM_DAYS).map(parse_days).unwrap_or_default();
+    let until = e.repeat_until();
+    let template = |kind: DateKind, stamp: &Timestamp| Ring {
+        entry_ref: n.entry_ref(index),
+        kind,
+        at: stamp.start(),
+        due: stamp.start(),
+        all_day: stamp.time.is_none(),
+        style,
+        stop: StopMethod::parse(e.property(ALARM_DISMISS)).unwrap_or(StopMethod::Button),
+        sound: e.property(ALARM_SOUND).unwrap_or(&s.sound).to_owned(),
+        snooze_minutes: e.property(ALARM_SNOOZE).and_then(|v| whole_number(trim(v))).map_or(s.snooze_minutes, |m| m.clamp(0, 120)),
+        has_task: e.is_open(),
+    };
+
+    let mut rings = Vec::new();
+    for (kind, stamp) in dates {
+        let template = template(kind, &stamp);
+        let timed = Timestamp { time: Some(stamp.time.unwrap_or(s.all_day_time)), ..stamp.clone() };
+        for (i, &lead) in leads.iter().enumerate() {
+            if leads[..i].contains(&lead) {
+                continue;
+            }
+            let lead = i64::from(lead);
+            let ring_at = |t: &Timestamp| t.start().plus_minutes(-lead);
+            let first =
+                if ring_at(&timed).is_some_and(|at| at > after) { Some(timed.clone()) } else { after.plus_minutes(lead).map(|after| timed.next_after(after)) };
+            let mut found = 0;
+            let steps = std::iter::successors(first, |t| Some(t.shift(1)).filter(|next| next.start() > t.start()));
+            for next in steps.take(MOST_TRIES) {
+                let Some(at) = ring_at(&next).filter(|at| *at > after && found < ahead) else { break };
+                if until.is_some_and(|until| next.date > until) && next.date > stamp.date {
+                    break;
+                }
+                if weekdays.is_empty() || weekdays.contains(&next.date.weekday()) {
+                    found += 1;
+                    rings.push(Ring { at, due: next.start(), ..template.clone() });
+                }
+            }
+        }
+    }
+    rings
+}

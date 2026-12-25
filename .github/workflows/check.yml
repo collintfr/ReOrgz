@@ -67,6 +67,28 @@ jobs:
         with:
           name: reports-${{ strategy.job-index }}
           path: "**/build/reports/"
+  # The Rust code must give the same results as the Kotlin code. Each run tries new cases.
+  rust:
+    needs: tested
+    if: needs.tested.outputs.same != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      - name: Check the Rust code
+        run: nix run .#rust
+      - name: Compare it with Kotlin
+        run: nix run .#compare -- 300000 ${{ github.run_number }}
+      - name: Look for rare cases
+        if: github.event_name != 'push'
+        run: nix run .#fuzz -- -max_total_time=1200
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: rust-cases
+          path: rust/fuzz/artifacts/
+          if-no-files-found: ignore
   build:
     needs: tested
     if: needs.tested.outputs.same != 'true'
