@@ -27,6 +27,12 @@ class AgendaTest {
     }
 
     @Test
+    fun `an hourly repeat without a time shows once and doesn't freeze the agenda`() {
+        assertEquals(mapOf(TODAY to listOf("Stretch")), titles("* TODO Stretch\nSCHEDULED: <$TODAY +1h>"))
+        assertEquals(1, Schedule.preview(Timestamp.parse("<$TODAY +1h>")!!, null).size)
+    }
+
+    @Test
     fun `late tasks and warnings show today`() {
         val text = """
             * TODO Late
