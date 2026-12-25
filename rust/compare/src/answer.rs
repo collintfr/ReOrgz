@@ -9,7 +9,9 @@ use std::sync::Arc;
 use orgzly::editing::{self, Vocabulary};
 use orgzly::entry::{clean_tag, protect};
 use orgzly::query::{Condition, StateType, Target};
-use orgzly::text::{byte_at, compare, contains_ignore_case, eq_ignore_case, is_blank, split_lines, starts_with_ignore_case, trim, trim_end, upper, utf16_len};
+use orgzly::text::{
+    byte_at, compare, contains_ignore_case, eq_ignore_case, is_blank, split_lines, starts_with_ignore_case, trim, trim_end, upper, utf16_len, whole_number,
+};
 use orgzly::{Date, DateTime, Document, Entry, Heading, Keep, Keywords, Plan, Query, Side, Time, TimeRange, Timestamp, Way, diff, merge};
 
 use crate::rules;
@@ -287,7 +289,13 @@ fn letters(out: &mut Vec<String>, from: u32, count: u32) {
         let c = letter.to_string();
         let capital = if letter.len_utf16() == 1 { format!("{} {}", upper(letter), letter.is_uppercase()) } else { String::new() };
         let forms = [c.to_lowercase(), c.to_uppercase(), c.to_uppercase().to_lowercase(), c.to_lowercase().to_uppercase()];
-        format!("{code} {} {} {capital} {}", pair(&c, ""), or_null(clean_tag(&(c.clone() + "x"))), listed(forms.iter().map(|n| pair(&c, n))))
+        format!(
+            "{code} {} {} {} {capital} {}",
+            or_null(whole_number(&c)),
+            pair(&c, ""),
+            or_null(clean_tag(&(c.clone() + "x"))),
+            listed(forms.iter().map(|n| pair(&c, n)))
+        )
     }));
 }
 

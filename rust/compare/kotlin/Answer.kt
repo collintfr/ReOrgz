@@ -184,7 +184,7 @@ fun Answer.letters(from: Int, near: List<String>) = near.forEachIndexed { i, oth
     lines += if (other.isEmpty() || !c.isKnown() || !other.isKnown()) "" else {
         val capital = if (c.length == 1) "${c[0].uppercaseChar()} ${c[0].isUpperCase()}" else ""
         val forms = listOf(c.lowercase(), c.uppercase(), c.uppercase().lowercase(), c.lowercase().uppercase())
-        "${from + i} ${pair(c, "")} ${Entry.cleanTag(c + "x")} $capital ${forms.map { pair(c, it) }}"
+        "${from + i} ${c.toIntOrNull()} ${pair(c, "")} ${Entry.cleanTag(c + "x")} $capital ${forms.map { pair(c, it) }}"
     }
 }
 

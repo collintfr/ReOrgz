@@ -33,6 +33,19 @@ pub fn is_blank(text: &str) -> bool {
     text.chars().all(is_space)
 }
 
+fn is_digit(c: char) -> bool {
+    pattern!(DIGIT, r"\A\p{Nd}\z");
+    c.is_ascii_digit() || c.len_utf16() == 1 && !c.is_ascii() && DIGIT.is_match(c.encode_utf8(&mut [0; 4]))
+}
+
+/// Reads a whole number, with digits from any script, such as "５" or "٥".
+pub fn whole_number(text: &str) -> Option<i32> {
+    // Each script has its ten digits in a row, so the digits before this one give its value.
+    let value = |c: char| (0..u32::from(c)).rev().take_while(|&code| char::from_u32(code).is_some_and(is_digit)).count() % 10;
+    let digit = |c: char| if is_digit(c) { char::from_digit(value(c) as u32, 10) } else { Some(c).filter(|c| "+-".contains(*c)) };
+    text.chars().map(digit).collect::<Option<String>>()?.parse().ok()
+}
+
 pub fn trim(text: &str) -> &str {
     text.trim_matches(is_space)
 }

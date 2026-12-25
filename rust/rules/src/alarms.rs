@@ -3,7 +3,7 @@
 use std::collections::{BTreeSet, HashMap};
 
 use orgzly::entry::ARCHIVE_TAG;
-use orgzly::text::{compare, eq_ignore_case, is_blank, starts_with_ignore_case, trim, utf16_len};
+use orgzly::text::{compare, eq_ignore_case, is_blank, starts_with_ignore_case, trim, utf16_len, whole_number};
 use orgzly::{DateTime, Entry, Time, Timestamp};
 
 use crate::agenda::DateKind;
@@ -280,7 +280,7 @@ fn entry_rings(n: &Notebook, index: usize, e: &Entry, after: DateTime, s: &Remin
         style,
         stop: StopMethod::parse(e.property(ALARM_DISMISS)).unwrap_or(StopMethod::Button),
         sound: e.property(ALARM_SOUND).unwrap_or(&s.sound).to_owned(),
-        snooze_minutes: e.property(ALARM_SNOOZE).and_then(|v| trim(v).parse::<i32>().ok()).map_or(s.snooze_minutes, |m| m.clamp(0, 120)),
+        snooze_minutes: e.property(ALARM_SNOOZE).and_then(|v| whole_number(trim(v))).map_or(s.snooze_minutes, |m| m.clamp(0, 120)),
         has_task: e.is_open(),
     };
 

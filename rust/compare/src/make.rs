@@ -187,6 +187,8 @@ const ALARM_LINES: &[&str] = &[
     ":ALARM_DISMISS: code:",
     ":ALARM_SOUND: horn",
     ":ALARM_SNOOZE: 5",
+    ":ALARM_SNOOZE: +１٥",
+    ":ALARM_SNOOZE: 1+",
     ":ALARM_SNOOZE: +999",
     ":ALARM_SNOOZE: -1",
     ":ALARM_SNOOZE: x",
