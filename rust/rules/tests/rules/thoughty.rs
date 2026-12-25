@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use orgzly::{DateTime, Document, Side, Way};
 use rules::alarms::{self, NotifyStyle, StopMethod};
+use rules::link::Plans;
 use rules::notebook::find;
 use rules::thoughty::tools::TOOLS;
 use rules::thoughty::wire::{Collector, read_text_calls, request};
@@ -658,6 +659,22 @@ fn reviews_run_on_schedule_and_a_reminder_starts_its_own_chat() {
     let chat = reminder_chat(&reminder);
     assert_eq!((chat.title(), &chat.id), ("Call Ana", &reminder_chat(&reminder).id));
     assert_eq!(turns(&chat).iter().flat_map(|t| &t.replies).map(|r| r.text.as_str()).collect::<Vec<_>>(), ["Call Ana"]);
+
+    // The server looks every few minutes, and everything runs exactly once.
+    let task = json!({"id": "t", "name": "Plan", "prompt": "Plan my day", "at": "2026-12-23 07:00 ++1d", "made": now()});
+    let mut plans = Plans { tasks: vec![serde_json::from_value(task).unwrap()], coming: vec![reminder.clone()], ..Plans::default() };
+    let (mut time, mut reviews, mut runs, mut reminders) = (now(), Vec::new(), Vec::new(), Vec::new());
+    while time < now().plus_days(9).unwrap() {
+        let due = plans.take_due(&s, time);
+        reviews.extend(due.review.then_some(time));
+        runs.extend(due.tasks.iter().map(|_| time));
+        reminders.extend(due.reminders);
+        time = time.plus_minutes(7).unwrap();
+    }
+    assert_eq!(reviews.iter().map(|t| t.date).collect::<Vec<_>>(), [today(), days_on(3), days_on(6)]);
+    assert_eq!(runs.iter().map(|t| t.date).collect::<Vec<_>>(), (1..=9).map(days_on).collect::<Vec<_>>());
+    assert!(reviews.iter().all(|t| t.time.hour() == 18) && runs.iter().all(|t| t.time.hour() == 7));
+    assert_eq!((reminders, plans.coming), (vec![reminder], vec![]));
 }
 
 #[test]

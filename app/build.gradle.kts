@@ -63,7 +63,7 @@ abstract class RustForPhones : Cargo() {
 
 fun Cargo.rustCode() {
     folder = rootProject.layout.projectDirectory.dir("rust")
-    source.from(rootProject.fileTree("rust") { include("Cargo.*", "*/Cargo.toml", "*/uniffi.toml", "*/src/**") }, rootProject.file("flake.lock"))
+    source.from(rootProject.fileTree("rust") { include("Cargo.*", "*/Cargo.toml", "*/uniffi.toml", "orgzly/src/**", "rules/src/**", "phone/src/**") }, rootProject.file("flake.lock"))
 }
 
 val rustForKotlin = tasks.register<RustForKotlin>("rustForKotlin") {

@@ -289,10 +289,11 @@ impl Chat {
 }
 
 /// A suggestion that the user approves. `edited` replaces the suggested org text.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "phone", derive(uniffi::Record))]
 pub struct Approval {
     pub card: usize,
+    #[serde(default)]
     pub edited: Option<String>,
 }
 

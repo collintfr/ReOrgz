@@ -878,3 +878,42 @@ You approved 92 to 98, and changed 97. They come from your plan to run Thoughty 
 - **Other option:** Only Maven Central, with more retries.
 - **To change it later:** Easy
 - **Status:** Approved
+
+## Thoughty on your server
+
+You chose the server, the Git copies, the private network and the NixOS service. These are the details.
+
+### 106. The server's copy of your notes never differs from Git
+
+- **Choice:** Before each message and each approved change, the server gets the latest commit. If it can't push a change, it takes its own commit back and keeps the card open. If someone else pushed first, it gets their commit and checks the suggestion again.
+- **Why:** The server never has to merge, so it can never merge your notes wrongly. A suggestion expires if you changed its note.
+- **What changes:** You can't approve a change to your notes while the server can't reach the Git repository.
+- **Other option:** Keeping the commit and pushing it later. Then the server needs your help with clashes.
+- **To change it later:** Easy
+- **Status:** Waiting for you
+
+### 107. The server runs the normal `git` program
+
+- **Choice:** The server starts `git` and `ssh` for each step. It ignores the machine's own Git settings, and anything in the repository that could change bytes, such as `.gitattributes`.
+- **Why:** Git's own program is the most tested, and works with every Git server.
+- **Other option:** A Rust library such as `git2`. It needs more code of our own for SSH and for signing in.
+- **To change it later:** Easy
+- **Status:** Waiting for you
+
+### 108. The app connects over HTTP with a token
+
+- **Choice:** The app sends each action as a short JSON message and gets the changes as they happen. Each request needs a token of at least 24 characters. By default, only programs on the server can connect.
+- **Why:** Your private network already encrypts everything. The token stops other devices in that network.
+- **What changes:** The server must never be on the open internet.
+- **Other option:** A certificate of our own, which the app must learn to trust.
+- **To change it later:** Easy. A web server such as Caddy can add encryption in front.
+- **Status:** Waiting for you
+
+### 109. Settings and secrets on the server
+
+- **Choice:** The model, its address, the instructions, the hidden notebooks and the review times are in the server's settings, which NixOS writes. Secrets are in files of their own. systemd hands them to the service, and they never enter the Nix store. The service has no fixed user, and can write only to its own folder.
+- **Why:** You said that anything about the model belongs only on the server.
+- **What changes:** You change the instructions in your NixOS settings, not in the app. You still see and change scheduled tasks in the app.
+- **Other option:** Letting the app change these settings too.
+- **To change it later:** Easy
+- **Status:** Waiting for you

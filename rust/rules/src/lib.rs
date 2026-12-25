@@ -8,6 +8,7 @@
 pub mod agenda;
 pub mod alarms;
 pub mod colors;
+pub mod link;
 pub mod links;
 pub mod notebook;
 pub mod objects;

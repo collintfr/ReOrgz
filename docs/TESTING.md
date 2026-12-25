@@ -6,6 +6,8 @@ Tests exist to find real problems. If a test never catches anything, delete it.
 |---|---|---|
 | `rust/orgzly` | Property tests, and a comparison with Emacs | 40 tests, 10 seconds |
 | `rust/rules` | Property tests, and examples for alarms and sync | 65 tests, 20 seconds |
+| `rust/server` | Real tasks with real Git repositories and a made-up model | 12 tests, 10 seconds |
+| NixOS machine | The service, its secrets, and Git over SSH | 1 test, 3 minutes |
 | `:app` outer layer | Unit tests with real WebDAV, Git and Syncthing servers | 20 tests, 30 seconds |
 | `:app` scenarios | One real task from start to end | 21 tests, 90 seconds |
 | Emulator, every push | The folder picker, a model at home, the keyboard, and an update | 3 tests, 2 minutes |

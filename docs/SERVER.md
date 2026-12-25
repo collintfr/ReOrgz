@@ -1,0 +1,118 @@
+# Run Thoughty on your server
+
+> **Not ready for daily use yet.** The app can't connect to this server until its chat window moves over.
+> Until then, Thoughty in the app works as before.
+
+The server runs Thoughty next to your model. It keeps its own copy of your notes and syncs it through the
+same Git repository as the app. Thoughty suggests changes, and nothing changes until you approve. Then the
+server commits and pushes at once.
+
+You need:
+
+- a Git repository with your notes, which the app already syncs with
+- a model with an OpenAI-compatible address, such as Ollama or llama.cpp
+- a private network between your phone and the server, such as Tailscale
+
+**Keep the server off the open internet.** It doesn't encrypt its traffic, because your private network does.
+
+## Set it up on NixOS
+
+1. Make the secrets on the server. Keep them outside your NixOS settings:
+
+       sudo install -d -m 700 /var/secrets
+       openssl rand -hex 32 | sudo tee /var/secrets/reorgz-token > /dev/null
+       sudo ssh-keygen -t ed25519 -N "" -f /var/secrets/reorgz-ssh
+
+2. Add `/var/secrets/reorgz-ssh.pub` to your Git server as a key that can write.
+3. Add this flake and the service to your system:
+
+       # flake.nix
+       inputs.reorgz.url = "github:collintfr/ReOrgz";
+
+       # in the modules of your system
+       reorgz.nixosModules.default
+
+       # configuration.nix
+       services.reorgz = {
+         enable = true;
+         listen = "100.64.0.1:8630";   # the server's address in your private network
+         tokenFile = "/var/secrets/reorgz-token";
+         git = {
+           url = "git@example.com:me/notes.git";
+           sshKeyFile = "/var/secrets/reorgz-ssh";
+         };
+         thoughty = {
+           url = "http://127.0.0.1:11434/v1";
+           model = "qwen3:32b";
+           contextTokens = 65536;
+         };
+       };
+
+4. Open the port only for your private network:
+
+       networking.firewall.interfaces.tailscale0.allowedTCPPorts = [ 8630 ];
+
+To see what the server does, run `journalctl -u reorgz`. It never writes your notes or messages there.
+
+## Set it up on another Linux
+
+Build it with `nix build .#server`, or with `cargo build --release -p server` in `rust`. It needs `git` and
+`ssh`. Then write a settings file:
+
+    listen = "100.64.0.1:8630"
+    data = "/var/lib/reorgz"
+    tokenFile = "/etc/reorgz/token"
+    # modelKeyFile = "/etc/reorgz/model-key"
+
+    [git]
+    url = "git@example.com:me/notes.git"
+    branch = "main"
+    sshKeyFile = "/etc/reorgz/ssh-key"
+    # For an address that starts with https:
+    # user = "me"
+    # passwordFile = "/etc/reorgz/git-password"
+
+    [thoughty]
+    url = "http://127.0.0.1:11434/v1"
+    model = "qwen3:32b"
+
+Start it with `reorgz-server /etc/reorgz/settings.toml`, for example from a systemd service with a user of
+its own. That user must be able to read the secrets.
+
+## Thoughty's settings
+
+| Setting | What it does | If you leave it out |
+|---|---|---|
+| `url` | The address of the model's service | OpenRouter, or Ollama on NixOS |
+| `model` | The name of the model. It must be able to use tools. | You must set this |
+| `instructions` | What you want from Thoughty | The text from the app |
+| `hiddenNotebooks` | Notebooks that Thoughty never reads | None |
+| `contextTokens` | How much the model can hold | 32,768 |
+| `turnTokens` | The most for one message and its answer | 16,384 |
+| `maxSteps` | How often it may look things up for one message | 16 |
+| `reviewEveryDays`, `reviewHour`, `reviewPrompt` | A regular look over your notes. 0 days turns it off. | Off |
+| `quietFromHour`, `quietToHour` | When Thoughty sends no reminders | 22 to 8 |
+| `remindersPerDay` | The most reminders in one day | 5 |
+
+The server uses its own time zone for "now". Set it to the one where you live.
+
+## What it does with your notes
+
+- It gets the latest notes before each message and before each change.
+- If you changed a note after Thoughty suggested a change to it, the suggestion expires.
+- If the server can't push, it takes its commit back and keeps the card open. So its copy never differs from
+  your repository, and there is nothing to merge.
+- It reads and writes only org files and their archives. It ignores hidden files and links.
+- It trusts your Git server's SSH key the first time, and refuses to connect if that key changes later. If you
+  expected the change, delete `known_hosts` in the data folder.
+
+## What the app can ask
+
+Every request needs the header `Authorization: Bearer <token>`.
+
+| Request | What it does |
+|---|---|
+| `GET /v1/state` | Gives the open chat, the list of chats, the scheduled tasks and the latest commit |
+| `GET /v1/live` | Gives the same, and then each change as it happens |
+| `POST /v1/act` | Does one thing, such as `{"do": "say", "text": "What is late?"}`. `Act` in `rust/rules/src/link.rs` lists them all. |
+| `PUT /v1/phone` | Gives the names of your saved codes and items, and your reminder settings |

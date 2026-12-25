@@ -27,8 +27,18 @@
     };
   };
 
-  outputs = { nixpkgs, flake-utils, android-nixpkgs, rust-overlay, ... }:
-    flake-utils.lib.eachSystem [ "x86_64-linux" "aarch64-darwin" "x86_64-darwin" ] (system:
+  outputs = { self, nixpkgs, flake-utils, android-nixpkgs, rust-overlay, ... }:
+    # The server that runs Thoughty. See docs/SERVER.md.
+    flake-utils.lib.eachSystem [ "x86_64-linux" "aarch64-linux" ] (system:
+      let
+        pkgs = import nixpkgs { inherit system; overlays = [ rust-overlay.overlays.default ]; };
+      in
+      {
+        packages.server = pkgs.callPackage ./nix/server.nix { rust = pkgs.rust-bin.stable.latest.minimal; };
+        checks.server = pkgs.testers.runNixOSTest (import ./nix/test.nix self.nixosModules.default);
+      }) // {
+      nixosModules.default = import ./nix/module.nix self.packages;
+    } // flake-utils.lib.eachSystem [ "x86_64-linux" "aarch64-darwin" "x86_64-darwin" ] (system:
       let
         pkgs = import nixpkgs { inherit system; overlays = [ rust-overlay.overlays.default ]; };
 
@@ -46,7 +56,7 @@
         testTools = [ pkgs.rclone pkgs.syncthing pkgs.git pkgs.openssh ];
         rust = pkgs.rust-bin.stable.latest.default.override { targets = [ "aarch64-linux-android" "x86_64-linux-android" ]; };
         # Emacs checks that org text means the same there.
-        rustTools = [ rust pkgs.stdenv.cc pkgs.emacs-nox ];
+        rustTools = [ rust pkgs.stdenv.cc pkgs.emacs-nox pkgs.git ];
         buildTools = [ pkgs.jdk21 pkgs.python3 pkgs.cargo-ndk androidSdk ] ++ testTools ++ rustTools;
 
         rustChecks = ''
