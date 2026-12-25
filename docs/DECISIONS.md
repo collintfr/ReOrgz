@@ -17,7 +17,7 @@ They then approved 76, which comes last in that section.
 
 They approved [77 to 88](#changes-after-130) for version 1.4.0, and changed 78 and 84.
 
-[92 to 98](#the-move-to-rust) still wait for them.
+They approved [92 to 98](#the-move-to-rust), and changed 97.
 
 ## The ones that affect you most
 
@@ -761,7 +761,7 @@ These come from your notes on versions 1.2.0 and 1.3.0.
 
 ## The move to Rust
 
-You haven't approved these yet. They come from your plan to run Thoughty on your server.
+You approved 92 to 98, and changed 97. They come from your plan to run Thoughty on your server.
 
 ### 92. One org library in Rust, for the server and the app
 
@@ -769,7 +769,7 @@ You haven't approved these yet. They come from your plan to run Thoughty on your
 - **Why:** You asked for this. The server and the app change the same files, so they must follow the same rules.
 - **Other option:** Running the Kotlin library on the server, which needs Java there.
 - **To change it later:** Easy until the app uses it, then hard
-- **Status:** Waiting for you
+- **Status:** Approved
 
 ### 93. A comparison proves that both copies match
 
@@ -777,7 +777,7 @@ You haven't approved these yet. They come from your plan to run Thoughty on your
 - **Why:** You asked for fuzzing. Tests written by hand miss rare cases: random cases alone didn't find all of the differences that this found.
 - **Other option:** Only translating the Kotlin tests to Rust.
 - **To change it later:** Easy. It goes when the Kotlin copy goes.
-- **Status:** Waiting for you
+- **Status:** Approved
 
 ### 94. An hourly repeat without a time stops at today
 
@@ -785,7 +785,7 @@ You haven't approved these yet. They come from your plan to run Thoughty on your
 - **Why:** The app used to stop responding when it showed or finished such a task, because it looked for the next date forever. The comparison found both.
 - **Other option:** Refusing to finish the task, as Emacs does.
 - **To change it later:** Easy
-- **Status:** Waiting for you
+- **Status:** Approved
 
 ### 95. Strange input never stops the Rust library
 
@@ -793,7 +793,7 @@ You haven't approved these yet. They come from your plan to run Thoughty on your
 - **Why:** The server must keep running, whatever a file or a model sends it.
 - **Other option:** Passing an error to every caller, for cases that no real note has.
 - **To change it later:** Easy
-- **Status:** Waiting for you
+- **Status:** Approved
 
 ### 96. Letters and spaces follow Java on a computer
 
@@ -801,15 +801,15 @@ You haven't approved these yet. They come from your plan to run Thoughty on your
 - **Why:** A different idea of a space would change the bytes in your files. Android reads a few patterns in its own way: it can take digits from other scripts as a date, for example. The Rust library will read such text the same way on the phone and on the server.
 - **Other option:** Rust's own rules, which differ for rare spaces and line ends.
 - **To change it later:** Medium
-- **Status:** Waiting for you
+- **Status:** Approved
 
-### 97. The rules for the agenda, alarms and links move too
+### 97. All of `:core` moves to Rust too
 
-- **Choice:** `rust/rules` holds the parts of `:core` that the server also needs: the agenda, alarm times, links, tags and notebook names. The comparison covers them. Sync, updates and reading the camera's results stay in Kotlin, because only the phone does those the same way.
-- **Why:** Thoughty on the server must see the same agenda and alarms as you do.
-- **Other option:** Moving everything now. The server will use Git itself, so the phone's sync rules may not fit it.
-- **To change it later:** Easy
-- **Status:** Waiting for you
+- **Choice:** Every rule in `:core` gets a Rust copy in `rust/rules`, and the comparison covers each one. The agenda, alarm times, links and tags come first. Then come the ringing of alarms, sync, updates, colors, the camera's results and Thoughty. When all of it is there, the app uses the Rust code, and both Kotlin modules go.
+- **Why:** You asked for this. The app and the server then share one set of rules, and Kotlin keeps only the screens and the parts that talk to Android.
+- **Other option:** Keeping the rules that only the phone needs in Kotlin. That was my first choice, and you changed it.
+- **To change it later:** Hard once the app uses it
+- **Status:** Approved, with your change
 
 ### 98. A sweep never archives its own archive heading
 
@@ -817,4 +817,4 @@ You haven't approved these yet. They come from your plan to run Thoughty on your
 - **Why:** "Archive done notes" never ended in such a file, because the new heading looked finished too. The fuzzer found this.
 - **Other option:** Refusing such a heading.
 - **To change it later:** Easy
-- **Status:** Waiting for you
+- **Status:** Approved
