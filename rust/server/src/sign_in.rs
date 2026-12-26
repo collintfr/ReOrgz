@@ -7,13 +7,14 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow};
-use axum::Router;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
+use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
 use tokio::sync::Notify;
@@ -36,6 +37,7 @@ pub enum Way {
 /// One sign-in at a time. A new one closes the page of the one before.
 struct Open {
     ticket: String,
+    account: String,
     way: Way,
     until: Instant,
 }
@@ -45,14 +47,16 @@ pub struct SignIns(Arc<Inner>);
 
 struct Inner {
     ways: BTreeMap<String, Way>,
+    /// The email address of each account.
+    addresses: BTreeMap<String, String>,
     novnc: PathBuf,
     open: Mutex<Option<Open>>,
     left: Notify,
 }
 
 impl SignIns {
-    pub fn new(ways: BTreeMap<String, Way>, novnc: PathBuf) -> SignIns {
-        SignIns(Arc::new(Inner { ways, novnc, open: Mutex::default(), left: Notify::new() }))
+    pub fn new(ways: BTreeMap<String, Way>, addresses: BTreeMap<String, String>, novnc: PathBuf) -> SignIns {
+        SignIns(Arc::new(Inner { ways, addresses, novnc, open: Mutex::default(), left: Notify::new() }))
     }
 
     /// Opens the page for an account, and returns its path. The path is a secret that works for a few minutes.
@@ -62,7 +66,7 @@ impl SignIns {
         getrandom::fill(&mut bytes).map_err(|e| anyhow!("can't make a random address: {e}"))?;
         let ticket: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
         let path = format!("/sign-in/{ticket}/");
-        *self.0.open.lock().unwrap_or_else(PoisonError::into_inner) = Some(Open { ticket, way, until: Instant::now() + OPEN_FOR });
+        *self.0.open.lock().unwrap_or_else(PoisonError::into_inner) = Some(Open { ticket, account: account.to_owned(), way, until: Instant::now() + OPEN_FOR });
         Ok(path)
     }
 
@@ -76,12 +80,20 @@ impl SignIns {
         open.as_ref().filter(|o| o.ticket == ticket && o.until > Instant::now()).map(|o| (o.way.clone(), o.until))
     }
 
+    /// The address of the account that this ticket opens.
+    fn address(&self, ticket: &str) -> Option<&str> {
+        self.find(ticket)?;
+        let open = self.0.open.lock().unwrap_or_else(PoisonError::into_inner);
+        self.0.addresses.get(&open.as_ref()?.account).map(String::as_str)
+    }
+
     /// These need no token, because the ticket in the path is one.
     pub fn routes(&self) -> Router {
         Router::new()
             .route("/sign-in/{ticket}/", get(page))
             .route("/sign-in/{ticket}/{file}", get(part))
             .route("/sign-in/{ticket}/socket", get(socket))
+            .route("/sign-in/{ticket}/account", get(account))
             .nest_service("/novnc", ServeDir::new(&self.0.novnc))
             .with_state(self.clone())
     }
@@ -121,6 +133,11 @@ async fn part(State(all): State<SignIns>, Path((ticket, name)): Path<(String, St
         "page.css" => file("text/css", include_str!("../page/page.css")),
         _ => gone(),
     }
+}
+
+/// What the page fills in for the user.
+async fn account(State(all): State<SignIns>, Path(ticket): Path<String>) -> Response {
+    if all.find(&ticket).is_none() { gone() } else { Json(json!({ "address": all.address(&ticket).unwrap_or_default() })).into_response() }
 }
 
 async fn socket(State(all): State<SignIns>, Path(ticket): Path<String>, upgrade: WebSocketUpgrade) -> Response {

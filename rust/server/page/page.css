@@ -2,9 +2,16 @@
 * { box-sizing: border-box; }
 body { margin: 0; height: 100dvh; display: flex; flex-direction: column; background: Canvas; color: CanvasText; }
 #view { flex: 1; min-height: 0; overflow: hidden; background: #333; }
-#lines { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 12px; white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.4 ui-monospace, monospace; }
+main { flex: 1; min-height: 0; overflow: auto; padding: 16px; }
+h1 { font-size: 1.3rem; margin: 0 0 12px; }
+label { display: block; }
+main form { flex-direction: column; align-items: stretch; gap: 14px; padding: 0 0 20px; }
+main form[hidden] { display: none; }
+main input { display: block; width: 100%; margin-top: 4px; }
+main #news { padding: 0 0 12px; }
+#lines { margin: 0; padding: 12px 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.4 ui-monospace, monospace; }
 form, .keys { display: flex; gap: 8px; padding: 8px; flex-wrap: wrap; }
-input[type=text], input[type=password] { flex: 1; min-width: 0; font: inherit; padding: 10px; border: 1px solid GrayText; border-radius: 8px; }
+input { flex: 1; min-width: 0; font: inherit; padding: 10px; border: 1px solid GrayText; border-radius: 8px; }
 button { font: inherit; padding: 10px 14px; border: 1px solid GrayText; border-radius: 8px; background: ButtonFace; color: ButtonText; }
 button[aria-pressed=true] { background: Highlight; color: HighlightText; }
 .keys { padding-top: 0; }

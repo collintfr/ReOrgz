@@ -4,16 +4,27 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>Sign in</title>
 <link rel="stylesheet" href="page.css">
-<p id="news" role="status">Starting Proton Mail Bridge. This takes a few seconds.</p>
-<pre id="lines" aria-live="polite"></pre>
-<form id="form">
-  <input id="text" type="text" aria-label="Your answer" placeholder="Your answer" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
-  <button>Send</button>
-</form>
-<div class="keys">
-  <button data-say="login">Sign in</button>
-  <button data-say="list">Show accounts</button>
-  <button data-say="exit">Finish</button>
-</div>
+<main>
+  <h1>Sign in to Proton</h1>
+  <p id="news" role="status"></p>
+  <form id="account">
+    <label>Email address <input id="address" type="email" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>
+    <label>Password <input id="password" type="password" autocomplete="off" required></label>
+    <button>Sign in</button>
+  </form>
+  <form id="more" hidden>
+    <label><span id="question"></span> <input id="answer" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>
+    <button>Continue</button>
+  </form>
+  <form id="check" hidden>
+    <p>Proton wants to check that you are a person. Open its page, finish the check, and come back here.</p>
+    <p><a id="link" rel="noreferrer">Open Proton's page</a></p>
+    <button>I finished the check</button>
+  </form>
+  <details>
+    <summary>Show what Proton Mail Bridge says</summary>
+    <pre id="lines"></pre>
+  </details>
+</main>
 <script type="module" src="text.js"></script>
 </html>

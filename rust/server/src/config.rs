@@ -102,7 +102,8 @@ impl Config {
     }
 
     pub fn sign_ins(&self) -> SignIns {
-        SignIns::new(self.sign_in.clone(), self.novnc.clone().unwrap_or_default())
+        let addresses = self.mail().0.into_iter().map(|account| (account.name, account.address)).collect();
+        SignIns::new(self.sign_in.clone(), addresses, self.novnc.clone().unwrap_or_default())
     }
 
     pub fn thoughty(&self) -> Result<Settings> {

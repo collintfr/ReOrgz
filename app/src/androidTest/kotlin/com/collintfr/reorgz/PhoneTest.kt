@@ -88,7 +88,11 @@ class PhoneTest {
         phone.wait(Until.findObject(By.desc("Settings")), 10_000).click()
         tap("Services")
         tap("Sign in")
-        assertTrue(phone.wait(Until.hasObject(By.textContains("Choose Sign in, and answer")), 30_000), "The page didn't show the questions")
+        val title = phone.wait(Until.findObject(By.text("Sign in to Proton")), 30_000)
+        val fields = phone.wait(Until.findObjects(By.clazz("android.widget.EditText")), 10_000)
+        assertTrue(title != null && fields.size == 2, "The page didn't show the form")
+        // A page without a height still has its text, but you can't see it.
+        assertTrue(fields.all { it.visibleBounds.height() > 40 } && fields[0].text == "me@proton.example", "The form is ${fields.map { it.visibleBounds }}")
         phone.pressBack()
     }
 

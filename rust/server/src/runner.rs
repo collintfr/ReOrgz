@@ -51,6 +51,8 @@ pub struct Runner {
     data: PathBuf,
     inner: Mutex<Inner>,
     typing: Shared<String>,
+    /// The last state, for the app while a step waits for Git.
+    latest: Shared<Arc<ServerState>>,
     news: broadcast::Sender<News>,
 }
 
@@ -101,9 +103,21 @@ impl Runner {
             is_sorting: false,
         };
         inner.plans.accounts = mail.names();
-        let runner = Runner { settings, model, mail, data, inner: Mutex::new(inner), typing: Shared::default(), news: broadcast::channel(256).0 };
-        // Without the network, the server starts with the notes that it already has.
-        runner.pull(&mut *runner.inner.lock().await).await;
+        let runner = Runner {
+            settings,
+            model,
+            mail,
+            data,
+            inner: Mutex::new(inner),
+            typing: Shared::default(),
+            latest: Shared::default(),
+            news: broadcast::channel(256).0,
+        };
+        {
+            let inner = &mut *runner.inner.lock().await;
+            inner.commit = inner.notes.commit().await;
+            runner.show(inner);
+        }
         Ok(Arc::new(runner))
     }
 
@@ -132,6 +146,7 @@ impl Runner {
             problem: inner.problem.clone(),
             settings: Some(settings),
         });
+        *self.latest.lock().unwrap_or_else(PoisonError::into_inner) = state.clone();
         // Nobody may be listening, and that's fine.
         _ = self.news.send(News::State(state.clone()));
         state
@@ -155,15 +170,17 @@ impl Runner {
     }
 
     pub async fn state(&self) -> Arc<ServerState> {
-        let inner = self.inner.lock().await;
-        self.show(&inner)
+        // A slow Git server must not make this one look dead.
+        match self.inner.try_lock() {
+            Ok(inner) => self.show(&inner),
+            Err(_) => self.latest.lock().unwrap_or_else(PoisonError::into_inner).clone(),
+        }
     }
 
     /// The state now, and everything after it.
     pub async fn listen(&self) -> (Arc<ServerState>, broadcast::Receiver<News>) {
-        let inner = self.inner.lock().await;
-        let state = self.show(&inner);
-        (state, self.news.subscribe())
+        let news = self.news.subscribe();
+        (self.state().await, news)
     }
 
     /// Waits until no change is half done.
@@ -210,7 +227,7 @@ impl Runner {
                 inner.plans.last_mail = Some(now());
                 self.sort_mail(&mut inner);
             }
-            Act::ChangeSettings { settings } => inner.plans.choose(settings, &self.settings),
+            Act::ChangeSettings { settings } => inner.plans.choose(settings, &self.settings, now()),
             Act::CancelReminder { reminder } => inner.plans.coming.retain(|r| *r != reminder),
             _ => {}
         }
@@ -647,6 +664,12 @@ impl Runner {
 
     /// Runs reminders, reviews and tasks at their times, for as long as the server runs.
     pub async fn keep_time(self: Arc<Self>) {
+        // The app can connect before this, because the Git server may be slow or away.
+        {
+            let mut inner = self.inner.lock().await;
+            self.pull(&mut inner).await;
+            self.show(&inner);
+        }
         loop {
             if let Err(e) = self.tick().await {
                 tracing::error!("can't run what is due: {e:#}");

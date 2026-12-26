@@ -1,6 +1,8 @@
 package com.collintfr.reorgz.ui
 
 import android.annotation.SuppressLint
+import android.content.Intent
+import android.view.ViewGroup
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -64,12 +66,18 @@ fun SignInScreen(account: String) {
 @Composable
 private fun ServerPage(address: String) = AndroidView({ context ->
     WebView(context).apply {
+        // Without this, the page gets no height, and the window from the server doesn't show.
+        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         settings.javaScriptEnabled = true
         settings.allowFileAccess = false
         settings.allowContentAccess = false
-        // Only the page itself opens here.
+        // Only the page itself opens here. Proton's check for people opens in the phone's browser.
         webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = request.url.toString() != address
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                val url = request.url
+                if (url.scheme == "https" && url.host == "verify.proton.me") runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                return url.toString() != address
+            }
         }
         loadUrl(address)
     }

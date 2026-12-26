@@ -433,3 +433,22 @@ async fn pairing_lets_a_phone_sync_without_a_rebuild() {
     assert_eq!(good, ask("ssh-ed25519 AAAA phone", TOKEN).await);
     assert_eq!("ssh-ed25519 AAAA\necdsa-sha2-nistp256 BBBB\n", std::fs::read_to_string(keys).unwrap());
 }
+
+#[tokio::test]
+async fn the_app_reaches_the_server_while_git_is_slow() {
+    // This Git server takes the connection and then says nothing.
+    let silent = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("token"), TOKEN).unwrap();
+    let (at, port) = (dir.path().display(), silent.local_addr().unwrap().port());
+    let config = format!("data = '{at}/data'\ntokenFile = '{at}/token'\ngit.url = 'git://127.0.0.1:{port}/notes.git'\nthoughty.model = 'test'\n");
+    let (address, runner) = start(&config).await;
+    let waits = tokio::spawn(async move { runner.act(Act::Say { text: "Hi".to_owned() }).await });
+    _ = silent.accept().await.unwrap();
+    let ask = reqwest::Client::new().get(format!("{address}/v1/state")).bearer_auth(TOKEN).timeout(Duration::from_secs(5));
+    assert_eq!(200, ask.send().await.unwrap().status());
+    let live = reqwest::Client::new().get(format!("{address}/v1/live")).bearer_auth(TOKEN);
+    let mut live = tokio::time::timeout(Duration::from_secs(5), live.send()).await.unwrap().unwrap();
+    assert!(live.chunk().await.unwrap().unwrap().starts_with(b"event: state"));
+    waits.abort();
+}

@@ -211,7 +211,8 @@ This works for the accounts that the NixOS module runs. In the app, open **Setti
 - **Thunderbird:** You see its window on your server. Tap a box in the window. Then type below it, and choose
   **Type it**. **Zoom in** makes the window larger. If Thunderbird doesn't know the account yet, add it there with
   the same address. Leave Thunderbird open when you go back.
-- **Proton:** You see the questions of Proton Mail Bridge. Choose **Sign in** and answer them. Then choose **Finish**.
+- **Proton:** Type your password. If your account needs a code from an authenticator app, the page asks for it. The server
+  gives your answers to Proton Mail Bridge.
 
 The page closes after 10 minutes, or when you open another one. A minute after you leave it, the server looks for email.
 If a school asks you to sign in again later, do the same again.
