@@ -1,4 +1,4 @@
-// Answers four questions from the ReOrgz server: find, read, reply and write. The last two save a draft.
+// Answers five questions from the ReOrgz server: accounts, find, read, reply and write. The last two save a draft.
 // It talks only to the program that Thunderbird starts for it, and never to a network. The manifest gives it no
 // permission to send, move, delete or mark email, so Thunderbird refuses all of that.
 "use strict";
@@ -45,6 +45,13 @@ async function save(tab, details) {
 }
 
 const answers = {
+  /** The address of each email account. Thunderbird also counts its own folders, news and chats as accounts. */
+  async accounts() {
+    const other = ["none", "local", "nntp", "rss", "im"];
+    const all = await messenger.accounts.list(false);
+    return all.filter((a) => !other.includes(a.type) && a.identities.length).map((a) => a.identities[0].email);
+  },
+
   /** The newest emails: in the inbox, or with these words in the whole account. */
   async find({ address, since, words, most }) {
     const { account } = await open(address);

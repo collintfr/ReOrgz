@@ -1,6 +1,5 @@
 package com.collintfr.reorgz.agent
 
-import android.net.Uri
 import android.util.Log
 import com.collintfr.reorgz.core.*
 import com.collintfr.reorgz.data.AppSettings
@@ -106,9 +105,9 @@ class Thoughty(
         return runCatching { readServerState(text) }.getOrElse { throw LinkFailure(LinkProblem.OTHER, text.take(200)) }
     }
 
-    /** Opens the page on the server where the user signs in to an account. Its address works for a few minutes. */
-    suspend fun signIn(account: String): String = watched {
-        val text = words(request("sign-in/${Uri.encode(account)}").post("".toRequestBody()))
+    /** Opens the server's page for an email program. Its address works for a few minutes. */
+    suspend fun signIn(program: MailProgram): String = watched {
+        val text = words(request("sign-in/${program.name.lowercase()}").post("".toRequestBody()))
         val path = runCatching { ((Json.parseToJsonElement(text) as JsonObject)["path"] as JsonPrimitive).content }.getOrNull()
         if (path == null || !path.startsWith("/sign-in/")) throw LinkFailure(LinkProblem.OTHER, text.take(200))
         settings.value.server.trim().trimEnd('/') + path

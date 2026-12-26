@@ -10,7 +10,7 @@ PAGE = Path(__file__).parent.parent / "rust/server/page"
 SIGN_IN = "/sign-in/secret/"
 FILES = {"": ("text.html", "text/html"), "text.js": ("text.js", "text/javascript"), "page.css": ("page.css", "text/css")}
 
-state = {"at": 1, "chat": {"id": "c1", "messages": []}, "mail": [{"name": "Proton", "address": "me@proton.example", "can_sign_in": True}]}
+state = {"at": 1, "chat": {"id": "c1", "messages": []}, "mail": [], "programs": [{"program": "proton", "is_ready": True, "download": {"is": "unknown"}}]}
 
 
 class Server(BaseHTTPRequestHandler):
@@ -85,7 +85,7 @@ class Server(BaseHTTPRequestHandler):
             words = [("USER", body["text"]), ("ASSISTANT", "You have one notebook.")]
             state["chat"]["messages"] = [{"role": role, "text": text} for role, text in words]
             state["at"] += 1
-        good = {"path": SIGN_IN} if self.path == "/v1/sign-in/Proton" else state
+        good = {"path": SIGN_IN} if self.path == "/v1/sign-in/proton" else state
         self.send(200 if signed_in else 401, "application/json", json.dumps(good if signed_in else {"problem": "wrong token"}).encode())
 
     do_GET = do_POST = do_PUT = answer

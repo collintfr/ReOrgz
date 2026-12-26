@@ -13,6 +13,7 @@ use orgzly::{DateTime, Document};
 use rules::Notebook;
 use rules::calendar::refresh;
 use rules::link::{Act, MailState, Phone, Plans, ServerState};
+use rules::programs::{Download, MailProgram, ProgramState};
 use rules::thoughty::tools::OUTSIDE;
 use rules::thoughty::{
     Approval, Asks, CardStatus, Chat, ChatEffect, ChatEvent, Draft, Email, Message, Phase, ScheduledTask, SentReminder, Settings, Sorting, Thoughty, ToolCall,
@@ -25,7 +26,7 @@ use tokio::task::AbortHandle;
 use crate::calendars;
 use crate::config::Config;
 use crate::files::{self, Chats};
-use crate::mail::{Account, Accounts, MOST_NEW};
+use crate::mail::{Account, Accounts, Look, MOST_NEW, Programs};
 use crate::model::{Answer, Call, Model};
 use crate::notes::{Notes, Saved};
 
@@ -47,7 +48,11 @@ pub enum News {
 pub struct Runner {
     settings: Settings,
     model: Model,
-    mail: Accounts,
+    /// Every email account now. A new sign-in can change this.
+    mail: Shared<Arc<Accounts>>,
+    programs: Programs,
+    /// The user's own names for accounts, by address.
+    names: BTreeMap<String, String>,
     data: PathBuf,
     inner: Mutex<Inner>,
     typing: Shared<String>,
@@ -69,6 +74,10 @@ struct Inner {
     /// Why the server can't read an email account, by its name.
     mail_problems: BTreeMap<String, String>,
     is_sorting: bool,
+    /// What the email programs said last.
+    programs: Vec<ProgramState>,
+    /// True if an account changed, so look at its email soon.
+    has_new_account: bool,
 }
 
 fn now() -> DateTime {
@@ -101,12 +110,16 @@ impl Runner {
             running: 0,
             mail_problems: BTreeMap::new(),
             is_sorting: false,
+            programs: Vec::new(),
+            has_new_account: false,
         };
         inner.plans.accounts = mail.names();
         let runner = Runner {
             settings,
             model,
-            mail,
+            mail: Shared::new(Arc::new(mail)),
+            programs: config.programs.clone(),
+            names: config.names(),
             data,
             inner: Mutex::new(inner),
             typing: Shared::default(),
@@ -123,6 +136,15 @@ impl Runner {
 
     fn typing(&self) -> MutexGuard<'_, String> {
         self.typing.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn mail(&self) -> Arc<Accounts> {
+        self.mail.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// The addresses that are signed in to a program.
+    pub fn addresses(&self, program: MailProgram) -> Vec<String> {
+        self.mail().0.iter().filter(|a| a.program == Some(program)).map(|a| a.address.clone()).collect()
     }
 
     /// The settings file, with what the user changed in the app.
@@ -142,7 +164,8 @@ impl Runner {
             next_review: inner.plans.last_review.and_then(|last| settings.next_review(Some(last), now())),
             running: inner.running,
             commit: inner.commit.clone(),
-            mail: self.mail.0.iter().map(|account| self.mail_state(inner, account)).collect(),
+            mail: self.mail().0.iter().map(|account| self.mail_state(inner, account)).collect(),
+            programs: inner.programs.clone(),
             problem: inner.problem.clone(),
             settings: Some(settings),
         });
@@ -158,7 +181,7 @@ impl Runner {
             last: inner.plans.marks.get(&account.name).and_then(|m| m.last),
             problem: inner.mail_problems.get(&account.name).cloned().unwrap_or_default(),
             address: account.address.clone(),
-            can_sign_in: account.can_sign_in,
+            program: account.program,
         }
     }
 
@@ -205,6 +228,9 @@ impl Runner {
     pub async fn act(self: &Arc<Self>, act: Act) -> Result<Arc<ServerState>> {
         if let Some(event) = act.chat_event() {
             return self.send(event).await;
+        }
+        if let Act::SignOut { account } = &act {
+            return self.sign_out(account).await;
         }
         let mut inner = self.inner.lock().await;
         match act {
@@ -319,7 +345,7 @@ impl Runner {
     }
 
     async fn save_draft(&self, draft: &Draft) -> Result<()> {
-        self.mail.get(&draft.account)?.save_draft(draft).await
+        self.mail().get(&draft.account)?.save_draft(draft).await
     }
 
     /// Saves the notes in one step, and then each draft. So a mailbox that doesn't work can't hold up
@@ -414,7 +440,7 @@ impl Runner {
         match call.name.as_str() {
             "sync_calendars" => self.sync_calendars().await.context("the calendars didn't sync"),
             "find_mail" => {
-                let (found, problems) = self.mail.find(arg("query"), arg("account")).await?;
+                let (found, problems) = self.mail().find(arg("query"), arg("account")).await?;
                 remember(&mut self.inner.lock().await.plans.known_mail, &found);
                 let lines = found.iter().map(Email::line).chain(problems.into_iter().map(|p| format!("Error: {p}")));
                 let text = lines.collect::<Vec<_>>().join("\n");
@@ -423,7 +449,7 @@ impl Runner {
             "read_mail" => {
                 let known = self.inner.lock().await.plans.known_mail.iter().find(|e| e.handle() == arg("id")).cloned();
                 let email = known.context("no email has this id. Use find_mail to find it")?;
-                Ok(self.mail.get(&email.account)?.read(&email).await?.show())
+                Ok(self.mail().get(&email.account)?.read(&email).await?.show())
             }
             _ => Err(anyhow!("there is no such tool")),
         }
@@ -431,7 +457,7 @@ impl Runner {
 
     /// Looks for new mail in every account, and lets the model sort it. The results wait in one chat.
     fn sort_mail(self: &Arc<Self>, inner: &mut Inner) {
-        if inner.is_sorting || self.mail.0.is_empty() {
+        if inner.is_sorting || self.mail().0.is_empty() {
             return;
         }
         inner.is_sorting = true;
@@ -453,13 +479,81 @@ impl Runner {
         });
     }
 
+    /// True if the app is open or something is about to change.
+    pub fn is_busy(&self) -> bool {
+        self.news.receiver_count() > 0
+    }
+
+    /// The user left a sign-in page. What went wrong before may be over.
+    pub async fn signed_in(self: &Arc<Self>) {
+        let mut inner = self.inner.lock().await;
+        inner.mail_problems.clear();
+        inner.has_new_account = true;
+        self.show(&inner);
+    }
+
+    /// Asks the email programs for their accounts, and looks for email if there is a new one.
+    pub async fn look_at_programs(self: &Arc<Self>) {
+        let looks = self.programs.look(&self.names).await;
+        if looks.is_empty() {
+            return;
+        }
+        let mut inner = self.inner.lock().await;
+        let old = self.mail();
+        let mut all: Vec<Account> = old.0.iter().filter(|a| a.program.is_none()).cloned().collect();
+        let mut programs = Vec::new();
+        for Look { state, accounts } in looks {
+            // A program that starts again still has its accounts.
+            all.extend(accounts.unwrap_or_else(|| old.0.iter().filter(|a| a.program == Some(state.program)).cloned().collect()));
+            programs.push(state);
+        }
+        let was_running = inner.programs.iter().any(|p| matches!(p.download, Download::Running { .. }));
+        let is_running = programs.iter().any(|p| matches!(p.download, Download::Running { .. }));
+        // After a restart of the server, nothing is new.
+        let is_new = |a: &Account| old.get(&a.name).is_err() && !inner.plans.marks.contains_key(&a.name);
+        inner.has_new_account = inner.has_new_account || all.iter().any(is_new) || (was_running && !is_running);
+        let all = Accounts(all);
+        let is_same = all.names() == old.names() && programs == inner.programs;
+        inner.plans.accounts = all.names();
+        inner.programs = programs;
+        *self.mail.lock().unwrap_or_else(PoisonError::into_inner) = Arc::new(all);
+        let is_ready = inner.programs.iter().all(|p| p.program != MailProgram::Proton || p.is_ready && p.download.has_newest());
+        if inner.has_new_account && is_ready && !inner.is_sorting {
+            inner.has_new_account = false;
+            inner.plans.last_mail = Some(now());
+            self.sort_mail(&mut inner);
+        } else if is_same {
+            return;
+        }
+        self.show(&inner);
+    }
+
+    async fn sign_out(&self, name: &str) -> Result<Arc<ServerState>> {
+        let account = self.mail().get(name)?.clone();
+        self.programs.sign_out(&account).await?;
+        let mut inner = self.inner.lock().await;
+        let is_gone = |a: &Account| a.program == account.program && a.signed_in_as == account.signed_in_as;
+        let rest = Accounts(self.mail().0.iter().filter(|a| !is_gone(a)).cloned().collect());
+        inner.plans.accounts = rest.names();
+        inner.mail_problems.remove(name);
+        *self.mail.lock().unwrap_or_else(PoisonError::into_inner) = Arc::new(rest);
+        self.save(&inner)
+    }
+
     async fn new_mail(&self) -> Vec<Email> {
-        let marks = self.inner.lock().await.plans.marks.clone();
+        let (marks, programs) = {
+            let inner = self.inner.lock().await;
+            (inner.plans.marks.clone(), inner.programs.clone())
+        };
+        // While a program starts or gets the newest email, a look would find only a part.
+        let has_newest = |p: MailProgram| programs.iter().any(|s| s.program == p && s.is_ready && s.download.has_newest());
+        let mail = self.mail();
+        let accounts: Vec<&Account> = mail.0.iter().filter(|a| a.program.is_none_or(has_newest)).collect();
         let since = |name: &str| marks.get(name).cloned().unwrap_or_default().since(now());
-        let looks = join_all(self.mail.0.iter().map(|a| a.since(since(&a.name)))).await;
+        let looks = join_all(accounts.iter().map(|a| a.since(since(&a.name)))).await;
         let mut inner = self.inner.lock().await;
         let mut new = Vec::new();
-        for (account, look) in self.mail.0.iter().zip(looks) {
+        for (account, look) in accounts.iter().zip(looks) {
             match look {
                 Ok(found) => {
                     inner.mail_problems.remove(&account.name);
@@ -475,7 +569,7 @@ impl Runner {
         // The oldest come first, whatever their account.
         new.sort_by_key(|e| e.date);
         new.truncate(MOST_NEW);
-        let reads: Vec<_> = new.iter().map(|e| async move { self.mail.get(&e.account)?.read(e).await }).collect();
+        let reads: Vec<_> = new.iter().map(|e| async move { self.mail().get(&e.account)?.read(e).await }).collect();
         let texts: Vec<_> = futures_util::stream::iter(reads).buffered(READS_AT_ONCE).collect().await;
         let with_text = new.into_iter().zip(texts).filter_map(|(email, read)| {
             // One that can't be read now comes again at the next look.

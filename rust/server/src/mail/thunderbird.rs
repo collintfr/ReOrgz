@@ -15,7 +15,7 @@ use crate::bridge;
 
 const MOST: usize = 200;
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Thunderbird {
     pub socket: PathBuf,
     pub address: String,

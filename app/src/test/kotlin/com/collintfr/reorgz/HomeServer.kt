@@ -42,6 +42,7 @@ class HomeServer(private val folder: File) : AutoCloseable {
                 if (head.size < 4) break
                 val question = Json.parseToJsonElement(bridge.inputStream.readNBytes(size(head).int).decodeToString()).jsonObject
                 val answer = when (question.getValue("ask").jsonPrimitive.content) {
+                    "accounts" -> """"answer":["me@school.example"]"""
                     "find" -> """"answer":[{"id":"essay@school.example","date":"${java.time.Instant.now()}","from":"Prof. Kim <kim@school.example>","subject":"Essay","to":"me@school.example"}]"""
                     "read" -> """"answer":[{"kind":"text/plain","text":"Can you hand in the essay on Friday?"}]"""
                     "reply" -> if (!savesDrafts) """"problem":"The mailbox is full"""" else { drafts += question.toString(); """"answer":true""" }
@@ -80,7 +81,7 @@ class HomeServer(private val folder: File) : AutoCloseable {
             [thoughty]
             url = "$address"
             model = "$name"
-        """.trimIndent() + if (hasMail) "\n[mail.School]\nkind = \"thunderbird\"\naddress = \"me@school.example\"\nsocket = \"$folder/thunderbird\"\n[signIn]\nSchool.screen = \"$folder/screen\"\n" else "")
+        """.trimIndent() + if (hasMail) "\n[mail.School]\nkind = \"thunderbird\"\naddress = \"me@school.example\"\n[programs.thunderbird]\nscreen = \"$folder/screen\"\nsocket = \"$folder/thunderbird\"\n[programs.proton]\nquestions = \"$folder/questions\"\naccounts = \"$folder/accounts\"\nprogress = \"$folder/progress\"\n" else "")
         if (hasMail) thunderbird = openThunderbird()
         run()
     }
@@ -95,6 +96,13 @@ class HomeServer(private val folder: File) : AutoCloseable {
             Thread.sleep(50)
         }
         error("The server didn't start. ${log.readText()}")
+    }
+
+    /** What Proton Mail Bridge says when it has this much of the email. */
+    fun proton(share: Double) {
+        val event = if (share < 1) "Progress: UserID: a, Progress: $share, Elapsed: 60.0s, Remaining: 150.0s" else "Finished: UserID: a"
+        File(folder, "progress").writeText("event=\"Sync$event\"\n")
+        File(folder, "accounts").writeText("# : account (status)\n0 : me (connected)\n\nConfiguration for me@proton.example\nPassword: word\n")
     }
 
     fun stop() { program?.destroy(); program?.waitFor() }

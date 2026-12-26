@@ -102,6 +102,18 @@ class ThoughtyScenarios : Scenario() {
         says("""{"results":[${result("draft", "\"text\":\"Yes, on Friday.\"")}]}""")
         screen.runOnIdle { ui.root(Place.Services) }
         see("me@school.example")
+        // Proton Mail Bridge starts, and then gets the old email.
+        see("Proton Mail is starting on your server")
+        proton(0.42)
+        see("Getting your email: 42%, about 3 minutes left")
+        see("Open Thunderbird")
+        picture("email-getting")
+        proton(1.0)
+        see("Your server has all your email")
+        scrollTo("Sign out")
+        tap("Sign out")
+        see("Sign out of me@proton.example?")
+        tap("Cancel")
         scrollTo("Check email now")
         tap("Check email now")
         until("No email chat") { state.chats.any { it.kind == ChatKind.MAIL && it.waiting == 1 } }

@@ -1207,3 +1207,22 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **Other option:** Install a web browser on the hidden screen. That is a second large program to keep safe and up to date.
 - **To change it later:** Easy
 - **Status:** Approved
+
+### 143. The email programs say which accounts you have
+
+- **Choice:** The server asks Proton Mail Bridge and Thunderbird for their accounts, and the app lists them. You add an account in the app, without a change to the server's settings. The settings only turn a program on, or give an account a short name.
+- **Why:** The app showed a sign-in button for each account in the settings, even after you signed in. Only the programs know who is signed in.
+- **What changes:** Thoughty reads every account that you sign in to there. If you don't want that for an account, don't add it on the server.
+- **Sign out:** The app can take an account out of Proton Mail Bridge. The server checks which account Bridge asks about before it says yes. Thunderbird lets no add-on remove an account, so you do that in its window.
+- **Other option:** Keep the list in the settings, and mark who is signed in. Then each new account needs a rebuild.
+- **To change it later:** Medium. The app and the server share these words.
+- **Status:** Proposed
+
+### 144. The app shows how much of your Proton email the server has
+
+- **Choice:** A small loop next to Proton Mail Bridge copies the lines about the download from its log, and the server reads them. Thoughty waits only for the first 3 percent, because the newest email comes first.
+- **Why:** The first download can take hours, and nothing showed it. Bridge tells its progress only to its own window and its log.
+- **What changes:** If a later Bridge writes its log in another way, the app shows no progress. Reading email still works.
+- **Other option:** Keep the sign-in page open and show the progress there. It ends when you leave the page.
+- **To change it later:** Easy
+- **Status:** Proposed

@@ -4,6 +4,8 @@ use std::os::unix::fs::MetadataExt;
 use std::path::PathBuf;
 use std::process::{Child, Stdio};
 
+use rules::programs::Download;
+
 use super::*;
 use crate::bridge;
 
@@ -288,6 +290,19 @@ async fn new_email_from_every_account_waits_for_you_in_one_chat() {
     }
     let notes = String::from_utf8(world.remote("home.org")).unwrap();
     assert!(notes.contains("* TODO Hand in the essay\nDEADLINE: <2030-01-04 Fri>\n") && notes.contains("Email from Prof. Kim <kim@school.example>"), "{notes}");
+
+    // Proton Mail Bridge gets the oldest email last, so the highest numbers are the oldest. You still get the newest.
+    for i in 0..16 {
+        let name = format!("3{i}.c.host");
+        dovecot.receive(&name, &ANA.replace("cafe-1@", &format!("old-{i}@")));
+        run("touch", &["-d", "2020-04-01", &format!("mail/new/{name}")], dovecot.dir.path());
+    }
+    let mail = toml::from_str::<Config>(&world.config).unwrap().mail();
+    for words in ["", "Tuesday", "Café"] {
+        let (found, problems) = mail.find(words, "Proton").await.unwrap();
+        let old = found.iter().filter(|e| e.id.starts_with("old-")).count();
+        assert_eq!((15, 2, true), (found.len(), old, problems.is_empty()), "{words} {problems:?}");
+    }
 }
 
 #[tokio::test]
@@ -342,34 +357,70 @@ async fn you_sign_in_from_the_app_through_a_page_that_closes() {
     use tokio_tungstenite::tungstenite::Message;
 
     let folder = tempfile::tempdir().unwrap();
-    let program = folder.path().join("proton");
-    // Asks a question, and says the answer back.
-    let listener = tokio::net::UnixListener::bind(&program).unwrap();
+    let at = |name: &str| folder.path().join(name);
+    // Shows the same bytes as Proton Mail Bridge. With one account, `delete` means that one, whatever name it gets.
+    let (listener, accounts) = (tokio::net::UnixListener::bind(at("proton")).unwrap(), at("accounts"));
+    let removed = accounts.clone();
     tokio::spawn(async move {
         while let Ok((mut stream, _)) = listener.accept().await {
-            stream.write_all(b"Username: ").await.unwrap();
-            let mut answer = [0; 64];
-            let n = stream.read(&mut answer).await.unwrap();
-            _ = stream.write_all(&answer[..n]).await;
+            let removed = removed.clone();
+            tokio::spawn(async move {
+                let prompt = "\x1b[J\x1b[2K\r>>>  \x08";
+                stream.write_all(prompt.as_bytes()).await.unwrap();
+                let mut answer = [0; 64];
+                while let Ok(n @ 1..) = stream.read(&mut answer).await {
+                    let line = std::str::from_utf8(&answer[..n]).unwrap().trim_end();
+                    let next = match line {
+                        "exit" => break,
+                        "yes" => {
+                            std::fs::write(&removed, "No active accounts. Please add account to continue.\n").unwrap();
+                            prompt.to_owned()
+                        }
+                        _ if line.starts_with("delete ") => "Are you sure you want to \x1b[1mremove account me\x1b[0m? yes/no: ".to_owned(),
+                        _ => prompt.to_owned(),
+                    };
+                    let echo = format!("\x1b[J\x1b[2K\r>>> \x1b[J\x1b[2K\r>>> {line}\r\n{next}");
+                    _ = stream.write_all(echo.as_bytes()).await;
+                }
+            });
         }
     });
-    let world = World::with(|dir| {
+    let world = World::with(|_| {
+        let [folder, proton, accounts, progress] = ["", "proton", "accounts", "progress"].map(|n| at(n).display().to_string());
         format!(
-            "novnc = '{}'\n[mail.Proton]\nkind = 'imap'\naddress = 'me@proton.example'\npasswordFile = '{}'\n[signIn]\nProton.text = '{}'\n",
-            dir.display(),
-            dir.join("not-yet").display(),
-            program.display()
+            "novnc = '{folder}'\n[mail.Own]\nkind = 'proton'\naddress = 'Me@proton.example'\n
+[programs.proton]\nquestions = '{proton}'\naccounts = '{accounts}'\nprogress = '{progress}'\nport = 1\n"
         )
     })
     .await;
-    let state = world.runner.state().await;
-    assert!(state.mail[0].can_sign_in && state.mail[0].address == "me@proton.example");
+    // Bridge starts, and tells its accounts later. While it gets the newest email, the server doesn't read a part of it.
+    let list = "# : account              (status         , address mode   )\n0 : me                   (connected      , combined       )\n\n";
+    let info = "Configuration for me@proton.example\nPassword:  a word\n";
+    let sync = |event: &str| std::fs::write(at("progress"), format!("event=\"Sync{event}\"\n")).unwrap();
+    let look = async || {
+        world.runner.look_at_programs().await;
+        world.runner.state().await
+    };
+    let state = look().await;
+    assert!(state.mail.is_empty() && !state.programs[0].is_ready);
+    std::fs::write(&accounts, format!("{list}{info}")).unwrap();
+    sync("Progress: UserID: a, Progress: 0.02, Elapsed: 1.0s, Remaining: 90.0s");
+    let state = look().await;
+    assert_eq!((Download::Running { percent: 2, minutes: Some(2) }, 0), (state.programs[0].download, state.running));
+    assert_eq!(("Own", "me@proton.example"), (state.mail[0].name.as_str(), state.mail[0].address.as_str()));
+    sync("Finished: UserID: a");
+    look().await;
+    let state = world.until("the server looks for email", |s| s.running == 0 && !s.mail[0].problem.is_empty()).await;
+    assert!(state.mail[0].problem.contains("can't reach 127.0.0.1:1"), "{:?}", state.mail);
+    // A page that you leave may have solved the problem.
+    world.runner.signed_in().await;
+    assert!(world.runner.state().await.mail[0].problem.is_empty());
 
     let client = reqwest::Client::new();
     let open = async |name: &str, token: &str| client.post(format!("{}/v1/sign-in/{name}", world.address)).bearer_auth(token).send().await.unwrap();
-    assert_eq!((401, 404), (open("Proton", "a guess").await.status().as_u16(), open("Other", TOKEN).await.status().as_u16()));
+    assert_eq!((401, 400), (open("proton", "a guess").await.status().as_u16(), open("Other", TOKEN).await.status().as_u16()));
     let path = async || {
-        let answer: Value = serde_json::from_str(&open("Proton", TOKEN).await.text().await.unwrap()).unwrap();
+        let answer: Value = serde_json::from_str(&open("proton", TOKEN).await.text().await.unwrap()).unwrap();
         answer["path"].as_str().unwrap().to_owned()
     };
     let (first, host) = (path().await, world.address.replace("http", "ws"));
@@ -377,9 +428,9 @@ async fn you_sign_in_from_the_app_through_a_page_that_closes() {
     assert_eq!((200, 200, 404), (status(&first).await, status(&format!("{first}text.js")).await, status(&format!("/sign-in/{}/", "0".repeat(64))).await));
 
     let (mut socket, _) = connect_async(format!("{host}{first}socket")).await.unwrap();
-    assert_eq!("Username: ", String::from_utf8(socket.next().await.unwrap().unwrap().into_data().to_vec()).unwrap());
+    assert!(String::from_utf8(socket.next().await.unwrap().unwrap().into_data().to_vec()).unwrap().contains(">>>"));
     socket.send(Message::text("me\n")).await.unwrap();
-    assert_eq!("me\n", String::from_utf8(socket.next().await.unwrap().unwrap().into_data().to_vec()).unwrap());
+    assert!(String::from_utf8(socket.next().await.unwrap().unwrap().into_data().to_vec()).unwrap().contains(">>> me\r\n"));
 
     // A second sign-in closes the page of the first.
     let (mut socket, _) = connect_async(format!("{host}{first}socket")).await.unwrap();
@@ -387,4 +438,13 @@ async fn you_sign_in_from_the_app_through_a_page_that_closes() {
     path().await;
     assert!(socket.next().await.unwrap().unwrap().is_close());
     assert!(status(&first).await == 404 && connect_async(format!("{host}{first}socket")).await.is_err());
+
+    // Bridge would take another account than the one you mean, so the server says no.
+    std::fs::write(&accounts, format!("{}{info}", list.replace(": me ", ": other"))).unwrap();
+    look().await;
+    let (code, text) = world.post(Act::SignOut { account: "Own".into() }).await;
+    assert!(code == 502 && text.contains("doesn't know the account other"), "{text}");
+    std::fs::write(&accounts, format!("{list}{info}")).unwrap();
+    look().await;
+    assert!(world.act(Act::SignOut { account: "Own".into() }).await.mail.is_empty() && look().await.mail.is_empty());
 }

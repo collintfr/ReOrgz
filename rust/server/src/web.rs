@@ -14,6 +14,7 @@ use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use futures_util::{Stream, stream};
 use rules::link::{Act, Phone, ServerState};
+use rules::programs::MailProgram;
 use serde::Deserialize;
 use serde_json::json;
 use subtle::ConstantTimeEq;
@@ -23,11 +24,14 @@ use crate::phone_git::Phones;
 use crate::runner::{News, Runner};
 use crate::sign_in::SignIns;
 
+const SHORT: Duration = Duration::from_secs(3);
+const LONG: Duration = Duration::from_secs(60);
+
 pub fn routes(runner: Arc<Runner>, token: String, sign_ins: SignIns, phones: Phones) -> Router {
-    tokio::spawn(look_after_sign_in(runner.clone(), sign_ins.clone()));
+    tokio::spawn(look_after_programs(runner.clone(), sign_ins.clone()));
     let own = Router::new()
-        .route("/v1/sign-in/{account}", post(sign_in))
-        .with_state(sign_ins.clone())
+        .route("/v1/sign-in/{program}", post(sign_in))
+        .with_state((runner.clone(), sign_ins.clone()))
         .merge(Router::new().route("/v1/git", post(git)).with_state(Arc::new(phones)));
     Router::new()
         .route("/v1/state", get(state))
@@ -75,12 +79,18 @@ async fn phone(Shared(runner): Shared<Arc<Runner>>, Json(phone): Json<Phone>) ->
     answer(runner.set_phone(phone).await)
 }
 
-/// Reads the email soon after a sign-in. The email program starts again first, which takes a while.
-async fn look_after_sign_in(runner: Arc<Runner>, sign_ins: SignIns) {
+/// Keeps up with the accounts in the email programs: often while the app is open, and now and then if not.
+async fn look_after_programs(runner: Arc<Runner>, sign_ins: SignIns) {
+    let mut waited = LONG;
     loop {
-        sign_ins.left().await;
-        tokio::time::sleep(Duration::from_secs(45)).await;
-        _ = runner.act(Act::CheckMail).await;
+        if waited >= LONG || runner.is_busy() {
+            runner.look_at_programs().await;
+            waited = Duration::ZERO;
+        }
+        tokio::select! {
+            () = sign_ins.left() => runner.signed_in().await,
+            () = tokio::time::sleep(SHORT) => waited += SHORT,
+        }
     }
 }
 
@@ -102,8 +112,8 @@ async fn git(Shared(phones): Shared<Arc<Phones>>, headers: HeaderMap, Json(given
 }
 
 /// Opens the page where the user signs in to an email account.
-async fn sign_in(Shared(sign_ins): Shared<SignIns>, Path(account): Path<String>) -> Response {
-    match sign_ins.open(&account) {
+async fn sign_in(Shared((runner, sign_ins)): Shared<(Arc<Runner>, SignIns)>, Path(program): Path<MailProgram>) -> Response {
+    match sign_ins.open(program, &runner.addresses(program)) {
         Ok(path) => Json(json!({ "path": path })).into_response(),
         Err(e) => problem(StatusCode::NOT_FOUND, &e.to_string()),
     }
