@@ -54,7 +54,17 @@ pub fn save(answers: Answers, folder: &Path) -> Result<PathBuf> {
     thoughty.insert("url".to_owned(), answers.model_url.into());
     thoughty.insert("model".to_owned(), answers.model.into());
     thoughty.insert("contextTokens".to_owned(), answers.context_tokens.into());
-    let config = Config { listen: answers.listen, data: answers.data, token_file, git: answers.git, model_key_file, mail: answers.mail, thoughty };
+    let config = Config {
+        listen: answers.listen,
+        data: answers.data,
+        token_file,
+        git: answers.git,
+        model_key_file,
+        mail: answers.mail,
+        sign_in: BTreeMap::new(),
+        novnc: None,
+        thoughty,
+    };
     config.thoughty()?;
     let file = folder.join("settings.toml");
     // This file comes last, so if it exists, the setup is complete.
@@ -206,7 +216,7 @@ async fn ask_mail(folder: &Path) -> Result<BTreeMap<String, Mailbox>> {
                 Mailbox::Thunderbird { address: address.clone(), socket: None }
             };
             println!("Trying the account...");
-            let tried = async { Account::new(&name, &mailbox)?.find("").await }.await;
+            let tried = Account::new(&name, &mailbox, false).find("").await;
             match tried {
                 Ok(_) => {
                     println!("It works.");

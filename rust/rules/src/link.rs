@@ -152,6 +152,10 @@ pub struct MailState {
     pub last: Option<DateTime>,
     /// Why the server can't read it, or empty.
     pub problem: String,
+    /// The user's own address.
+    pub address: String,
+    /// True if the user can sign in to it from the app.
+    pub can_sign_in: bool,
 }
 
 /// Everything that the app shows about Thoughty.

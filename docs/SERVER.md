@@ -109,23 +109,8 @@ Use this for an account that only Thunderbird can open, such as a school account
 Thoughty reads it through a small add-on that is part of this project. Thunderbird itself stops the add-on from
 sending, moving, deleting or marking email. Nothing opens a network port.
 
-On NixOS, the module installs Thunderbird and the add-on, and runs them on a hidden screen. You sign in once:
-
-1. Add the account to your configuration, as shown in "Add the accounts" below.
-2. Add yourself to the group that can open the hidden screen, and rebuild:
-
-       users.users.me.extraGroups = [ "reorgz-mail" ];
-
-3. On your own computer, connect to the screen. This command keeps running and prints nothing:
-
-       ssh -N -L 5977:/run/reorgz-mail/screen me@my-server
-
-4. Open `localhost:5977` in a screen viewer (VNC), such as TigerVNC.
-5. Sign in to the account in Thunderbird. Save the password if it asks. Then close the viewer, not Thunderbird.
-6. Run `sudo reorgz check` on the server.
-
-Thunderbird stays signed in, also after a restart. If the school asks you to sign in again, repeat steps 3 to 6.
-You can then leave the group again.
+On NixOS, the module installs Thunderbird and the add-on, and runs them on a hidden screen. Add the account as shown
+in "Add the accounts" below, and rebuild. Then sign in once from the app, as shown in "Sign in from the app".
 
 On another Linux, use your own Thunderbird. It needs a screen and must keep running, as the same user as the server:
 
@@ -141,14 +126,12 @@ This doesn't work with Thunderbird from Flatpak or Snap, which can't start other
 
 Use this with a paid Proton plan, which includes Proton Mail Bridge.
 
-On NixOS, the module runs Bridge without a screen. You sign in once:
+On NixOS, the module runs Bridge without a screen. Add the account as shown in "Add the accounts" below, and rebuild.
+Then sign in once from the app. Bridge makes its own password for the server, and the server picks it up by itself.
 
-1. Set `services.reorgz.protonBridge.enable = true` and rebuild.
-2. Run `sudo reorgz proton`. Type `login` to sign in. Type `info` to see the password that Bridge made, and then `exit`.
-3. Put that password in a file, such as `/var/secrets/proton`. It isn't the password of your Proton account.
-
-On another Linux, install Proton Mail Bridge and run `protonmail-bridge --cli` for step 2. Then keep it running with
-`protonmail-bridge --noninteractive`.
+On another Linux, install Proton Mail Bridge and run `protonmail-bridge --cli`. Type `login` to sign in. Type `info`
+to see the password that Bridge made, and then `exit`. Put that password in a file. It isn't the password of your
+Proton account. Then keep Bridge running with `protonmail-bridge --noninteractive`.
 
 Any other IMAP server works too. Set its `host` and `port`. Port 993 starts with encryption, and every other port
 must offer it with STARTTLS. The server accepts a certificate that nobody vouches for only on the same machine.
@@ -163,9 +146,8 @@ On NixOS, choose a name for each account:
         address = "me@school.example";
       };
       Proton = {
-        kind = "imap";
+        kind = "proton";
         address = "me@proton.example";
-        passwordFile = "/var/secrets/proton";
       };
     };
 
@@ -183,8 +165,28 @@ On another Linux, `reorgz-server setup` asks for them. You can also add them to 
     # user = "me@proton.example"
     passwordFile = "/etc/reorgz/proton"
 
-Then run `check` again. It tries each account. In the app, **Settings > Thoughty settings** shows when the server
+Then run `check` again. It tries each account. In the app, **Settings > Services** shows when the server
 last read each one, and **Check email now** looks at once. The first look covers only the last day.
+
+### Sign in from the app
+
+This works for the accounts that the NixOS module runs. In the app, open **Settings > Services** and choose **Sign in**.
+
+- **Thunderbird:** You see its window on your server. Tap a box in the window. Then type below it, and choose
+  **Type it**. **Zoom in** makes the window larger. If Thunderbird doesn't know the account yet, add it there with
+  the same address. Leave Thunderbird open when you go back.
+- **Proton:** You see the questions of Proton Mail Bridge. Choose **Sign in** and answer them. Then choose **Finish**.
+
+The page closes after 10 minutes, or when you open another one. A minute after you leave it, the server looks for email.
+If a school asks you to sign in again later, do the same again.
+
+What you type goes from the app to your server, and from there to the email program. The app and the server don't keep
+it. Your network must keep it private on the way, so use Tailscale or another private network. While the page is open,
+anyone who has its secret address can use the window.
+
+To use a large screen instead, add yourself to the group `reorgz-mail` and rebuild. Then run
+`ssh -N -L 5977:/run/reorgz-mail/screen me@my-server` on your computer, and open `localhost:5977` in a screen
+viewer (VNC).
 
 ## Thoughty's settings
 

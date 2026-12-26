@@ -1,5 +1,6 @@
 package com.collintfr.reorgz.agent
 
+import android.net.Uri
 import com.collintfr.reorgz.core.*
 import com.collintfr.reorgz.data.AppSettings
 import com.collintfr.reorgz.data.Notes
@@ -87,16 +88,28 @@ class Thoughty(
         return LinkFailure(if (code == 401) LinkProblem.TOKEN else LinkProblem.OTHER, words ?: "HTTP $code")
     }
 
-    private suspend fun ask(request: Request.Builder): ServerState = withContext(Dispatchers.IO) {
-        val text = try {
+    private suspend fun words(request: Request.Builder): String = withContext(Dispatchers.IO) {
+        try {
             http.newCall(request.build()).execute().use { r -> r.body.string().also { if (!r.isSuccessful) throw failed(r.code, it) } }
         } catch (e: LinkFailure) {
             throw e
         } catch (e: IOException) {
             throw LinkFailure(LinkProblem.OFFLINE, e.message ?: e.javaClass.simpleName)
         }
+    }
+
+    private suspend fun ask(request: Request.Builder): ServerState {
+        val text = words(request)
         // Another program may answer at this address.
-        runCatching { readServerState(text) }.getOrElse { throw LinkFailure(LinkProblem.OTHER, text.take(200)) }
+        return runCatching { readServerState(text) }.getOrElse { throw LinkFailure(LinkProblem.OTHER, text.take(200)) }
+    }
+
+    /** Opens the page on the server where the user signs in to an account. Its address works for a few minutes. */
+    suspend fun signIn(account: String): String = watched {
+        val text = words(request("sign-in/${Uri.encode(account)}").post("".toRequestBody()))
+        val path = runCatching { ((Json.parseToJsonElement(text) as JsonObject)["path"] as JsonPrimitive).content }.getOrNull()
+        if (path == null || !path.startsWith("/sign-in/")) throw LinkFailure(LinkProblem.OTHER, text.take(200))
+        settings.value.server.trim().trimEnd('/') + path
     }
 
     /** Runs [work], and remembers whether the server can be reached. */

@@ -11,6 +11,7 @@ mod model;
 mod notes;
 mod runner;
 mod setup;
+mod sign_in;
 #[cfg(test)]
 mod tests;
 mod web;
@@ -85,7 +86,7 @@ async fn run(config: &Config) -> Result<()> {
     let mut stop = signal(SignalKind::terminate())?;
     tokio::spawn(runner.clone().keep_time());
     tokio::select! {
-        result = axum::serve(listener, web::routes(runner.clone(), token)) => result?,
+        result = axum::serve(listener, web::routes(runner.clone(), token, config.sign_ins())) => result?,
         _ = stop.recv() => {}
         _ = tokio::signal::ctrl_c() => {}
     }

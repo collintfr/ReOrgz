@@ -83,7 +83,8 @@ class ThoughtyScenarios : Scenario() {
         // The draft can't be saved at first, so it waits for you. A draft that works needs no approval.
         savesDrafts = false
         says("""{"results":[${result("draft", "\"text\":\"Yes, on Friday.\"")}]}""")
-        screen.runOnIdle { ui.root(Place.ThoughtySetup) }
+        screen.runOnIdle { ui.root(Place.Services) }
+        see("me@school.example")
         scrollTo("Check email now")
         tap("Check email now")
         until("No email chat") { state.chats.any { it.kind == ChatKind.MAIL && it.waiting == 1 } }

@@ -76,7 +76,7 @@ class HomeServer(private val folder: File) : AutoCloseable {
             [thoughty]
             url = "$address"
             model = "$name"
-        """.trimIndent() + if (hasMail) "\n[mail.School]\nkind = \"thunderbird\"\naddress = \"me@school.example\"\nsocket = \"$folder/thunderbird\"\n" else "")
+        """.trimIndent() + if (hasMail) "\n[mail.School]\nkind = \"thunderbird\"\naddress = \"me@school.example\"\nsocket = \"$folder/thunderbird\"\n[signIn]\nSchool.screen = \"$folder/screen\"\n" else "")
         if (hasMail) thunderbird = openThunderbird()
         run()
     }

@@ -29,7 +29,7 @@ let
   # server starts, so the store has none. Only this user and root can read it.
   protonStore = ''
     export HOME=${home} GNUPGHOME=${home}/gnupg PASSWORD_STORE_DIR=${home}/pass
-    export PATH=${lib.makeBinPath [ pkgs.pass pkgs.gnupg pkgs.coreutils ]}
+    export PATH=${lib.makeBinPath [ pkgs.pass pkgs.gnupg pkgs.coreutils pkgs.gnused ]}
     if [ ! -e "$PASSWORD_STORE_DIR/.gpg-id" ]; then
       install -d -m 700 "$GNUPGHOME"
       gpg --batch --quiet --passphrase "" --quick-generate-key ${user} default default never
@@ -37,6 +37,14 @@ let
     fi
   '';
   proton = lib.getExe pkgs.protonmail-bridge;
+  password = "/run/reorgz-bridge/proton-password";
+  proton-cli = pkgs.writeShellScript "proton-cli" ''
+    ${protonStore}
+    # A long line must not wrap, because the page in the app reads whole lines.
+    ${pkgs.coreutils}/bin/stty cols 500
+    export TERM=dumb
+    exec ${proton} --cli 2>/dev/null
+  '';
 in
 {
   options.services.reorgz = {
@@ -46,20 +54,26 @@ in
       defaultText = lib.literalMD "true if an account in `services.reorgz.mail` uses Thunderbird";
       description = "Whether to run Thunderbird on a hidden screen. You sign in to your accounts there once.";
     };
-    protonBridge.enable = lib.mkEnableOption "Proton Mail Bridge without a screen. Sign in once with `sudo reorgz proton`";
+    protonBridge.enable = lib.mkOption {
+      type = lib.types.bool;
+      default = lib.any (account: account.kind == "proton") (lib.attrValues cfg.mail);
+      defaultText = lib.literalMD "true if an account in `services.reorgz.mail` uses Proton";
+      description = "Whether to run Proton Mail Bridge without a screen. You sign in to it once.";
+    };
   };
 
   config = lib.mkMerge [
     (lib.mkIf (cfg.enable && (cfg.thunderbird.enable || cfg.protonBridge.enable)) {
       users.users.${user} = { isSystemUser = true; group = user; inherit home; };
       users.groups.${user} = { };
+      # Both programs meet the server in this folder. The group also opens the hidden screen, which the server
+      # shows in the app while you sign in.
+      users.groups.reorgz-bridge = { };
+      systemd.tmpfiles.settings.reorgz-bridge."/run/reorgz-bridge".d = { inherit user; group = "reorgz-bridge"; mode = "2750"; };
+      systemd.services.reorgz.serviceConfig.SupplementaryGroups = [ "reorgz-bridge" user ];
     })
 
     (lib.mkIf (cfg.enable && cfg.thunderbird.enable) {
-      # The server reaches Thunderbird through a socket in this folder. It can't open the screen.
-      users.groups.reorgz-bridge = { };
-      systemd.tmpfiles.settings.reorgz-bridge."/run/reorgz-bridge".d = { inherit user; group = "reorgz-bridge"; mode = "2750"; };
-      systemd.services.reorgz.serviceConfig.SupplementaryGroups = [ "reorgz-bridge" ];
       systemd.services.reorgz-thunderbird = {
         description = "Thunderbird on a hidden screen, for Thoughty";
         wantedBy = [ "multi-user.target" ];
@@ -67,7 +81,7 @@ in
         after = [ "network-online.target" ];
         environment = { HOME = home; REORGZ_THUNDERBIRD = "/run/reorgz-bridge/reorgz-thunderbird"; DISPLAY = ":77"; FONTCONFIG_FILE = fonts; MOZ_ENABLE_WAYLAND = "0"; };
         path = [ pkgs.tigervnc pkgs.openbox pkgs.xauth pkgs.openssl ];
-        # Only members of the group can open the screen, through SSH. It has no port. The programs share
+        # Only members of the group can open the screen: the server, and who you add for SSH. It has no port. The programs share
         # one service, so if Thunderbird stops, all of them start again.
         script = ''
           export XAUTHORITY=/tmp/xauthority
@@ -93,22 +107,51 @@ in
         wantedBy = [ "multi-user.target" ];
         wants = [ "network-online.target" ];
         after = [ "network-online.target" ];
+        # Bridge makes a password for other programs, and the server needs it. It exists only after you sign in.
+        # Keep a copy, because Bridge may be slow to tell. NixOS updates Bridge, so it must not update itself.
+        preStart = ''
+          ${protonStore}
+          umask 027
+          (sleep 5; echo updates autoupdates disable; echo yes; echo info; echo exit) | timeout 60 ${proton} --cli 2>/dev/null \
+            | sed -n 's/^Password: *//p' | head -n 1 | tr -d '\r\n' > "$HOME/new-password" || true
+          if [ -s "$HOME/new-password" ]; then mv "$HOME/new-password" "$HOME/proton-password"; fi
+          if [ -e "$HOME/proton-password" ]; then
+            install -m 640 "$HOME/proton-password" ${password}.new
+            mv ${password}.new ${password}
+          fi
+        '';
         script = ''
           ${protonStore}
           exec ${proton} --noninteractive
         '';
-        serviceConfig = safe;
+        serviceConfig = safe // { SupplementaryGroups = [ "reorgz-bridge" ]; ReadWritePaths = [ "/run/reorgz-bridge" ]; };
       };
-      services.reorgz.protonSignIn = pkgs.writeShellScript "reorgz-proton" ''
-        # Only one Bridge can run at a time.
-        systemctl stop reorgz-proton.service
-        trap 'systemctl start reorgz-proton.service' EXIT
-        ${pkgs.util-linux}/bin/runuser -u ${user} -- ${pkgs.writeShellScript "proton" ''
-          cd ${home}
-          ${protonStore}
-          exec ${proton} --cli
-        ''}
-      '';
+
+      # The app opens this to sign in. Only one Bridge can run at a time, so the other one waits.
+      systemd.sockets.reorgz-proton-sign-in = {
+        wantedBy = [ "sockets.target" ];
+        after = [ "systemd-tmpfiles-setup.service" ];
+        socketConfig = {
+          ListenStream = "/run/reorgz-bridge/proton";
+          SocketGroup = "reorgz-bridge";
+          SocketMode = "0660";
+          Accept = true;
+          MaxConnections = 1;
+        };
+      };
+      systemd.services."reorgz-proton-sign-in@" = {
+        description = "Sign in to Proton Mail Bridge";
+        serviceConfig = safe // {
+          Restart = "no";
+          RuntimeMaxSec = 900;
+          StandardInput = "socket";
+          StandardOutput = "socket";
+          StandardError = "journal";
+          ExecStartPre = "+${pkgs.systemd}/bin/systemctl stop reorgz-proton.service";
+          ExecStart = "${lib.getExe pkgs.socat} - EXEC:${proton-cli},pty,setsid,ctty,echo=0";
+          ExecStopPost = "+${pkgs.systemd}/bin/systemctl start --no-block reorgz-proton.service";
+        };
+      };
     })
   ];
 }

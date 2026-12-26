@@ -147,7 +147,7 @@ impl World {
 async fn start(config: &str) -> (String, Arc<Runner>) {
     let config: Config = toml::from_str(config).unwrap();
     let runner = Runner::start(&config).await.unwrap();
-    (serve(web::routes(runner.clone(), config.token().unwrap())).await, runner)
+    (serve(web::routes(runner.clone(), config.token().unwrap(), config.sign_ins())).await, runner)
 }
 
 async fn reply(Shared(replies): Shared<Replies>, Json(request): Json<Value>) -> String {
@@ -228,7 +228,7 @@ async fn a_setup_works_as_saved_and_a_check_finds_what_is_wrong() {
     let text = std::fs::read_to_string(&file).unwrap();
     let config = Config::read(&file).unwrap();
     let token = config.token().unwrap();
-    assert_eq!(vec!["School".to_owned()], config.mail().unwrap().names());
+    assert_eq!(vec!["School".to_owned()], config.mail().names());
     assert!(!text.contains("secret-key") && !text.contains(&token), "secrets belong in their own files");
     assert_eq!(64, token.len());
     for secret in ["settings.toml", "token", "model-key"] {

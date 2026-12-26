@@ -333,3 +333,58 @@ async fn you_talk_about_an_email_and_a_failed_draft_waits() {
     let text = |r: &Value| [r["email"].clone(), r["text"].clone()];
     assert_eq!([["essay@school.example", "It's done."], ["essay@school.example", "Thanks."]], [text(&replies[0]), text(&replies[1])]);
 }
+
+#[tokio::test]
+async fn you_sign_in_from_the_app_through_a_page_that_closes() {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio_tungstenite::connect_async;
+    use tokio_tungstenite::tungstenite::Message;
+
+    let folder = tempfile::tempdir().unwrap();
+    let program = folder.path().join("proton");
+    // Asks a question, and says the answer back.
+    let listener = tokio::net::UnixListener::bind(&program).unwrap();
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            stream.write_all(b"Username: ").await.unwrap();
+            let mut answer = [0; 64];
+            let n = stream.read(&mut answer).await.unwrap();
+            _ = stream.write_all(&answer[..n]).await;
+        }
+    });
+    let world = World::with(|dir| {
+        format!(
+            "novnc = '{}'\n[mail.Proton]\nkind = 'imap'\naddress = 'me@proton.example'\npasswordFile = '{}'\n[signIn]\nProton.text = '{}'\n",
+            dir.display(),
+            dir.join("not-yet").display(),
+            program.display()
+        )
+    })
+    .await;
+    let state = world.runner.state().await;
+    assert!(state.mail[0].can_sign_in && state.mail[0].address == "me@proton.example");
+
+    let client = reqwest::Client::new();
+    let open = async |name: &str, token: &str| client.post(format!("{}/v1/sign-in/{name}", world.address)).bearer_auth(token).send().await.unwrap();
+    assert_eq!((401, 404), (open("Proton", "a guess").await.status().as_u16(), open("Other", TOKEN).await.status().as_u16()));
+    let path = async || {
+        let answer: Value = serde_json::from_str(&open("Proton", TOKEN).await.text().await.unwrap()).unwrap();
+        answer["path"].as_str().unwrap().to_owned()
+    };
+    let (first, host) = (path().await, world.address.replace("http", "ws"));
+    let status = async |path: &str| client.get(format!("{}{path}", world.address)).send().await.unwrap().status().as_u16();
+    assert_eq!((200, 200, 404), (status(&first).await, status(&format!("{first}text.js")).await, status(&format!("/sign-in/{}/", "0".repeat(64))).await));
+
+    let (mut socket, _) = connect_async(format!("{host}{first}socket")).await.unwrap();
+    assert_eq!("Username: ", String::from_utf8(socket.next().await.unwrap().unwrap().into_data().to_vec()).unwrap());
+    socket.send(Message::text("me\n")).await.unwrap();
+    assert_eq!("me\n", String::from_utf8(socket.next().await.unwrap().unwrap().into_data().to_vec()).unwrap());
+
+    // A second sign-in closes the page of the first.
+    let (mut socket, _) = connect_async(format!("{host}{first}socket")).await.unwrap();
+    socket.next().await.unwrap().unwrap();
+    path().await;
+    assert!(socket.next().await.unwrap().unwrap().is_close());
+    assert!(status(&first).await == 404 && connect_async(format!("{host}{first}socket")).await.is_err());
+}

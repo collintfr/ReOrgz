@@ -243,6 +243,9 @@ class PlanningScenarios : Scenario() {
         see("Archived, with 1 note inside")
         tap("Undo")
         until("Undo didn't work") { file() == start }
+        // The file comes back before the row does.
+        see("Paint")
+        screen.waitForIdle()
         // The color shows what happens if the finger lets go now. Going back cancels it.
         val row = screen.onAllNodesWithText("Paint").onFirst()
         for ((name, x) in listOf("swipe-delete" to 380f, "swipe-archive" to -380f)) {

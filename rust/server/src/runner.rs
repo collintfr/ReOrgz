@@ -25,7 +25,7 @@ use tokio::task::AbortHandle;
 use crate::calendars;
 use crate::config::Config;
 use crate::files::{self, Chats};
-use crate::mail::{Accounts, MOST_NEW};
+use crate::mail::{Account, Accounts, MOST_NEW};
 use crate::model::{Answer, Call, Model};
 use crate::notes::{Notes, Saved};
 
@@ -87,7 +87,7 @@ impl Runner {
         if chat.phase == Phase::Thinking {
             chat.phase = Phase::Failed;
         }
-        let mail = config.mail()?;
+        let mail = config.mail();
         let mut inner = Inner {
             chat,
             chats: Chats::open(data.join("chats"))?,
@@ -122,7 +122,7 @@ impl Runner {
             next_review: inner.plans.last_review.and_then(|last| self.settings.next_review(Some(last), now())),
             running: inner.running,
             commit: inner.commit.clone(),
-            mail: self.mail.names().into_iter().map(|name| self.mail_state(inner, name)).collect(),
+            mail: self.mail.0.iter().map(|account| self.mail_state(inner, account)).collect(),
             problem: inner.problem.clone(),
         });
         // Nobody may be listening, and that's fine.
@@ -130,9 +130,14 @@ impl Runner {
         state
     }
 
-    fn mail_state(&self, inner: &Inner, name: String) -> MailState {
-        let last = inner.plans.marks.get(&name).and_then(|m| m.last);
-        MailState { last, problem: inner.mail_problems.get(&name).cloned().unwrap_or_default(), name }
+    fn mail_state(&self, inner: &Inner, account: &Account) -> MailState {
+        MailState {
+            name: account.name.clone(),
+            last: inner.plans.marks.get(&account.name).and_then(|m| m.last),
+            problem: inner.mail_problems.get(&account.name).cloned().unwrap_or_default(),
+            address: account.address.clone(),
+            can_sign_in: account.can_sign_in,
+        }
     }
 
     /// Saves the open chat and the plans, and tells the app.
