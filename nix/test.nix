@@ -51,7 +51,7 @@ in
 
 
     def act(do):
-        signed = "curl -sS --fail-with-body -H 'Authorization: Bearer {token}' -H 'Content-Type: application/json'"
+        signed = f"curl -sS --fail-with-body -H 'Authorization: Bearer {token}' -H 'Content-Type: application/json'"
         return json.loads(machine.succeed(f"{signed} -d '{json.dumps(do)}' http://127.0.0.1:8630/v1/act"))
 
 
