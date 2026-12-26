@@ -27,19 +27,20 @@ fun ServicesScreen() = ColumnPage(stringResource(R.string.services)) {
     val accounts = link.state.mail
     if (accounts.isEmpty()) return@ColumnPage Hint(R.string.no_accounts)
     Hint(R.string.email_about)
-    accounts.forEach { AccountPart(it, problem == null) }
+    accounts.forEach { AccountPart(it) }
     OutlinedButton({ ui.act(Act.CheckMail); ui.say(R.string.email_checking) }, enabled = problem == null) { Text(stringResource(R.string.check_email)) }
 }
 
 @Composable
-private fun AccountPart(account: MailState, online: Boolean) = Card(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+private fun AccountPart(account: MailState) = Card(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
     val ui = LocalUi.current
     Column(Modifier.padding(16.dp), Arrangement.spacedBy(4.dp)) {
         Text(account.name, style = MaterialTheme.typography.titleMedium)
         if (account.address.isNotEmpty()) Text(account.address)
         account.last?.let { Hint(stringResource(R.string.email_checked, shortTime(it))) }
         if (account.problem.isNotEmpty()) Text(stringResource(R.string.email_problem, account.problem), color = MaterialTheme.colorScheme.error)
-        if (account.canSignIn) Button({ ui.go(Place.SignIn(account.name)) }, enabled = online) { Text(stringResource(R.string.sign_in)) }
+        // This works even if the last connection dropped, because the next one may not. The next screen explains a problem.
+        if (account.canSignIn) Button({ ui.go(Place.SignIn(account.name)) }) { Text(stringResource(R.string.sign_in)) }
     }
 }
 
