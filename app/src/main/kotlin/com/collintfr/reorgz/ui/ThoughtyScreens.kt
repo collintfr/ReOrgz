@@ -9,6 +9,11 @@ import android.media.MediaRecorder
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.InfiniteTransition
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -87,11 +92,13 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.pluralStringResource
@@ -113,6 +120,12 @@ import java.io.File
 import java.time.LocalDate
 import java.time.LocalDateTime
 
+/** A message on its way, and the chat that it comes after. */
+private data class Sent(val words: String, val over: List<Message>, val again: Boolean)
+
+/** Further than any message is long, so the list stops at its end. */
+private const val FAR = 1_000_000
+
 @Composable
 fun ThoughtyScreen() {
     val ui = LocalUi.current
@@ -129,13 +142,12 @@ fun ThoughtyScreen() {
     val keyboard = LocalSoftwareKeyboardController.current
     val list = rememberLazyListState()
     var follow by remember { mutableStateOf(true) }
-    val turns = remember(chat) { chatTurns(chat) }
+    val all = remember(chat) { chatTurns(chat) }
     val busy = chat.phase == Phase.THINKING
-    // Only what arrives while this screen is open counts as new.
-    val seen = remember(chat.id) { chat.messages.size to chat.nextId }
     val ready = settings.server.isNotBlank()
-    // The message on its way to the server.
-    var sending by remember { mutableStateOf("") }
+    // The message on its way to the server. The chat can come back before the request ends, so show only one of the two.
+    var sent by remember { mutableStateOf<Sent?>(null) }
+    val sending = sent?.takeIf { it.over == chat.messages }
 
     fun send(act: Act, onDone: () -> Unit = {}) {
         val before = ui.graph.notes.undoCount.value
@@ -147,29 +159,26 @@ fun ThoughtyScreen() {
     /** Sends a message. If that fails, the words come back into the box. */
     fun say(words: String, again: Boolean = false) {
         follow = true
-        sending = words
+        sent = Sent(words, chat.messages, again)
         ui.run {
-            try { ui.graph.thoughty.act(if (again) Act.SayAgain(words) else Act.Say(words)) } catch (e: LinkFailure) { if (text.isBlank()) { text = words; editing = again }; if (ui.graph.thoughty.problem.value == null) ui.tell(ui.graph.explain(e)) } finally { sending = "" }
+            try { ui.graph.thoughty.act(if (again) Act.SayAgain(words) else Act.Say(words)) } catch (e: LinkFailure) { if (text.isBlank()) { text = words; editing = again }; if (ui.graph.thoughty.problem.value == null) ui.tell(ui.graph.explain(e)) } finally { sent = null }
         }
     }
     fun type() = scope.launch { withFrameNanos { }; runCatching { focus.requestFocus() }; keyboard?.show() }
     fun newChat() { editing = false; follow = true; ui.act(Act.NewChat); scope.launch { drawer.close() }; if (ready) type() }
 
-    // Stay at the end while Thoughty writes, but only if the user hasn't gone up to read.
-    val shown = typing.let { t -> remember(t) { visibleText(t) } }
-    LaunchedEffect(turns, shown.length, busy, sending, list.layoutInfo.viewportSize.height) {
-        if (!follow || list.isScrollInProgress) return@LaunchedEffect
-        withFrameNanos { }
-        val n = list.layoutInfo.totalItemsCount
-        if (n > 0) list.scrollToItem(n - 1, 1_000_000)
-    }
+    val shown = remember(typing, chat.id, chat.messages.size) { if (typing.chat == chat.id && typing.after == chat.messages.size) visibleText(typing.text) else "" }
+    val turns = if (sending?.again == true) all.dropLast(1) else all
+    val hello = !ready || turns.isEmpty() && sending == null
+    val failed = chat.phase == Phase.FAILED && sending == null
+    val end = listOf(hello, sending != null, failed).count { it } + turns.size - 1
     LaunchedEffect(list) { snapshotFlow { list.isScrollInProgress }.collect { moving -> if (!moving) follow = !list.canScrollForward } }
     LaunchedEffect(ui.typeNow) { if (ui.typeNow) { ui.typeNow = false; if (ready) type() } }
     BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
 
     ModalNavigationDrawer({ PastChats(chat.id, ::newChat, { scope.launch { drawer.snapTo(DrawerValue.Closed); ui.go(Place.Tasks) } }) { id -> editing = false; follow = true; ui.act(Act.OpenChat(id)); scope.launch { drawer.close() } } }, drawerState = drawer) {
         Page(
-            if (chat.kind == ChatKind.TASK) chat.name else stringResource(when (chat.kind) { ChatKind.USER -> R.string.thoughty; ChatKind.REVIEW -> R.string.review_chat; ChatKind.MAIL -> R.string.mail_chats; else -> R.string.reminder_chat }), lead = { Press(Icons.Default.Menu, R.string.past_chats) { keyboard?.hide(); scope.launch { drawer.open() } } },
+            if (chat.kind == ChatKind.TASK || chat.kind == ChatKind.MAIL) chat.name else stringResource(when (chat.kind) { ChatKind.USER -> R.string.thoughty; ChatKind.REVIEW -> R.string.review_chat; else -> R.string.reminder_chat }), lead = { Press(Icons.Default.Menu, R.string.past_chats) { keyboard?.hide(); scope.launch { drawer.open() } } },
             actions = {
                 if (turns.isNotEmpty()) Press(Icons.Default.EditNote, R.string.new_chat) { newChat() }
                 Press(Icons.Default.Settings, R.string.thoughty_settings) { ui.go(Place.ThoughtySetup) }
@@ -183,7 +192,7 @@ fun ThoughtyScreen() {
                         Hint(R.string.chat_long, Modifier.weight(1f))
                         TextButton({ newChat() }) { Text(stringResource(R.string.new_chat)) }
                     }
-                    InputBox(text, { text = it }, focus, ready && sending.isEmpty(), busy, editing, { editing = false; text = "" }, { send(Act.Stop) }) {
+                    InputBox(text, { text = it }, focus, ready && sent == null, busy, editing, { editing = false; text = "" }, { send(Act.Stop) }) {
                         val (words, again) = text to editing
                         text = ""
                         editing = false
@@ -193,10 +202,16 @@ fun ThoughtyScreen() {
             },
         ) { space ->
             Column(Modifier.fillMaxSize().padding(space)) {
-                Box(Modifier.weight(1f).fillMaxWidth()) {
+                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                    // Stay at the end while Thoughty writes or the keyboard opens, but only if the user hasn't gone up to
+                    // read. This runs before the list takes its new size, so the text never jumps.
+                    DisposableEffect(turns, shown, busy, sending, failed, constraints.maxHeight) {
+                        if (follow && !list.isScrollInProgress) list.requestScrollToItem(end, FAR)
+                        onDispose { }
+                    }
                     LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
                         if (!ready) item { Welcome(Modifier.fillParentMaxSize(), R.string.thoughty_not_ready) { Button({ ui.go(Place.ThoughtySetup) }) { Text(stringResource(R.string.set_up_thoughty)) } } }
-                        else if (turns.isEmpty() && sending.isEmpty()) item {
+                        else if (hello) item {
                             Welcome(Modifier.fillParentMaxSize(), R.string.thoughty_hello) {
                                 listOf(R.string.try_plan, R.string.try_wake, R.string.try_late, R.string.try_tidy).forEach { t ->
                                     val ask = stringResource(t)
@@ -209,18 +224,18 @@ fun ThoughtyScreen() {
                             val turn = turns[i]
                             val last = i == turns.lastIndex
                             TurnView(
-                                turn, live = last && busy, typing = if (last) shown else "", isNew = { m -> m >= seen.first }, isNewCard = { it >= seen.second }, send = { send(it) },
+                                turn, live = last && busy && sending == null, typing = if (last) shown else "", send = { send(it) },
                                 onEdit = if (turn === lastSaid && !busy) ({ text = turn.said!!.text; editing = true; type() }) else null,
                                 onAgain = if (last && lastSaid != null && !busy) ({ say(lastSaid.said!!.text, again = true) }) else null,
                             )
                         }
-                        if (sending.isNotEmpty()) item { Said(sending, null); Live(null) }
-                        if (chat.phase == Phase.FAILED && sending.isEmpty()) item {
+                        if (sending != null) item { Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) { Said(sending.words, null); Live(null) } }
+                        if (failed) item {
                             Text(chat.error.ifBlank { stringResource(R.string.model_problem) }, color = MaterialTheme.colorScheme.error)
                             TextButton({ send(Act.Retry) }) { Text(stringResource(R.string.try_again)) }
                         }
                     }
-                    if (!follow && list.canScrollForward) SmallFloatingActionButton({ follow = true; scope.launch { list.scrollToItem(list.layoutInfo.totalItemsCount - 1, 1_000_000) } }, Modifier.align(Alignment.BottomCenter).padding(8.dp), CircleShape) {
+                    if (!follow && list.canScrollForward) SmallFloatingActionButton({ follow = true; list.requestScrollToItem(end, FAR) }, Modifier.align(Alignment.BottomCenter).padding(8.dp), CircleShape) {
                         Icon(Icons.Default.ArrowDownward, stringResource(R.string.go_latest))
                     }
                 }
@@ -267,11 +282,11 @@ private fun InputBox(text: String, onText: (String) -> Unit, focus: FocusRequest
 private fun com.collintfr.reorgz.data.Store<com.collintfr.reorgz.data.AppSettings>.collectVoice(): Boolean { val s by flow.collectAsState(); return s.thoughty.voiceUrl.isNotBlank() }
 
 @Composable
-private fun TurnView(turn: Turn, live: Boolean, typing: String, isNew: (Int) -> Boolean, isNewCard: (Int) -> Boolean, send: (Act) -> Unit, onEdit: (() -> Unit)?, onAgain: (() -> Unit)?) = Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
+private fun TurnView(turn: Turn, live: Boolean, typing: String, send: (Act) -> Unit, onEdit: (() -> Unit)?, onAgain: (() -> Unit)?) = Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
     val ui = LocalUi.current
     turn.said?.let { Said(it.text, onEdit) }
-    if (!live && turn.reasoning().isNotBlank()) Quiet(Icons.Default.Lightbulb, stringResource(R.string.reasoning)) { Hint(turn.reasoning()) }
-    if (!live && turn.steps.isNotEmpty()) {
+    if (turn.reasoning().isNotBlank()) Quiet(Icons.Default.Lightbulb, stringResource(R.string.reasoning)) { Hint(turn.reasoning()) }
+    if (turn.steps.isNotEmpty()) {
         val one = turn.steps.distinct().singleOrNull()
         if (one != null) QuietLine(Icons.Default.AutoAwesome, stepText(one, done = true)) else {
             val n = turn.steps.distinct().size
@@ -279,14 +294,14 @@ private fun TurnView(turn: Turn, live: Boolean, typing: String, isNew: (Int) -> 
         }
     }
     val texts = turn.replies.filter { it.text.isNotBlank() }
-    if (texts.isNotEmpty()) Column(Modifier.flash(isNew(turn.key) && !live), Arrangement.spacedBy(12.dp)) { texts.forEach { Reply(it.text) } }
+    if (texts.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { texts.forEach { Reply(it.text) } }
     if (typing.isNotBlank()) Reply(typing)
-    if (live) Live(turn.steps.lastOrNull())
     turn.cards.filter { it.status != CardStatus.OPEN }.forEach { ClosedCard(it) }
-    turn.cards.filter { it.status == CardStatus.OPEN && (it.change != null || it.draft != null) }.let { open -> if (open.isNotEmpty()) BatchCard(open, isNewCard(open[0].id), send) }
-    turn.cards.filter { it.status == CardStatus.OPEN && it.task != null }.forEach { TaskCard(it, isNewCard(it.id), send) }
-    turn.cards.filter { it.status == CardStatus.OPEN && it.question != null }.forEach { c -> QuestionCard(c, isNewCard(c.id)) { send(Act.Answer(c.id, it)) } }
-    if (!live && texts.isNotEmpty()) Row {
+    turn.cards.filter { it.status == CardStatus.OPEN && (it.change != null || it.draft != null) }.let { open -> if (open.isNotEmpty()) BatchCard(open, send) }
+    turn.cards.filter { it.status == CardStatus.OPEN && it.task != null }.forEach { TaskCard(it, send) }
+    turn.cards.filter { it.status == CardStatus.OPEN && it.question != null }.forEach { c -> QuestionCard(c) { send(Act.Answer(c.id, it)) } }
+    // Both lines are equally high, so nothing moves when Thoughty is done.
+    if (live) Live(turn.steps.lastOrNull()) else if (texts.isNotEmpty()) Row {
         SmallPress(Icons.Default.ContentCopy, R.string.copy) { copy(ui, texts.joinToString("\n\n") { it.text }) }
         if (onAgain != null) SmallPress(Icons.Default.Refresh, R.string.try_again, onAgain)
     }
@@ -363,8 +378,29 @@ private fun Quiet(icon: ImageVector, text: String, content: @Composable () -> Un
 /** Names what Thoughty does right now. */
 @Composable
 private fun Live(step: Step?) {
-    val glow by rememberInfiniteTransition().animateFloat(1f, 0.45f, infiniteRepeatable(tween(900), RepeatMode.Reverse))
-    QuietLine(Icons.Default.AutoAwesome, step?.let { stepText(it, done = false) } ?: stringResource(R.string.thinking), color = LocalMarks.current.thoughty, modifier = Modifier.alpha(glow))
+    val move = rememberInfiniteTransition()
+    val glow by move.animateFloat(1f, 0.55f, infiniteRepeatable(tween(900), RepeatMode.Reverse))
+    val color = LocalMarks.current.thoughty
+    Row(Modifier.heightIn(min = 48.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+        Spark(move, color)
+        Text(step?.let { stepText(it, done = false) } ?: stringResource(R.string.thinking), Modifier.graphicsLayer { alpha = glow }, color, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+/** A star that turns and changes its shape for as long as Thoughty works. */
+@Composable
+private fun Spark(move: InfiniteTransition, color: Color) {
+    val turn by move.animateFloat(0f, 360f, infiniteRepeatable(tween(2600, easing = LinearEasing)))
+    val breath by move.animateFloat(0f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse))
+    Canvas(Modifier.size(24.dp)) {
+        rotate(turn) {
+            // Long and short rays take turns.
+            for (i in 0 until 8) rotate(i * 45f) {
+                val reach = size.minDimension / 2 * (0.55f + 0.45f * if (i % 2 == 0) breath else 1 - breath)
+                drawLine(color, center.copy(y = center.y - size.minDimension * 0.12f), center.copy(y = center.y - reach + 1.dp.toPx()), 2.2.dp.toPx(), StrokeCap.Round)
+            }
+        }
+    }
 }
 
 @Composable
@@ -377,7 +413,8 @@ private fun stepText(s: Step, done: Boolean): String = when (s.look) {
     Look.STOPS -> stringResource(if (done) R.string.did_stops else R.string.doing_stops)
     Look.CALENDARS -> stringResource(if (done) R.string.did_calendars else R.string.doing_calendars)
     Look.MAIL -> stringResource(if (done) R.string.did_mail else R.string.doing_mail, s.what)
-    Look.EMAIL -> stringResource(if (done) R.string.did_email else R.string.doing_email)
+    Look.INBOX -> stringResource(if (done) R.string.did_inbox else R.string.doing_inbox)
+    Look.EMAIL -> if (s.what.isBlank()) stringResource(if (done) R.string.did_email else R.string.doing_email) else stringResource(if (done) R.string.did_read else R.string.doing_read, s.what)
     Look.HELP -> stringResource(if (done) R.string.did_help else R.string.doing_help)
 }
 
@@ -428,7 +465,7 @@ private fun PastChats(now: String, onNew: () -> Unit, onTasks: () -> Unit, onOpe
                 NavigationDrawerItem(
                     {
                         Column {
-                            val byTime = c.kind == ChatKind.REVIEW || c.kind == ChatKind.MAIL
+                            val byTime = c.kind == ChatKind.REVIEW
                             Text(if (byTime && c.last != null) chatTime(c.last) else c.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (c.kind != ChatKind.USER && c.waiting > 0) Hint(pluralStringResource(R.plurals.review_waiting, c.waiting, c.waiting))
                             if (!byTime && g != R.string.today) c.last?.let { Hint(if (c.kind == ChatKind.USER) shortDay(it.toLocalDate()) else chatTime(it)) }

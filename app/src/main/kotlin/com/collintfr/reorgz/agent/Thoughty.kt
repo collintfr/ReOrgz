@@ -57,6 +57,11 @@ data class LinkData(
     val phone: String = "",
 )
 
+/** What the model has written so far, and the chat that it comes after. When the finished message is there, this is over. */
+data class Typing(val chat: String = "", val after: Int = 0, val text: String = "")
+
+private fun ServerState.typed() = Typing(chat.id, chat.messages.size, typing)
+
 /** Talks to Thoughty on the user's own server. The server decides everything, and this shows it. */
 class Thoughty(
     http: OkHttpClient, private val settings: Store<AppSettings>, private val secrets: Secrets, private val saved: Store<LinkData>,
@@ -68,13 +73,13 @@ class Thoughty(
     // The server sends a sign of life every few seconds.
     private val live = http.newBuilder().readTimeout(45, TimeUnit.SECONDS).build()
     private val pulling = Mutex()
-    private val partial = MutableStateFlow("")
+    private val partial = MutableStateFlow(Typing())
     private val failure = MutableStateFlow<LinkFailure?>(null)
 
     val data: StateFlow<LinkData> get() = saved.flow
     val state: ServerState get() = saved.value.state
     /** The reply so far, while the model writes it. */
-    val typing: StateFlow<String> get() = partial
+    val typing: StateFlow<Typing> get() = partial
     /** Why the phone can't reach the server now, or null if it can. */
     val problem: StateFlow<LinkFailure?> get() = failure
     val isOn: Boolean get() = settings.value.server.isNotBlank()
@@ -126,7 +131,7 @@ class Thoughty(
     private fun take(new: ServerState): Boolean {
         var isNew = false
         saved.update { d -> isNew = replaces(new, d.state); if (isNew) d.copy(state = new) else d }
-        if (isNew) { partial.value = new.typing; onNews() }
+        if (isNew) { partial.value = new.typed(); onNews() }
         return isNew
     }
 
@@ -144,7 +149,7 @@ class Thoughty(
         secrets[Secrets.SERVER] = pairing.token
         secrets[Secrets.MODEL] = ""
         failure.value = null
-        partial.value = first.typing
+        partial.value = first.typed()
         saved.update { LinkData(first) }
         settings.update { it.copy(server = pairing.url) }
         refresh()
@@ -175,7 +180,7 @@ class Thoughty(
         settings.update { it.copy(server = "") }
         secrets[Secrets.SERVER] = ""
         saved.update { LinkData() }
-        partial.value = ""
+        partial.value = Typing()
         failure.value = null
         onNews()
     }
@@ -238,7 +243,7 @@ class Thoughty(
                 override fun onEvent(eventSource: EventSource, id: String?, type: String?, data: String) {
                     if (!c.isActive) return
                     when (type) {
-                        "typing" -> partial.update { it + (Json.parseToJsonElement(data) as JsonPrimitive).content }
+                        "typing" -> partial.update { it.copy(text = it.text + (Json.parseToJsonElement(data) as JsonPrimitive).content) }
                         "state" -> { failure.value = null; if (take(readServerState(data))) scope.launch { pull() } }
                     }
                 }

@@ -162,10 +162,12 @@ fn addon(question: &Value) -> Result<Value, &'static str> {
     match question["ask"].as_str().unwrap() {
         "find" if question["words"].as_str().is_none_or(|w| w == "essay") => Ok(json!([{
             "id": "essay@school.example", "date": chrono::Utc::now().to_rfc3339(), "from": "Prof. Kim <kim@school.example>", "subject": "Essay",
-            "to": "me@school.example",
+            "to": "me@school.example", "isRead": true,
         }])),
         "find" => Ok(json!([])),
-        "read" if is_known => Ok(json!([{ "kind": "text/plain", "text": " " }, { "kind": "text/html", "text": "<p>The essay is due on <b>Friday</b>.</p>" }])),
+        "read" if is_known => Ok(
+            json!({ "isRead": true, "parts": [{ "kind": "text/plain", "text": " " }, { "kind": "text/html", "text": "<p>The essay is due on <b>Friday</b>.</p>" }] }),
+        ),
         "reply" if is_known => Ok(true.into()),
         _ => Err("Thunderbird can't find this email any more"),
     }
@@ -220,7 +222,7 @@ Content-Type: text/html; charset=utf-8
 ";
 
 #[tokio::test]
-async fn new_email_from_every_account_waits_for_you_in_one_chat() {
+async fn new_email_from_every_account_waits_for_you_in_a_chat_of_its_own() {
     let dovecot = Dovecot::start().await;
     dovecot.receive("1.a.host", ANA);
     let folder = tempfile::tempdir().unwrap();
@@ -240,29 +242,43 @@ async fn new_email_from_every_account_waits_for_you_in_one_chat() {
 
     // The model gets the text without any tools, and its second try is better.
     world.model_says(json!({ "content": "I will sort them now." }));
-    let results = json!({ "results": [
-        { "email": 1, "kind": "draft", "why": "Ana asks about Tuesday.", "text": "Hi Ana,\n\nTuesday is fine. Grüße" },
-        { "email": 2, "kind": "task", "why": "It is due on Friday.", "notebook": "home.org", "title": "Hand in the essay", "deadline": "2030-01-04" },
+    let draft = json!({ "results": [{ "email": 1, "kind": "draft", "why": "Ana asks about Tuesday.", "text": "Hi Ana,\n\nTuesday is fine. Grüße" }] });
+    let task = json!({ "results": [
+        { "email": 1, "kind": "task", "why": "It is due on Friday.", "notebook": "home.org", "title": "Hand in the essay", "deadline": "2030-01-04" },
     ] });
-    world.model_says(json!({ "content": results.to_string() }));
+    world.model_says(json!({ "content": draft.to_string() }));
+    world.model_says(json!({ "content": task.to_string() }));
     world.post(Act::CheckMail).await;
     let state = world.until("the email is sorted", |s| s.running == 0).await;
     assert!(state.mail.iter().all(|m| m.problem.is_empty() && m.last.is_some()) && state.mail.len() == 2, "{:?} {}", state.mail, dovecot.log());
     {
         let requests = &world.replies.lock().unwrap().1;
-        assert_eq!(2, requests.len());
-        let asked = requests[0]["messages"][1]["content"].as_str().unwrap();
+        assert_eq!(3, requests.len());
+        let asked = [0, 2].map(|i| requests[i]["messages"][1]["content"].as_str().unwrap()).join("\n");
         assert!(requests[0].get("tools").is_none() && !requests[0].to_string().contains("create_entry"));
         assert!(
-            ["Ana López", "Café on Tuesday?", "Shall we meet on Tuesday?", "The essay is due on Friday.", "It is information"]
-                .iter()
-                .all(|t| asked.contains(t)),
+            [
+                "Proton | unread | From: Ana López",
+                "School | read | From: Prof. Kim",
+                "Café on Tuesday?",
+                "Shall we meet on Tuesday?",
+                "The essay is due on Friday.",
+                "It is information"
+            ]
+            .iter()
+            .all(|t| asked.contains(t)),
             "{asked}"
         );
     }
-    let chat = state.chats.iter().find(|c| c.kind == ChatKind::Mail).expect("a chat with the results");
-    assert_eq!(1, chat.waiting, "a saved draft doesn't wait for you");
-    let state = world.act(Act::OpenChat { id: chat.id.clone() }).await;
+    let mail = |s: &ServerState| -> Vec<(String, usize, String)> {
+        let mut all: Vec<_> = s.chats.iter().filter(|c| c.kind == ChatKind::Mail).map(|c| (c.title.clone(), c.waiting, c.id.clone())).collect();
+        all.sort();
+        all
+    };
+    let first = mail(&state);
+    let names: Vec<_> = first.iter().map(|(title, waiting, _)| (title.as_str(), *waiting)).collect();
+    assert_eq!(vec![("Email: Proton", 0), ("Email: School", 1)], names, "a saved draft doesn't wait for you");
+    let state = world.act(Act::OpenChat { id: first[0].2.clone() }).await;
     assert_eq!("Ana López, \"Café on Tuesday?\": Ana asks about Tuesday.", state.chat.cards[0].why);
 
     // Nothing comes twice, and reading leaves no trace in the mailbox.
@@ -272,15 +288,16 @@ async fn new_email_from_every_account_waits_for_you_in_one_chat() {
     }
     world.post(Act::CheckMail).await;
     let state = world.until("the second look ends", |s| s.running == 0).await;
-    let more = state.chats.iter().filter(|c| c.kind == ChatKind::Mail && c.id != chat.id).collect::<Vec<_>>();
-    assert!(more.len() == 1 && more[0].waiting == 0, "{more:?} {}", dovecot.log());
-    let read: String = world.replies.lock().unwrap().1[2..].iter().map(Value::to_string).collect();
+    let more: Vec<_> = mail(&state).into_iter().filter(|c| !first.contains(c)).filter(|c| c.2 != state.chat.id).collect();
+    assert!(more.len() == 1 && more[0].0 == "Email: Proton" && more[0].1 == 0, "{more:?} {}", dovecot.log());
+    let read: String = world.replies.lock().unwrap().1[3..].iter().map(Value::to_string).collect();
     assert!(read.contains("Sort these 10 emails") && read.contains("Sort these 2 emails"));
     assert!(!read.contains("The essay is due"), "an email came twice");
     assert!(dovecot.files(false).iter().all(|(name, _)| !name.contains(":2,") || name.ends_with(":2,")), "{:?}", dovecot.files(false));
     // The draft is there already. The note waits for you.
     assert!(!String::from_utf8(world.remote("home.org")).unwrap().contains("essay"));
-    world.act(World::approve(&[1, 2])).await;
+    world.act(Act::OpenChat { id: first[1].2.clone() }).await;
+    world.act(World::approve(&[1])).await;
     let drafts = dovecot.files(true);
     assert_eq!(1, drafts.len());
     let (name, draft) = &drafts[0];
@@ -299,10 +316,18 @@ async fn new_email_from_every_account_waits_for_you_in_one_chat() {
     }
     let mail = toml::from_str::<Config>(&world.config).unwrap().mail();
     for words in ["", "Tuesday", "Café"] {
-        let (found, problems) = mail.find(words, "Proton").await.unwrap();
+        let (found, problems) = mail.find(words, "Proton", false).await.unwrap();
         let old = found.iter().filter(|e| e.id.starts_with("old-")).count();
         assert_eq!((15, 2, true), (found.len(), old, problems.is_empty()), "{words} {problems:?}");
     }
+    // The user reads one in another program. Thoughty sees that, and can leave it out.
+    let (name, _) = dovecot.files(false).into_iter().find(|(_, text)| text.contains("<cafe-1@")).unwrap();
+    let place = |folder: &str, name: &str| dovecot.dir.path().join("mail").join(folder).join(name);
+    let from = if place("new", &name).exists() { "new" } else { "cur" };
+    std::fs::rename(place(from, &name), place("cur", "1.a.host:2,S")).unwrap();
+    let (found, _) = mail.find("cafe-1", "Proton", false).await.unwrap();
+    assert!(found.len() == 1 && found[0].line().contains("| read |"), "{found:?}");
+    assert_eq!(0, mail.find("cafe-1", "Proton", true).await.unwrap().0.len());
 }
 
 #[tokio::test]
@@ -312,9 +337,20 @@ async fn you_talk_about_an_email_and_a_failed_draft_waits() {
     thunderbird.open().await;
     let world =
         World::with(|_| format!("[mail.School]\nkind = 'thunderbird'\naddress = 'me@school.example'\nsocket = '{}'\n", thunderbird.socket.display())).await;
+    // The first fact makes Thoughty's own notebook, but only when you approve it. Then every chat knows it.
+    let kim = json!({ "notebook": "thoughtys-brain.org", "title": "Prof. Kim", "tags": ["person"], "body": "Teaches history" });
+    world.model_calls(&[("create_entry", kim)]);
+    let state = world.say("Prof. Kim teaches history").await;
+    assert_eq!(1, state.chat.open_cards().count());
+    assert!(!world.replies.lock().unwrap().1.last().unwrap()["messages"][0].to_string().contains("Teaches history"));
+    world.act(World::approve(&[1])).await;
+    let brain = String::from_utf8(world.remote("thoughtys-brain.org")).unwrap();
+    assert!(brain.starts_with("#+title: Thoughty's Brain\n\n* Prof. Kim ") && brain.ends_with(" :person:\nTeaches history\n"), "{brain}");
+    world.act(Act::NewChat).await;
     world.model_calls(&[("find_mail", json!({ "query": "essay" }))]);
     let state = world.say("Any news about the essay?").await;
     let found = &state.chat.messages.iter().find(|m| m.call_id.is_some()).unwrap().text;
+    assert!(world.replies.lock().unwrap().1.last().unwrap()["messages"][0].to_string().contains("* Prof. Kim (person)\\nTeaches history"));
     let id = found.split(['[', ']']).nth(1).unwrap().to_owned();
     world.model_calls(&[
         ("read_mail", json!({ "id": id })),

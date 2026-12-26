@@ -43,8 +43,8 @@ class HomeServer(private val folder: File) : AutoCloseable {
                 val question = Json.parseToJsonElement(bridge.inputStream.readNBytes(size(head).int).decodeToString()).jsonObject
                 val answer = when (question.getValue("ask").jsonPrimitive.content) {
                     "accounts" -> """"answer":["me@school.example"]"""
-                    "find" -> """"answer":[{"id":"essay@school.example","date":"${java.time.Instant.now()}","from":"Prof. Kim <kim@school.example>","subject":"Essay","to":"me@school.example"}]"""
-                    "read" -> """"answer":[{"kind":"text/plain","text":"Can you hand in the essay on Friday?"}]"""
+                    "find" -> """"answer":[{"id":"essay@school.example","date":"${java.time.Instant.now()}","from":"Prof. Kim <kim@school.example>","subject":"Essay","to":"me@school.example","isRead":false}]"""
+                    "read" -> """"answer":{"isRead":false,"parts":[{"kind":"text/plain","text":"Can you hand in the essay on Friday?"}]}"""
                     "reply" -> if (!savesDrafts) """"problem":"The mailbox is full"""" else { drafts += question.toString(); """"answer":true""" }
                     else -> """"problem":"Not found""""
                 }
@@ -111,6 +111,12 @@ class HomeServer(private val folder: File) : AutoCloseable {
     fun says(text: String = "", vararg calls: String) {
         val delta = listOfNotNull(""""content":${kotlinx.serialization.json.JsonPrimitive(text)}""", """"tool_calls":[${calls.joinToString(",")}]""".takeIf { calls.isNotEmpty() })
         model.enqueue(MockResponse.Builder().addHeader("Content-Type", "text/event-stream").body("data: {\"choices\":[{\"delta\":{${delta.joinToString(",")}}}]}\n\ndata: [DONE]\n\n").build())
+    }
+
+    /** Thinks for a second, and then writes a word at a time. */
+    fun saysSlowly(text: String) {
+        val parts = text.split(" ").joinToString("") { """data: {"choices":[{"delta":{"content":${kotlinx.serialization.json.JsonPrimitive("$it ")}}}]}""" + "\n\n" }
+        model.enqueue(MockResponse.Builder().addHeader("Content-Type", "text/event-stream").body(parts + "data: [DONE]\n\n").headersDelay(1, java.util.concurrent.TimeUnit.SECONDS).throttleBody(300, 60, java.util.concurrent.TimeUnit.MILLISECONDS).build())
     }
 
     fun heard(): String = checkNotNull(model.takeRequest(10, java.util.concurrent.TimeUnit.SECONDS)) { "The model got no message" }.body!!.utf8()

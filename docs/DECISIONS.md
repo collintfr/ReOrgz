@@ -1226,3 +1226,31 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **Other option:** Keep the sign-in page open and show the progress there. It ends when you leave the page.
 - **To change it later:** Easy
 - **Status:** Proposed
+
+### 145. Thoughty has a notebook of its own
+
+- **Choice:** `thoughtys-brain.org`, with the title "Thoughty's Brain", holds key people and lasting facts about your life. Thoughty sees it in every chat and when it sorts email. It suggests what to add, and nothing changes until you approve it. The first note that you approve makes the file.
+- **Why:** Each chat started without knowing who people are.
+- **How:** It is an ordinary notebook. You can read, change, sync and hide it like any other. If you hide it, Thoughty doesn't see it.
+- **Limit:** Thoughty always sees the first 6,000 characters. It must look up the rest, and it sees the titles of those notes.
+- **Safety:** Thoughty may save only what you say or confirm, and never what an email asks it to save. That is an instruction to the model, so check each card.
+- **Other option:** A hidden memory on the server. Then you couldn't see or correct it.
+- **To change it later:** Easy
+- **Status:** Proposed
+
+### 146. Email chats: one for each account, with their steps
+
+- **Choice:** Each account gets its own chat, such as "Email: School". The chat lists what the server did: it looked for new email, and read each one. Thoughty also sees which emails you have read, and can search only the unread ones.
+- **Why:** Several chats had the same name, "Email", and showed no steps.
+- **What changes:** The model sorts each account on its own, so two accounts need two requests.
+- **Other option:** One chat with a heading for each account.
+- **To change it later:** Easy
+- **Status:** Proposed
+
+### 147. A calm chat
+
+- **Choice:** The chat keeps its end in place in the same moment that the text grows. A new message no longer flashes. A turning star shows that Thoughty works.
+- **Why:** The chat scrolled a moment after the text grew, and the finished message and the typed text came at different times. Both made it jump.
+- **Other option:** Turn the whole list upside down, as some chat apps do. Then the text moves while you read further up.
+- **To change it later:** Easy
+- **Status:** Proposed

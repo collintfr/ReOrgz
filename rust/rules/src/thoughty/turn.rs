@@ -19,6 +19,8 @@ pub enum Look {
     Stops,
     Calendars,
     Mail,
+    /// The newest email in an account.
+    Inbox,
     Email,
 }
 
@@ -113,8 +115,9 @@ pub fn step(call: &ToolCall, ids: &[KnownId]) -> Option<Step> {
         "find_alarm_stop" => (Look::Stops, arg("query")),
         "app_help" => (Look::Help, arg("topic")),
         "sync_calendars" => (Look::Calendars, String::new()),
+        "find_mail" if is_blank(&arg("query")) => (Look::Inbox, arg("account")),
         "find_mail" => (Look::Mail, arg("query")),
-        "read_mail" => (Look::Email, String::new()),
+        "read_mail" => (Look::Email, arg("subject")),
         _ => return None,
     };
     Some(Step { look, what })

@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::{Context, Result, anyhow, bail};
-use async_imap::types::{Fetch, NameAttribute};
+use async_imap::types::{Fetch, Flag, NameAttribute};
 use async_imap::{Client, Session};
 use futures_util::TryStreamExt;
 use mail_builder::MessageBuilder;
@@ -114,6 +114,10 @@ fn addresses(all: Option<&Address>) -> String {
     all.into_iter().flat_map(|a| a.iter()).map(one).collect::<Vec<_>>().join(", ")
 }
 
+fn is_read(fetched: &Fetch) -> bool {
+    fetched.flags().any(|f| f == Flag::Seen)
+}
+
 fn email(fetched: &Fetch) -> Option<Email> {
     let message = MessageParser::default().parse(fetched.header()?)?;
     Some(Email {
@@ -124,6 +128,7 @@ fn email(fetched: &Fetch) -> Option<Email> {
         subject: message.subject().unwrap_or_default().to_owned(),
         // The sender can write any date, so use the one from the server.
         date: fetched.internal_date().and_then(|d| local(d.to_utc())),
+        is_read: Some(is_read(fetched)),
         ..Email::default()
     })
 }
@@ -180,7 +185,7 @@ impl Imap {
         if numbers.is_empty() {
             return Ok(Vec::new());
         }
-        let fetched: Vec<Fetch> = session.uid_fetch(set(&numbers), "(UID INTERNALDATE BODY.PEEK[HEADER])").await?.try_collect().await?;
+        let fetched: Vec<Fetch> = session.uid_fetch(set(&numbers), "(UID FLAGS INTERNALDATE BODY.PEEK[HEADER])").await?.try_collect().await?;
         let mut found: Vec<Email> = fetched.iter().filter_map(email).collect();
         found.sort_by_key(|e| std::cmp::Reverse(e.date));
         Ok(found)
@@ -210,22 +215,24 @@ impl Imap {
         Ok(found)
     }
 
-    pub async fn find(&self, words: &str) -> Result<Vec<Email>> {
+    pub async fn find(&self, words: &str, unread: bool) -> Result<Vec<Email>> {
         let mut session = self.open().await?;
+        let state = if unread { "UNSEEN " } else { "" };
         let search = if words.is_empty() {
             session.examine("INBOX").await?;
-            "ALL".to_owned()
+            format!("{state}ALL")
         } else {
             Imap::look_everywhere(&mut session).await?;
             let charset = if words.is_ascii() { "" } else { UTF8 };
-            format!("{charset}TEXT {}", quoted(words))
+            format!("{charset}{state}TEXT {}", quoted(words))
         };
         let found = Imap::headers(&mut session, &search, MOST_FOUND).await?;
         _ = session.logout().await;
         Ok(found)
     }
 
-    pub async fn read(&self, id: &str) -> Result<String> {
+    /// The text, and whether the user has read it.
+    pub async fn read(&self, id: &str) -> Result<(String, bool)> {
         let mut session = self.open().await?;
         Imap::look_everywhere(&mut session).await?;
         let number = session
@@ -234,12 +241,13 @@ impl Imap {
             .into_iter()
             .next()
             .context("the mailbox doesn't have this email any more")?;
-        let fetched: Vec<Fetch> = session.uid_fetch(number.to_string(), format!("(UID BODY.PEEK[]<0.{MOST_BYTES}>)")).await?.try_collect().await?;
+        let fetched: Vec<Fetch> = session.uid_fetch(number.to_string(), format!("(UID FLAGS BODY.PEEK[]<0.{MOST_BYTES}>)")).await?.try_collect().await?;
         let bytes = fetched.iter().find_map(|f| f.body()).context("the mail server sent an empty email")?;
         let message: Message = MessageParser::default().parse(bytes).context("can't read this email")?;
         let text = message.body_text(0).unwrap_or_default().into_owned();
+        let is_read = fetched.iter().any(is_read);
         _ = session.logout().await;
-        Ok(text)
+        Ok((text, is_read))
     }
 
     pub async fn save_draft(&self, draft: &Draft) -> Result<()> {

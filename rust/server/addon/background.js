@@ -53,9 +53,9 @@ const answers = {
   },
 
   /** The newest emails: in the inbox, or with these words in the whole account. */
-  async find({ address, since, words, most }) {
+  async find({ address, since, words, unread, most }) {
     const { account } = await open(address);
-    const query = { messagesPerPage: 500 };
+    const query = { messagesPerPage: 500, ...(unread && { unread: true }) };
     if (words) {
       Object.assign(query, { accountId: account.id, fullText: words, junk: false });
     } else {
@@ -69,20 +69,20 @@ const answers = {
       // Thunderbird adds new email to its search index only after a while, so look at the latest by hand.
       const known = new Set(found.map((m) => m.id));
       const wanted = words.toLowerCase().split(/\s+/);
-      const latest = await all({ accountId: account.id, fromDate: new Date(Date.now() - 3 * 86400000), junk: false, messagesPerPage: 500 });
+      const latest = await all({ accountId: account.id, fromDate: new Date(Date.now() - 3 * 86400000), junk: false, messagesPerPage: 500, ...(unread && { unread: true }) });
       const fits = (m) => wanted.every((w) => `${m.subject} ${m.author}`.toLowerCase().includes(w));
       found.push(...latest.filter((m) => !known.has(m.id) && fits(m)));
     }
     return found.sort((a, b) => b.date - a.date).slice(0, most).map((m) => ({
-      id: m.headerMessageId, from: m.author, to: m.recipients.join(", "), subject: m.subject, date: m.date.toISOString(),
+      id: m.headerMessageId, from: m.author, to: m.recipients.join(", "), subject: m.subject, date: m.date.toISOString(), isRead: m.read,
     }));
   },
 
-  /** The parts of an email that hold its text. The server turns them into plain text. */
+  /** Whether the user has read an email, and the parts that hold its text. The server turns them into plain text. */
   async read({ address, email }) {
     const { message } = await get(address, email);
     const parts = await messenger.messages.listInlineTextParts(message.id);
-    return parts.map(({ contentType, content }) => ({ kind: contentType, text: content }));
+    return { isRead: message.read, parts: parts.map(({ contentType, content }) => ({ kind: contentType, text: content })) };
   },
 
   async reply({ address, email, text }) {

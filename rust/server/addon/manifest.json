@@ -2,7 +2,7 @@
   "manifest_version": 2,
   "name": "ReOrgz for Thunderbird",
   "description": "Lets Thoughty read your email on this machine and save drafts. It can't send, move or delete email.",
-  "version": "1.1",
+  "version": "1.2",
   "browser_specific_settings": { "gecko": { "id": "thoughty@reorgz", "strict_min_version": "140.0" } },
   "permissions": ["accountsRead", "compose", "compose.save", "messagesRead", "nativeMessaging"],
   "content_security_policy": "default-src 'none'; script-src 'self'",

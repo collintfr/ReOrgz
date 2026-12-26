@@ -13,6 +13,7 @@ use orgzly::{DateTime, Document};
 use rules::Notebook;
 use rules::calendar::refresh;
 use rules::link::{Act, MailState, Phone, Plans, ServerState};
+use rules::notebook::with_brain;
 use rules::programs::{Download, MailProgram, ProgramState};
 use rules::thoughty::tools::OUTSIDE;
 use rules::thoughty::{
@@ -297,13 +298,17 @@ impl Runner {
             if matches!(event, ChatEvent::Stop | ChatEvent::Clear) {
                 me.stop(&mut inner);
             }
+            // Until now, the app shows what the model typed. The chat takes its place in one step.
+            if matches!(event, ChatEvent::Replied(_) | ChatEvent::Failed(_) | ChatEvent::NoToolSupport) {
+                me.typing().clear();
+            }
             let effects = match &event {
                 ChatEvent::Approve { .. } | ChatEvent::ApproveMany { .. } => me.approve_all(&mut inner, event).await,
                 _ => {
                     if matches!(event, ChatEvent::Said { .. } | ChatEvent::SayAgain(_) | ChatEvent::Retry | ChatEvent::Reject { .. }) {
                         me.pull(&mut inner).await;
                     }
-                    let books = inner.notes.books().await?;
+                    let books = with_brain(inner.notes.books().await?);
                     let before = inner.chat.cards.len();
                     let (chat, effects) = me.step(&inner.chat, event, &books, &inner.plans);
                     inner.chat = me.save_drafts(chat, before).await;
@@ -356,7 +361,7 @@ impl Runner {
         let (drafts, notes): (Vec<_>, Vec<_>) = approve.into_iter().partition(is_draft);
         let mut effects = self.approve(inner, ChatEvent::ApproveMany { approve: notes, reject }).await?;
         for Approval { card, edited } in drafts {
-            let books = inner.notes.books().await?;
+            let books = with_brain(inner.notes.books().await?);
             let (chat, more) = self.step(&inner.chat, ChatEvent::Approve { card, edited }, &books, &inner.plans);
             for effect in &more {
                 if let ChatEffect::SaveDraft(draft) = effect
@@ -376,7 +381,7 @@ impl Runner {
     async fn approve(&self, inner: &mut Inner, event: ChatEvent) -> Result<Vec<ChatEffect>> {
         for _ in 0..PUSH_TRIES {
             let is_fresh = self.pull(inner).await;
-            let books = inner.notes.books().await?;
+            let books = with_brain(inner.notes.books().await?);
             let (chat, effects) = self.step(&inner.chat, event.clone(), &books, &inner.plans);
             let documents: BTreeMap<String, Document> =
                 effects.iter().filter_map(|e| if let ChatEffect::Write(d) = e { Some(d.clone()) } else { None }).flatten().collect();
@@ -410,7 +415,6 @@ impl Runner {
                 _ = me.news.send(News::Typing(text.to_owned()));
             };
             let event = me.ask(Call { system: &system, messages: &messages, tools: Tools::of(native_tools), first_id }, on_text).await;
-            me.typing().clear();
             if let Err(e) = me.send(event).await {
                 tracing::error!("can't take in the model's answer: {e:#}");
             }
@@ -440,7 +444,7 @@ impl Runner {
         match call.name.as_str() {
             "sync_calendars" => self.sync_calendars().await.context("the calendars didn't sync"),
             "find_mail" => {
-                let (found, problems) = self.mail().find(arg("query"), arg("account")).await?;
+                let (found, problems) = self.mail().find(arg("query"), arg("account"), given["unread"] == true || arg("unread") == "true").await?;
                 remember(&mut self.inner.lock().await.plans.known_mail, &found);
                 let lines = found.iter().map(Email::line).chain(problems.into_iter().map(|p| format!("Error: {p}")));
                 let text = lines.collect::<Vec<_>>().join("\n");
@@ -455,7 +459,7 @@ impl Runner {
         }
     }
 
-    /// Looks for new mail in every account, and lets the model sort it. The results wait in one chat.
+    /// Looks for new mail in every account, and lets the model sort it. The results wait in one chat for each account.
     fn sort_mail(self: &Arc<Self>, inner: &mut Inner) {
         if inner.is_sorting || self.mail().0.is_empty() {
             return;
@@ -464,14 +468,20 @@ impl Runner {
         inner.running += 1;
         let me = self.clone();
         tokio::spawn(async move {
-            let done = match me.sort_new_mail().await {
-                Ok(Some(chat)) => Ok(Some(me.save_drafts(chat, 0).await)),
-                other => other,
-            };
+            let mut chats = Vec::new();
+            let mut done = Ok(());
+            match me.sort_new_mail().await {
+                Ok(sorted) => {
+                    for chat in sorted {
+                        chats.push(me.save_drafts(chat, 0).await);
+                    }
+                }
+                Err(e) => done = Err(e),
+            }
             let mut inner = me.inner.lock().await;
             inner.is_sorting = false;
             inner.running -= 1;
-            let saved = done.and_then(|chat| chat.map_or(Ok(()), |chat| inner.chats.save(&chat)));
+            let saved = done.and_then(|()| chats.iter().try_for_each(|chat| inner.chats.save(chat)));
             if let Err(e) = saved.and_then(|()| me.save(&inner)) {
                 tracing::error!("can't sort the new email: {e:#}");
                 me.show(&inner);
@@ -578,7 +588,7 @@ impl Runner {
         with_text.collect()
     }
 
-    async fn sort_new_mail(&self) -> Result<Option<Chat>> {
+    async fn sort_new_mail(&self) -> Result<Vec<Chat>> {
         let new = self.new_mail().await;
         let mut sorted = Vec::new();
         let settings = self.settings(&*self.inner.lock().await);
@@ -587,7 +597,7 @@ impl Runner {
             for _ in 0..MAIL_TRIES {
                 let mut inner = self.inner.lock().await;
                 self.pull(&mut inner).await;
-                let (books, setup) = (inner.notes.books().await?, inner.plans.setup());
+                let (books, setup) = (with_brain(inner.notes.books().await?), inner.plans.setup());
                 drop(inner);
                 let thoughty = Thoughty { notebooks: &books, settings: &settings, now: now(), setup: &setup };
                 let call = Call { system: &thoughty.mail_system(), messages: &sorting.messages, tools: Tools::None, first_id: 0 };
@@ -596,24 +606,26 @@ impl Runner {
                     Answer::Good(_) => {}
                     // This mail stays new, so it comes again at the next look.
                     Answer::NoTools => return Err(anyhow!("the model refused to sort email")),
-                    Answer::Bad(problem) => return self.sorted(&sorted).await.and_then(|chat| if chat.is_some() { Ok(chat) } else { Err(anyhow!(problem)) }),
+                    Answer::Bad(problem) => {
+                        return self.sorted(sorted).await.and_then(|chats| if chats.is_empty() { Err(anyhow!(problem)) } else { Ok(chats) });
+                    }
                 }
             }
             sorted.push(sorting);
         }
-        self.sorted(&sorted).await
+        self.sorted(sorted).await
     }
 
     /// Marks this mail as done, and makes the chat that shows the results.
-    async fn sorted(&self, sorted: &[Sorting]) -> Result<Option<Chat>> {
+    async fn sorted(&self, sorted: Vec<Sorting>) -> Result<Vec<Chat>> {
         let mut inner = self.inner.lock().await;
         for email in sorted.iter().flat_map(Sorting::emails) {
             inner.plans.marks.entry(email.account.clone()).or_default().finish(email, now());
             remember(&mut inner.plans.known_mail, std::slice::from_ref(email));
         }
-        let books = inner.notes.books().await?;
+        let books = with_brain(inner.notes.books().await?);
         let setup = inner.plans.setup();
-        Ok(Sorting::chat(sorted, &inner.chat, &Thoughty { notebooks: &books, settings: &self.settings(&inner), now: now(), setup: &setup }))
+        Ok(Sorting::chats(sorted, &inner.chat, &Thoughty { notebooks: &books, settings: &self.settings(&inner), now: now(), setup: &setup }))
     }
 
     /// Gets every calendar that Thoughty may see, and saves the ones that changed. Returns a report for the model.
@@ -624,7 +636,7 @@ impl Runner {
         };
         let mut inner = self.inner.lock().await;
         self.pull(&mut inner).await;
-        let books = inner.notes.books().await?;
+        let books = with_brain(inner.notes.books().await?);
         let found = calendars(&books, &inner.plans);
         // Nobody waits for the lock while the calendars answer.
         drop(inner);
@@ -639,7 +651,7 @@ impl Runner {
             if !self.pull(&mut inner).await {
                 return Err(anyhow!("{}", inner.problem));
             }
-            let books = inner.notes.books().await?;
+            let books = with_brain(inner.notes.books().await?);
             let (mut documents, mut problems) = (BTreeMap::new(), Vec::new());
             for n in calendars(&books, &inner.plans) {
                 let new = match texts.get(n.name.as_str()) {
@@ -695,11 +707,11 @@ impl Runner {
     async fn run_alone(&self, start: impl FnOnce(&Chat, &Thoughty) -> (Chat, ChatEvent)) -> Result<Chat> {
         let mut inner = self.inner.lock().await;
         self.pull(&mut inner).await;
-        let books = inner.notes.books().await?;
+        let books = with_brain(inner.notes.books().await?);
         let (mut chat, first) = start(&inner.chat, &Thoughty { notebooks: &books, settings: &self.settings(&inner), now: now(), setup: &inner.plans.setup() });
         let mut event = Some(first);
         while let Some(next) = event.take() {
-            let books = inner.notes.books().await?;
+            let books = with_brain(inner.notes.books().await?);
             let effects;
             let before = chat.cards.len();
             (chat, effects) = self.step(&chat, next, &books, &inner.plans);

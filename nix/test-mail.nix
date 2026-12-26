@@ -159,7 +159,10 @@ in
     machine.wait_until_succeeds(f"{api}/state | jq -e '[.mail[] | .last != null and .problem == \"\"] == [true, true]'", timeout=120)
 
     assert ask({"ask": "find", "words": "essay", "most": 5})["answer"][0]["id"] == "essay@example.com"
-    assert "Is it done?" in ask({"ask": "read", "email": "essay@example.com"})["answer"][0]["text"]
+    assert not ask({"ask": "find", "words": "essay", "most": 5})["answer"][0]["isRead"]
+    assert len(ask({"ask": "find", "words": "essay", "unread": True, "most": 5})["answer"]) == 1
+    opened = ask({"ask": "read", "email": "essay@example.com"})["answer"]
+    assert "Is it done?" in opened["parts"][0]["text"] and not opened["isRead"]
     assert ask({"ask": "reply", "email": "essay@example.com", "text": "Yes."})["answer"]
     machine.wait_until_succeeds("grep -r 'In-Reply-To: <essay@example.com>' /srv/mail/box/.Drafts", timeout=60)
     assert "problem" in ask({"ask": "delete", "email": "essay@example.com"})

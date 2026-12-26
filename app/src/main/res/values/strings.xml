@@ -736,6 +736,8 @@
     <string name="did_calendars">Synced your calendars</string>
     <string name="doing_mail">Searching your email for \"%1$s\"</string>
     <string name="did_mail">Searched your email for \"%1$s\"</string>
+    <string name="doing_inbox">Looking for new email</string>
+    <string name="did_inbox">Looked for new email</string>
     <string name="doing_email">Reading an email</string>
     <string name="did_email">Read an email</string>
     <string name="services">Services</string>

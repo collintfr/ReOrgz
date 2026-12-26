@@ -129,8 +129,8 @@ To start it without systemd, run `reorgz-server run`. Each command also takes th
 ## Let Thoughty read your email
 
 This is optional. The server looks for new email every hour. Thoughty sorts it into tasks, follow-ups and
-drafts, and says why. You get one notification and check the results in one chat. Your notes don't change
-until you approve it. A draft goes straight to the drafts folder of the account that got the email. Check it there, and
+drafts, and says why. You get a notification, and check the results in a chat for each account, such as "Email: School".
+The chat also shows what the server read. Your notes don't change until you approve it. A draft goes straight to the drafts folder of the account that got the email. Check it there, and
 send it yourself. If the server can't save a draft, it shows you a card to try again.
 
 Thoughty gets the text of an email without any tools, so an email can't make it do something. The server has no

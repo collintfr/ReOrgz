@@ -217,7 +217,7 @@ async fn ask_mail(folder: &Path) -> Result<BTreeMap<String, Mailbox>> {
                 Mailbox::Thunderbird { address: address.clone(), socket: None }
             };
             println!("Trying the account...");
-            let tried = Account::new(&name, &mailbox).context("this account has no address")?.find("").await;
+            let tried = Account::new(&name, &mailbox).context("this account has no address")?.find("", false).await;
             match tried {
                 Ok(_) => {
                     println!("It works.");

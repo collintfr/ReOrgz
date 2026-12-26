@@ -108,7 +108,7 @@ pub async fn all(config: &Config) -> bool {
     let about = |tools| if tools { "answers, and can use tools" } else { "answers, but didn't use a tool. Thoughty works better with a model that can." };
     say("Model", answer.map(|tools| about(tools).to_owned()));
     for account in &config.all_mail().await.0 {
-        let found = account.find("").await.map(|found| found.len());
+        let found = account.find("", false).await.map(|found| found.len());
         say(
             &format!("Email, {}", account.name),
             found.map(|n| {

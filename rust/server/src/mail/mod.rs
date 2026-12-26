@@ -121,12 +121,12 @@ impl Account {
         Ok(self.own(in_time(work).await?))
     }
 
-    /// Mail with these words, newest first. No words give the newest mail.
-    pub async fn find(&self, words: &str) -> Result<Vec<Email>> {
+    /// Mail with these words, newest first. No words give the newest mail. `unread` leaves out what the user has read.
+    pub async fn find(&self, words: &str, unread: bool) -> Result<Vec<Email>> {
         let work = async {
             match &self.reach {
-                Reach::Thunderbird(it) => it.find(words).await,
-                Reach::Imap(it) => it.find(words).await,
+                Reach::Thunderbird(it) => it.find(words, unread).await,
+                Reach::Imap(it) => it.find(words, unread).await,
             }
         };
         let mut found = self.own(in_time(work).await?);
@@ -142,7 +142,8 @@ impl Account {
                 Reach::Imap(it) => it.read(&email.id).await,
             }
         };
-        Ok(Email { text: in_time(work).await?, ..email.clone() })
+        let (text, is_read) = in_time(work).await?;
+        Ok(Email { text, is_read: Some(is_read), ..email.clone() })
     }
 
     pub async fn save_draft(&self, draft: &Draft) -> Result<()> {
@@ -169,13 +170,13 @@ impl Accounts {
     }
 
     /// Looks in every account, or only in the one with this name. Returns what works and what doesn't.
-    pub async fn find(&self, words: &str, only: &str) -> Result<(Vec<Email>, Vec<String>)> {
+    pub async fn find(&self, words: &str, only: &str, unread: bool) -> Result<(Vec<Email>, Vec<String>)> {
         let accounts = if only.is_empty() { self.0.iter().collect() } else { vec![self.get(only)?] };
         if accounts.is_empty() {
             bail!("the user's server has no email accounts yet");
         }
         let (mut found, mut problems) = (Vec::new(), Vec::new());
-        for (account, result) in accounts.iter().zip(join_all(accounts.iter().map(|a| a.find(words))).await) {
+        for (account, result) in accounts.iter().zip(join_all(accounts.iter().map(|a| a.find(words, unread))).await) {
             match result {
                 Ok(emails) => found.extend(emails),
                 Err(e) => problems.push(format!("{}: {e:#}", account.name)),
