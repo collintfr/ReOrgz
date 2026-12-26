@@ -91,6 +91,8 @@ class PhoneTest {
         until("The app can't reach the server: ${graph.thoughty.problem.value}", 30) { graph.thoughty.problem.value == null }
         tap("Add account")
         val title = phone.wait(Until.findObject(By.text("Sign in to Proton")), 30_000)
+        // The page asks the server for the address after it shows the form.
+        phone.wait(Until.hasObject(By.text("me@proton.example")), 10_000)
         val fields = phone.wait(Until.findObjects(By.clazz("android.widget.EditText")), 30_000).orEmpty()
         assertTrue(title != null && fields.size == 2, "The page didn't show the form: ${title != null}, ${fields.size}")
         // A page without a height still has its text, but you can't see it.
