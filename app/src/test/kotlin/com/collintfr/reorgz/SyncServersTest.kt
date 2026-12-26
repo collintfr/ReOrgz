@@ -26,6 +26,8 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.net.ServerSocket
 import java.net.Socket
+import java.security.MessageDigest
+import java.util.Base64
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -80,8 +82,10 @@ class SyncServersTest {
         WebDav(OkHttpClient(), { WebDavSettings(true, url, "me") }, { password }, notes, data, merging)
     }
 
+    private var known = emptyMap<String, String>()
+
     private fun git(name: String, url: String, key: String = "") = Phone(name) {
-        Git({ GitSettings(true, url) }, { "" }, { key }, File(app, "git"), temp.root.resolve("home"), notes, data, merging) { _, _ -> }
+        Git({ GitSettings(true, url, knownHosts = known) }, { "" }, { key }, File(app, "git"), temp.root.resolve("home"), notes, data, merging) { host, id -> known += host to id }
     }
 
     /** The same story for every service: edits on two phones meet, merge, conflict and settle. */
@@ -234,6 +238,28 @@ class SyncServersTest {
         val wrong = git("b", url, Git.newKey())
         wrong.sync()
         assertEquals(Failure.SIGN_IN, wrong.health!!.lastFailure, wrong.health!!.detail)
+
+        // An update of the server can add more kinds of keys. The app asks for the kind that it knows.
+        fun restart(vararg kinds: String) {
+            programs.last().destroyForcibly().waitFor()
+            kinds.forEach { if (!File(dir, it).exists()) run(dir, "ssh-keygen", "-q", "-t", it, "-N", "", "-f", "${dir.path}/$it") }
+            val rest = File(dir, "config").readLines().filter { !it.startsWith("HostKey ") }
+            File(dir, "config").writeText((rest + kinds.map { "HostKey ${dir.path}/$it" }).joinToString("\n", postfix = "\n"))
+            start(sshd, "-D", "-e", "-f", "${dir.path}/config", port = port)
+        }
+        File(dir, "host").copyTo(File(dir, "ed25519")).setReadable(false, false)
+        File(dir, "ed25519").setReadable(true, true)
+        restart("ecdsa", "ed25519"); a.ok()
+        // Older versions kept only a hash of the key. It still counts.
+        restart("ed25519")
+        val line = known.values.single()
+        known = known.mapValues { Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256").digest(Git.hostKey(line)!!.encoded)) }
+        a.ok()
+        assertEquals(line, known.values.single())
+        // Another key instead of the known one is a changed identity.
+        restart("ecdsa"); a.sync()
+        assertEquals(Failure.SETUP, a.health!!.lastFailure, a.health!!.detail)
+        assertTrue("identity changed" in a.health!!.detail, a.health!!.detail)
     }
 
     @Test
