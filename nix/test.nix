@@ -52,8 +52,11 @@ in
     imports = [ module ];
     environment.systemPackages = [ pkgs.git ];
     services.openssh.enable = true;
+    # An address like the ones from Tailscale.
+    networking.interfaces.eth1.ipv4.addresses = [ { address = "100.64.0.7"; prefixLength = 10; } ];
     services.reorgz = {
       enable = true;
+      listen = "0.0.0.0:8630";
       git = { host = true; phoneKeys = [ phone.snakeOilPublicKey ]; };
       thoughty = { url = "http://127.0.0.1:1/v1"; model = "none"; };
     };
@@ -109,6 +112,10 @@ in
     home.wait_for_unit("sshd.service")
     checked = home.fail("reorgz check")
     assert "git@home:notes.git" in checked and "ok       Git: can read and write. Notebooks found: 0" in checked, checked
+
+    # It finds the address for the phone by itself.
+    assert "Your phone can use http://100.64.0.7:8630." in checked, checked
+    assert "Address: http://100.64.0.7:8630" in home.succeed("reorgz pair")
 
     # A phone brings the notes over the network with its own key, and the server sees them.
     machine.succeed("install -m 600 ${phone.snakeOilPrivateKey} /tmp/phone")

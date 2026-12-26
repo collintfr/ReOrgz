@@ -1170,3 +1170,12 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **Other option:** A full Git service such as Forgejo. It adds web pages and accounts that your notes don't need.
 - **To change it later:** Easy. It is a normal Git repository, so you can move it anywhere.
 - **Status:** Approved
+
+### 139. The server finds its own address
+
+- **Choice:** If `listen` is `0.0.0.0`, `reorgz pair` puts the machine's Tailscale address in the code. The setup guide now uses `0.0.0.0`, with a firewall that opens the port only for Tailscale.
+- **Why:** You had to look up an address that the machine already knows.
+- **What changes:** The firewall alone then keeps other networks out. With the Tailscale address in `listen`, the server itself does that too, and this still works.
+- **Other option:** Ask the `tailscale` program. It works only where that program is installed and may answer.
+- **To change it later:** Easy
+- **Status:** Approved

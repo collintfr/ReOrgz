@@ -249,6 +249,10 @@ async fn a_setup_works_as_saved_and_a_check_finds_what_is_wrong() {
     let shown = check::pair(&config, None).unwrap();
     assert!(shown.contains("http://100.64.0.1:8630") && shown.contains(&token));
     assert!(check::pair(&old, None).unwrap_err().to_string().contains("--address"), "a phone can't reach 127.0.0.1");
+    let phone = |listen: &str, tailscale: Option<&str>| check::address(listen.parse().unwrap(), || tailscale.map(|ip| ip.parse().unwrap()));
+    assert_eq!(Some("http://100.64.0.7:8630"), phone("0.0.0.0:8630", Some("100.64.0.7")).as_deref());
+    assert_eq!(Some("http://192.168.1.5:8630"), phone("192.168.1.5:8630", Some("100.64.0.7")).as_deref());
+    assert_eq!((None, None), (phone("0.0.0.0:8630", None), phone("127.0.0.1:8630", Some("100.64.0.7"))));
 }
 
 #[tokio::test]
