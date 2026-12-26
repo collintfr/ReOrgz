@@ -9,6 +9,7 @@ mod files;
 mod mail;
 mod model;
 mod notes;
+mod phone_git;
 mod runner;
 mod setup;
 mod sign_in;
@@ -25,6 +26,7 @@ use tokio::net::TcpListener;
 use tokio::signal::unix::{SignalKind, signal};
 
 use crate::config::Config;
+use crate::phone_git::Phones;
 use crate::runner::Runner;
 
 /// Runs Thoughty, the agent of ReOrgz, on your own server.
@@ -86,7 +88,7 @@ async fn run(config: &Config) -> Result<()> {
     let mut stop = signal(SignalKind::terminate())?;
     tokio::spawn(runner.clone().keep_time());
     tokio::select! {
-        result = axum::serve(listener, web::routes(runner.clone(), token, config.sign_ins())) => result?,
+        result = axum::serve(listener, web::routes(runner.clone(), token, config.sign_ins(), Phones::new(config))) => result?,
         _ = stop.recv() => {}
         _ = tokio::signal::ctrl_c() => {}
     }

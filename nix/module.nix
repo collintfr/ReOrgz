@@ -37,6 +37,13 @@ let
       // lib.optionalAttrs (cfg.git.user != null) { inherit (cfg.git) user; }
       // secret "ssh-key" { sshKeyFile = at "ssh-key"; }
       // secret "git-password" { passwordFile = at "git-password"; };
+  } // lib.optionalAttrs cfg.git.host {
+    phoneGit = {
+      address = let port = lib.head (config.services.openssh.ports ++ [ 22 ]); in
+        if port == 22 then "git@HOST:notes.git" else "ssh://git@HOST:${toString port}/srv/git/notes.git";
+      keys = "/var/lib/reorgz/phone-keys";
+      accepted = "/run/reorgz-keys/git";
+    };
   } // secret "model-key" { modelKeyFile = at "model-key"; });
   secretFile = lib.types.pathWith { inStore = false; absolute = true; };
   outside = "Keep this file outside the Nix store, which everyone on the machine can read.";
@@ -124,8 +131,8 @@ in
         };
       };
       default = { };
-      example = { model = "qwen3:32b"; contextTokens = 65536; hiddenNotebooks = [ "diary.org" ]; };
-      description = "Thoughty's settings. docs/SERVER.md lists them all.";
+      example = { model = "qwen3:32b"; contextTokens = 65536; };
+      description = "What sets up the model. You change how Thoughty works in the app. docs/SERVER.md lists all settings.";
     };
   };
 
@@ -149,7 +156,7 @@ in
         esac
         ${lib.optionalString cfg.git.host ''
           if [ "$1" = check ]; then
-            echo "The address for Git in the app: git@${config.networking.hostName}:notes.git"
+            echo "This machine keeps your notes. A phone that you pair syncs with it by itself."
             echo
           fi
         ''}
@@ -182,14 +189,10 @@ in
           mv new.pub ssh-key.pub
           mv new ssh-key
         fi
-      '' + lib.optionalString (makesKey && cfg.git.host) ''
-        (echo -n "restrict "; cat ssh-key.pub) > /run/reorgz-keys/git
-        chmod 644 /run/reorgz-keys/git
       '';
       serviceConfig = {
         Type = "oneshot";
         RemainAfterExit = true;
-        RuntimeDirectory = lib.optional cfg.git.host "reorgz-keys";
         StateDirectory = "reorgz-secrets";
         StateDirectoryMode = "0700";
         UMask = "0077";

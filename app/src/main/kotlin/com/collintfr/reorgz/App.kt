@@ -127,7 +127,7 @@ class Graph(private val app: ReOrgzApp, box: Box) {
     val speech = Speech(http)
     val thoughty = Thoughty(
         http, settings, secrets, Store(File(app.filesDir, "thoughty.json"), LinkData.serializer(), LinkData()), notes, syncer, syncData, scope,
-        { Phone(alarms.flow.value.codes.map { it.name }, alarms.flow.value.items.map { it.name }, settings.value.reminders) }, { timers.tell() },
+        { Phone(alarms.flow.value.codes.map { it.name }, alarms.flow.value.items.map { it.name }, settings.value.reminders) }, git::forget, { timers.tell() },
     )
     val timers = Timers(app, this)
     private val diskChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 1)

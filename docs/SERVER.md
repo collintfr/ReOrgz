@@ -8,7 +8,7 @@ You need:
 
 - a Git repository for your notes. The NixOS service can keep one on the same machine.
 - a model with an OpenAI-compatible address, such as Ollama or llama.cpp
-- **Git** turned on in the app, under Sync, with that same repository. If the NixOS service makes it, you do this later.
+- **Git** turned on in the app, under Sync, with that same repository. If the NixOS service makes it, pairing does this.
 - a private network between your phone and the server, such as Tailscale
 
 **Keep the server off the open internet.** It doesn't encrypt its traffic, because your private network does.
@@ -61,18 +61,14 @@ To see what the server does, run `journalctl -u reorgz`. It never writes your no
 If you have no Git server, let this machine be one. Use this in place of `git.url`:
 
     services.openssh.enable = true;
-    services.reorgz.git = {
-      host = true;
-      phoneKeys = [
-        # The app makes this key under Settings > Sync > Git, after you type the address below.
-        "ssh-ed25519 AAAA... phone"
-      ];
-    };
+    services.reorgz.git.host = true;
 
-The service makes the repository in `/srv/git/notes.git`, and lets the server in by itself. In the app, use the address
-that `sudo reorgz check` shows, such as `git@my-server:notes.git`. Choose **Create key** and then **Copy public key**. Add
-that key to the settings, rebuild, and sync. The first sync brings your notes to the server.
+The service makes the repository in `/srv/git/notes.git`, and lets the server in by itself. When you scan the code from
+`sudo reorgz pair`, the app also turns on Git sync: it makes a key, and the server lets that key in. The first sync brings
+your notes to the server. If you paired your phone before, press **Set up Git** under **Settings > Thoughty settings**.
 
+- To let in another computer, add its public key to `services.reorgz.git.phoneKeys`.
+- To lock out a phone, delete its line in `/var/lib/reorgz/phone-keys`. If you lost the phone, first make a new token.
 - The phone's key opens only Git. It gives no terminal on the machine.
 - `services.openssh.enable` opens SSH on every network. If you don't want that, set
   `services.openssh.openFirewall = false` and open port 22 only for your private network, as for port 8630 above.
@@ -230,14 +226,22 @@ viewer (VNC).
 
 ## Thoughty's settings
 
+What sets up the model belongs in the server's settings:
+
 | Setting | What it does | If you leave it out |
 |---|---|---|
 | `url` | The address of the model's service | OpenRouter, or Ollama on NixOS |
 | `model` | The name of the model. It must be able to use tools. | You must set this |
-| `instructions` | What you want from Thoughty | The text from the app |
-| `hiddenNotebooks` | Notebooks that Thoughty never reads | None |
 | `contextTokens` | How much the model can hold | 32,768 |
 | `turnTokens` | The most for one message and its answer | 16,384 |
+
+You change the rest in the app, under **Settings > Thoughty settings > Change how Thoughty works**. The server keeps it.
+You can also set starting values here. A value that you change in the app wins over the one here:
+
+| Setting | What it does | If you leave it out |
+|---|---|---|
+| `instructions` | What you want from Thoughty | The text from the app |
+| `hiddenNotebooks` | Notebooks that Thoughty never reads | None |
 | `maxSteps` | How often it may look things up for one message | 16 |
 | `reviewEveryDays`, `reviewHour`, `reviewPrompt` | A regular look over your notes. 0 days turns it off. | Off |
 | `mailEveryMinutes` | How often the server looks for new email. 0 turns it off. | 60 |

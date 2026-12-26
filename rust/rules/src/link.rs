@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use orgzly::DateTime;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::alarms::ReminderSettings;
 use crate::thoughty::{
@@ -81,6 +82,10 @@ pub enum Act {
     CancelReminder {
         reminder: SentReminder,
     },
+    /// Changes how Thoughty works. The server keeps its own values for the model.
+    ChangeSettings {
+        settings: Settings,
+    },
     /// Looks for new email now.
     CheckMail,
 }
@@ -103,6 +108,7 @@ impl Act {
             | Act::ChangeTask { .. }
             | Act::RunTask { .. }
             | Act::CancelReminder { .. }
+            | Act::ChangeSettings { .. }
             | Act::CheckMail => {
                 return None;
             }
@@ -180,6 +186,8 @@ pub struct ServerState {
     pub mail: Vec<MailState>,
     /// Why the server can't reach the Git repository, or empty.
     pub problem: String,
+    /// How Thoughty works now, or `None` from an older server that the app can't change.
+    pub settings: Option<Settings>,
 }
 
 impl ServerState {
@@ -262,6 +270,36 @@ pub struct Plans {
     pub known_mail: Vec<Email>,
     #[serde(skip)]
     pub accounts: Vec<String>,
+    /// The settings that the user changed in the app. The rest comes from the server's settings file.
+    pub chosen: BTreeMap<String, Value>,
+}
+
+/// What the user can change in the app: all that they notice. What sets up the model belongs to the server's settings file.
+const CHOICES: [&str; 10] = [
+    "instructions",
+    "reviewPrompt",
+    "hiddenNotebooks",
+    "quietFromHour",
+    "quietToHour",
+    "remindersPerDay",
+    "reviewEveryDays",
+    "reviewHour",
+    "mailEveryMinutes",
+    "maxSteps",
+];
+
+/// Keeps values that make no sense from stopping Thoughty.
+fn sensible(s: Settings) -> Settings {
+    Settings {
+        quiet_from_hour: s.quiet_from_hour.min(23),
+        quiet_to_hour: s.quiet_to_hour.min(23),
+        review_hour: s.review_hour.min(23),
+        review_every_days: s.review_every_days.min(365),
+        mail_every_minutes: s.mail_every_minutes.min(7 * 24 * 60),
+        reminders_per_day: s.reminders_per_day.min(100),
+        max_steps: s.max_steps.clamp(1, 100),
+        ..s
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -273,6 +311,19 @@ pub struct Due {
 }
 
 impl Plans {
+    /// The settings in `file`, with the user's own choices over them.
+    pub fn settings(&self, file: &Settings) -> Settings {
+        let Ok(Value::Object(mut all)) = serde_json::to_value(file) else { return file.clone() };
+        all.extend(self.chosen.iter().filter(|(name, _)| CHOICES.contains(&name.as_str())).map(|(n, v)| (n.clone(), v.clone())));
+        serde_json::from_value(Value::Object(all)).unwrap_or_else(|_| file.clone())
+    }
+
+    /// Keeps only what differs from `file`, so that a later change to the file still counts for the rest.
+    pub fn choose(&mut self, new: Settings, file: &Settings) {
+        let [new, old] = [&sensible(new), file].map(|s| serde_json::to_value(s).unwrap_or_default());
+        self.chosen = CHOICES.iter().filter(|n| new[**n] != old[**n]).map(|n| ((*n).to_owned(), new[*n].clone())).collect();
+    }
+
     pub fn setup(&self) -> Setup {
         let Phone { codes, items, reminders } = self.phone.clone();
         Setup { codes, items, reminders, tasks: self.tasks.clone(), mail: self.known_mail.clone(), accounts: self.accounts.clone() }

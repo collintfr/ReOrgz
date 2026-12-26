@@ -52,6 +52,7 @@ in
     imports = [ module ];
     environment.systemPackages = [ pkgs.git ];
     services.openssh.enable = true;
+    networking.firewall.allowedTCPPorts = [ 8630 ];
     # An address like the ones from Tailscale.
     networking.interfaces.eth1.ipv4.addresses = [ { address = "100.64.0.7"; prefixLength = 10; } ];
     services.reorgz = {
@@ -111,7 +112,7 @@ in
     home.wait_for_unit("reorgz.service")
     home.wait_for_unit("sshd.service")
     checked = home.fail("reorgz check")
-    assert "git@home:notes.git" in checked and "ok       Git: can read and write. Notebooks found: 0" in checked, checked
+    assert "syncs with it by itself" in checked and "ok       Git: can read and write. Notebooks found: 0" in checked, checked
 
     # It finds the address for the phone by itself.
     assert "Your phone can use http://100.64.0.7:8630." in checked, checked
@@ -126,8 +127,19 @@ in
     machine.fail(f"{ssh} git@home id")
     machine.fail(f"{ssh} git@home")
     machine.fail("ssh -i /var/lib/reorgz-secrets/ssh-key -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new git@home git-upload-pack notes.git")
+    # Pairing lets a new phone in without a rebuild, and only for Git.
+    machine.succeed("ssh-keygen -q -t ecdsa -N '' -f /tmp/paired")
+    token = home.succeed("cat /var/lib/reorgz-secrets/token").strip()
+    pair = f"jq -n --arg key \"$(cat /tmp/paired.pub)\" '{{key: $key}}' | curl -sf -H 'Authorization: Bearer {token}' -H 'Content-Type: application/json' --data-binary @- http://home:8630/v1/git"
+    machine.wait_until_succeeds("curl -s http://home:8630/v1/state", timeout=60)
+    place = json.loads(machine.succeed(pair))
+    assert place == {"address": "git@home:notes.git", "branch": "main", "ready": True}, place
+    paired = ssh.replace("/tmp/phone", "/tmp/paired")
+    machine.succeed(f"GIT_SSH_COMMAND='{paired}' git ls-remote {place['address']} | grep main")
+    machine.fail(f"{paired} git@home id")
     # Another start keeps the notes.
-    home.succeed("systemctl restart reorgz-git.service reorgz-secrets.service reorgz.service")
+    home.succeed("systemctl restart reorgz-git.service reorgz-secrets.service reorgz-keys.service reorgz.service")
+    machine.succeed(f"GIT_SSH_COMMAND='{paired}' git ls-remote {place['address']} | grep main")
     assert "Notebooks found: 1" in home.fail("reorgz check")
     print(machine.succeed("systemd-analyze security reorgz.service --no-pager | tail -1"))
   '';
