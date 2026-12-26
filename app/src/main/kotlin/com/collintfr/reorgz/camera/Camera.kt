@@ -27,7 +27,6 @@ import com.google.zxing.DecodeHintType
 import com.google.zxing.LuminanceSource
 import com.google.zxing.MultiFormatReader
 import com.google.zxing.PlanarYUVLuminanceSource
-import com.google.zxing.ReaderException
 import com.google.zxing.common.HybridBinarizer
 import kotlin.math.roundToInt
 
@@ -45,19 +44,30 @@ class CodeReader(private val careful: Boolean, private val onCode: (String) -> U
     override fun analyze(image: ImageProxy) = image.use { frame ->
         val plane = frame.planes.firstOrNull() ?: return
         val bytes = plane.buffer.let { b -> b.rewind(); ByteArray(b.remaining()).also { b.get(it) } }
-        val side = (minOf(frame.width, frame.height) * GUIDE_SHARE).roundToInt()
-        val source = PlanarYUVLuminanceSource(bytes, plane.rowStride, frame.height, (frame.width - side) / 2, (frame.height - side) / 2, side, side, false)
-        val result = decode(source) ?: decode(source.rotateCounterClockwise()) ?: decode(source.invert()) ?: return
+        val result = find(bytes, plane.rowStride, frame.width, frame.height) ?: return
         // A blurry barcode can read wrong, so a new code must read the same three times.
         count = if (result.first == last) count + 1 else 1
         last = result.first
         if (!careful || result.second || count >= 3) onCode(result.first)
     }
 
+    /** Looks in the middle square of a gray picture: as it is, turned by a quarter, and with dark and light swapped. */
+    internal fun find(gray: ByteArray, rowStride: Int, width: Int, height: Int): Pair<String, Boolean>? {
+        val side = (minOf(width, height) * GUIDE_SHARE).roundToInt()
+        val left = (width - side) / 2
+        val top = (height - side) / 2
+        val source = PlanarYUVLuminanceSource(gray, rowStride, height, left, top, side, side, false)
+        // ZXing can't turn this kind of picture itself.
+        val turned = ByteArray(side * side)
+        for (y in 0 until side) for (x in 0 until side) turned[(side - 1 - x) * side + y] = gray[(top + y) * rowStride + left + x]
+        return decode(source) ?: decode(PlanarYUVLuminanceSource(turned, side, side, 0, 0, side, side, false)) ?: decode(source.invert())
+    }
+
     private fun decode(source: LuminanceSource): Pair<String, Boolean>? = try {
         reader.reset()
         reader.decodeWithState(BinaryBitmap(HybridBinarizer(source))).let { it.text to (it.barcodeFormat in SELF_CHECKING) }
-    } catch (_: ReaderException) { null } catch (_: UnsupportedOperationException) { null }
+        // A strange picture must not stop the app, and the next one comes soon.
+    } catch (_: Exception) { null }
 
     override fun close() = Unit
 
