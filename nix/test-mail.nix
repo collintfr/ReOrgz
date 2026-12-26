@@ -83,7 +83,7 @@ in
   nodes.machine = {
     imports = [ module ];
     virtualisation = { memorySize = 3072; cores = 2; };
-    environment.systemPackages = [ pkgs.xdotool pkgs.socat ];
+    environment.systemPackages = [ pkgs.xdotool pkgs.socat pkgs.curl pkgs.jq ];
     systemd.services.dovecot-test = { wantedBy = [ "multi-user.target" ]; serviceConfig.ExecStart = "${pkgs.dovecot}/bin/dovecot -F -c ${dovecot}"; };
     systemd.tmpfiles.rules = [
       "d /srv/mail 0755 nobody nogroup"
@@ -137,6 +137,11 @@ in
     # This machine has no notes and no model, so the check as a whole fails.
     for name in ["School", "Other"]:
         machine.wait_until_succeeds(f"(reorgz check || true) | grep 'Email, {name}: can read the inbox. Emails in the first look: 1'", timeout=60)
+
+    # The locked-down service reads both accounts too, and not only root.
+    api = "curl -sS -H 'Authorization: Bearer a-token-that-is-long-enough' -H 'Content-Type: application/json' http://127.0.0.1:8630/v1"
+    machine.succeed(f"{api}/act -d '{json.dumps({'do': 'checkMail'})}'")
+    machine.wait_until_succeeds(f"{api}/state | jq -e '[.mail[] | .last != null and .problem == \"\"] == [true, true]'", timeout=120)
 
     assert ask({"ask": "find", "words": "essay", "most": 5})["answer"][0]["id"] == "essay@example.com"
     assert "Is it done?" in ask({"ask": "read", "email": "essay@example.com"})["answer"][0]["text"]

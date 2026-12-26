@@ -81,10 +81,6 @@ in
     notes = "git --git-dir /srv/git/notes.git show main:home.org"
     assert machine.succeed(notes) == "* Home\n* Buy paint\n"
 
-    # The service itself reads email too, and not only root.
-    act({"do": "checkMail"})
-    machine.wait_until_succeeds(f"{state} | jq -e '.mail[0].last != null and .mail[0].problem == \"\"'", timeout=60)
-
     # The chat is still there after a restart, and nobody else can read it.
     machine.succeed("systemctl restart reorgz.service")
     machine.wait_for_open_port(8630)
