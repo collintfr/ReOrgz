@@ -62,7 +62,7 @@ in
       type = lib.types.str;
       default = "127.0.0.1:8630";
       example = "100.64.0.1:8630";
-      description = "The address and port where the app connects. Use the machine's address in your private network. Traffic isn't encrypted, so never use an address on the open internet.";
+      description = "The address and port where the app connects. Use the machine's address in your private network, or 0.0.0.0 with a firewall that opens the port only there. Traffic isn't encrypted, so never let the open internet reach it.";
     };
     tokenFile = file "A file with the token that the app uses to sign in, at least 24 characters long. Without one, the server makes its own token.";
     modelKeyFile = file "A file with the key for the model's service, if it needs one.";

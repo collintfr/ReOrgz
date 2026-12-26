@@ -29,7 +29,7 @@ You need:
        # configuration.nix
        services.reorgz = {
          enable = true;
-         listen = "100.64.0.1:8630";   # the server's address in your private network
+         listen = "0.0.0.0:8630";   # every network, but step 2 lets in only your private one
          git.url = "git@example.com:me/notes.git";
          thoughty = {
            url = "http://127.0.0.1:11434/v1";
@@ -51,6 +51,8 @@ You need:
 4. Connect the app. This shows a QR code to scan:
 
        sudo reorgz pair
+
+   If your private network isn't Tailscale, add the server's address: `--address http://my-server:8630`.
 
 To see what the server does, run `journalctl -u reorgz`. It never writes your notes or messages there.
 

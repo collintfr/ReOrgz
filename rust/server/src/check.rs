@@ -1,6 +1,6 @@
 //! Tries a setup, and says in plain words what works and what to fix.
 
-use std::net::IpAddr;
+use std::net::{IpAddr, SocketAddr, UdpSocket};
 use std::path::Path;
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -57,17 +57,34 @@ pub async fn model(model: &Model) -> Result<bool> {
     }
 }
 
-/// The address for the app, or `None` if a phone can't reach the one in the settings.
-pub fn address(config: &Config) -> Option<String> {
-    let ip = config.listen.ip();
-    (!ip.is_loopback() && !ip.is_unspecified()).then(|| format!("http://{}", config.listen))
+/// 100.64 to 100.127 is what Tailscale uses.
+fn is_tailscale(ip: IpAddr) -> bool {
+    matches!(ip, IpAddr::V4(ip) if ip.octets()[0] == 100 && ip.octets()[1] & 0xc0 == 64)
+}
+
+/// This machine's address in Tailscale. It asks the system which address it would use to reach Tailscale's
+/// own name server, and sends nothing.
+fn tailscale() -> Option<IpAddr> {
+    let socket = UdpSocket::bind("0.0.0.0:0").ok()?;
+    socket.connect("100.100.100.100:53").ok()?;
+    socket.local_addr().ok().map(|a| a.ip()).filter(|ip| is_tailscale(*ip))
+}
+
+/// The address for the app, or `None` if a phone can't reach the one in the settings. 0.0.0.0 stands for every
+/// address of this machine, so the phone needs the one in Tailscale.
+pub fn address(listen: SocketAddr, tailscale: impl Fn() -> Option<IpAddr>) -> Option<String> {
+    let ip = match listen.ip() {
+        ip if ip.is_unspecified() => tailscale()?,
+        ip if ip.is_loopback() => return None,
+        ip => ip,
+    };
+    Some(format!("http://{}", SocketAddr::new(ip, listen.port())))
 }
 
 /// True for an address that anyone on the internet may reach.
 fn is_open(ip: IpAddr) -> bool {
     match ip {
-        // 100.64 to 100.127 is what Tailscale uses.
-        IpAddr::V4(ip) => !(ip.is_private() || ip.is_loopback() || ip.is_link_local() || (ip.octets()[0] == 100 && ip.octets()[1] & 0xc0 == 64)),
+        IpAddr::V4(v4) => !(v4.is_private() || v4.is_loopback() || v4.is_link_local() || is_tailscale(ip)),
         IpAddr::V6(ip) => !(ip.is_unique_local() || ip.is_loopback() || ip.is_unicast_link_local()),
     }
 }
@@ -104,13 +121,16 @@ pub async fn all(config: &Config) -> bool {
             }),
         );
     }
-    let open = is_open(config.listen.ip());
-    let about = if address(config).is_none() && !open {
-        "only programs on this machine can connect. Set \"listen\" to an address that your phone can reach."
-    } else if open {
-        "the internet may reach this address. Make sure that a firewall lets only your private network in."
+    let ip = config.listen.ip();
+    let about = if ip.is_unspecified() {
+        let phone = address(config.listen, tailscale).map_or_else(String::new, |a| format!(" Your phone can use {a}."));
+        format!("every network can reach this port unless a firewall stops it. Open it only for your private network.{phone}")
+    } else if ip.is_loopback() {
+        "only programs on this machine can connect. Set \"listen\" to an address that your phone can reach.".to_owned()
+    } else if is_open(ip) {
+        "the internet may reach this address. Make sure that a firewall lets only your private network in.".to_owned()
     } else {
-        "in a private network"
+        "in a private network".to_owned()
     };
     say("Address", Ok(format!("{}, {about}", config.listen)));
     works
@@ -119,8 +139,8 @@ pub async fn all(config: &Config) -> bool {
 /// Shows a QR code that the app can scan.
 pub fn pair(config: &Config, given: Option<String>) -> Result<String> {
     let url = given
-        .or_else(|| address(config))
-        .context("your phone can't reach the address in the settings. Add the one it can reach, such as: --address http://100.64.0.1:8630")?;
+        .or_else(|| address(config.listen, tailscale))
+        .context("your phone can't reach the address in the settings, and this machine has none in Tailscale. Add the one it can reach, such as: --address http://100.64.0.1:8630")?;
     let pairing = Pairing { url, token: config.token()? };
     if Pairing::parse(&pairing.text()).is_none() {
         bail!("the address must start with http:// or https://, and the token can't have spaces");
