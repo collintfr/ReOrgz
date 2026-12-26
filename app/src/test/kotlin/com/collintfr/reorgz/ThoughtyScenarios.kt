@@ -62,7 +62,7 @@ class ThoughtyScenarios : Scenario() {
         tapIcon("More")
         tap("Save settings")
         until("The server didn't save the settings") { state.settings?.let { it.hiddenNotebooks == listOf("home.org") && it.reviewEveryDays == 1 && it.model == "test" } == true }
-        until("No review is planned") { runBlocking { graph.thoughty.refresh() }; state.nextReview != null }
+        assertTrue(state.nextReview != null)
         picture("thoughty-work")
         tap("home")
         until("The message covers the button") { !sees("Settings saved") }

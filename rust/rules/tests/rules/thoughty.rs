@@ -748,7 +748,8 @@ fn your_choices_in_the_app_win_and_never_touch_the_model() {
         turn_tokens: 1,
         ..file.clone()
     };
-    plans.choose(mine, &file);
+    plans.choose(mine, &file, now());
+    assert_eq!(plans.last_review.and_then(|last| plans.settings(&file).next_review(Some(last), now())), Some(at(today(), 18, 0)));
     let plans: Plans = serde_json::from_value(serde_json::to_value(plans).unwrap()).unwrap();
     assert_eq!(plans.settings(&file), Settings { review_every_days: 2, quiet_to_hour: 23, ..file.clone() });
     // What you didn't change in the app still follows the file.

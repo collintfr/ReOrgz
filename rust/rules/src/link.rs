@@ -319,9 +319,16 @@ impl Plans {
     }
 
     /// Keeps only what differs from `file`, so that a later change to the file still counts for the rest.
-    pub fn choose(&mut self, new: Settings, file: &Settings) {
+    pub fn choose(&mut self, new: Settings, file: &Settings, now: DateTime) {
         let [new, old] = [&sensible(new), file].map(|s| serde_json::to_value(s).unwrap_or_default());
         self.chosen = CHOICES.iter().filter(|n| new[**n] != old[**n]).map(|n| ((*n).to_owned(), new[*n].clone())).collect();
+        self.plan_reviews(&self.settings(file), now);
+    }
+
+    /// The first review comes at the next review hour after the user turns reviews on.
+    fn plan_reviews(&mut self, settings: &Settings, now: DateTime) {
+        let every = settings.review_every_days as i64;
+        self.last_review = if every == 0 { None } else { self.last_review.or_else(|| settings.next_review(None, now)?.plus_days(-every)) };
     }
 
     pub fn setup(&self) -> Setup {
@@ -336,9 +343,7 @@ impl Plans {
         self.tasks.iter_mut().filter(|t| is_due(t)).for_each(|t| t.last = Some(now));
         let (reminders, coming) = std::mem::take(&mut self.coming).into_iter().partition(|r| r.at <= now);
         self.coming = coming;
-        // The first review comes at the next review hour after the user turns reviews on.
-        let every = settings.review_every_days as i64;
-        self.last_review = if every == 0 { None } else { self.last_review.or_else(|| settings.next_review(None, now)?.plus_days(-every)) };
+        self.plan_reviews(settings, now);
         let review = self.last_review.and_then(|last| settings.next_review(Some(last), now)).is_some_and(|at| at <= now);
         if review {
             self.last_review = Some(now);
