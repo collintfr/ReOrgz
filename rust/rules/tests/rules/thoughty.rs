@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use orgzly::{DateTime, Document, Side, Way};
 use rules::alarms::{self, NotifyStyle, StopMethod};
 use rules::link::{Pairing, PastChat, Plans, ServerState, old_settings};
-use rules::notebook::find;
+use rules::notebook::{BRAIN, find};
 use rules::thoughty::tools::TOOLS;
 use rules::thoughty::wire::{Collector, read_text_calls, request};
 use rules::thoughty::*;
@@ -834,6 +834,56 @@ fn dates_from_the_model_parse_in_common_forms() {
     assert!(["in a while", "5", "in", "in 5 min or so", "in 5 months"].iter().all(|t| from_now(t).is_none()));
 }
 
+fn says(text: &str) -> Reply {
+    Reply { text: text.to_owned(), ..Reply::default() }
+}
+
+#[test]
+fn thoughty_searches_its_own_notebook_in_a_chat_and_while_it_sorts_email() {
+    let mut app = App::new(vec![named(BRAIN, "* Ana Lopez :friend:\nMy landlord\n"), book(HOME)], test_settings());
+    app.say("Hi");
+    let system = app.sent[0].system.clone();
+    assert!(system.contains(BRAIN) && !system.contains("landlord"), "the model looks things up, and doesn't get the notebook each time");
+    assert!(app.answer("search", json!({ "query": "landlord" })).contains("Ana Lopez"));
+
+    let thoughty = app.thoughty();
+    assert!(thoughty.mail_system().contains(BRAIN) && !thoughty.mail_system().contains("landlord"));
+    let mut sorting = Sorting::new(vec![email("a", "Ana Lopez <ana@x>", "Rent", 7)]);
+    let looks = |calls: &[(&str, Value)]| Reply {
+        calls: calls
+            .iter()
+            .enumerate()
+            .map(|(i, (name, given))| ToolCall { id: format!("c{i}"), name: (*name).to_owned(), arguments: given.to_string() })
+            .collect(),
+        ..Reply::default()
+    };
+    // It can look things up, but it can't change or suggest anything on the way.
+    let new = json!({ "notebook": "home.org", "title": "Pay" });
+    assert!(!sorting.take(&looks(&[("search", json!({ "query": "Ana" })), ("create_entry", new)]), &thoughty));
+    let found = sorting.messages[2].text.clone();
+    assert!(found.contains("Ana Lopez") && sorting.messages[3].text.starts_with("Error"), "{:?}", sorting.messages);
+    let id = found.split(['[', ']']).nth(1).unwrap();
+    assert!(!sorting.take(&looks(&[("read_entry", json!({ "id": id }))]), &thoughty));
+    assert!(sorting.messages.last().unwrap().text.contains("My landlord"));
+    // What it found stays when it must answer again.
+    assert!(!sorting.take(&says("Sorted!"), &thoughty) && sorting.messages[2].text == found);
+    let mut stuck = sorting.clone();
+    let task = json!({ "results": [{ "email": 1, "kind": "task", "why": "Your landlord asks.", "notebook": "home.org", "title": "Pay the rent" }] });
+    assert!(sorting.take(&says(&task.to_string()), &thoughty));
+    let chat = Sorting::chats(vec![sorting], &Chat::default(), &thoughty).remove(0);
+    let steps: Vec<_> = turns(&chat).iter().flat_map(|t| t.steps.clone()).map(|s| (s.look, s.what)).collect();
+    assert!(steps.contains(&(Look::Search, "Ana".to_owned())) && steps.contains(&(Look::Note, "Ana Lopez".to_owned())), "{steps:?}");
+    // A model that never stops to look things up doesn't run forever.
+    let count = (1..100).find(|_| stuck.take(&looks(&[("agenda", json!({}))]), &thoughty)).unwrap();
+    assert!(count <= app.settings.max_steps + 3);
+
+    app.settings.hidden_notebooks = own(&[BRAIN]);
+    assert!(!app.thoughty().mail_system().contains(BRAIN));
+    app.send(ChatEvent::Stop);
+    app.say("Hi again");
+    assert!(!app.sent.last().unwrap().system.contains("own notebook"));
+}
+
 #[test]
 fn requests_follow_the_openai_format_and_each_starts_with_the_last_one() {
     let mut app = App::home();
@@ -910,7 +960,7 @@ fn reads_streamed_whole_and_text_replies() {
 
 #[test]
 fn long_chats_drop_old_messages_but_keep_tool_calls_with_their_results() {
-    let size = |s: &Sent| request("", &s.system, &s.messages, Tools::Native, false, true).len();
+    let size = |s: &Sent| request("", &s.system, &s.messages, Tools::of(true), false, true).len();
     // The server counts the tokens, and its count decides how much of the chat fits.
     let play = |context_tokens: i32, per_token: usize| {
         let mut app = App::new(vec![book(HOME)], Settings { context_tokens, ..test_settings() });
@@ -951,6 +1001,7 @@ fn email(id: &str, from: &str, subject: &str, hour: u32) -> Email {
         subject: subject.to_owned(),
         date,
         text: "Hi".to_owned(),
+        is_read: None,
     }
 }
 
@@ -968,7 +1019,7 @@ fn new_email_becomes_cards_that_explain_themselves() {
         email("d@x", "Eve <e@x>", "Prices", 9),
     ];
     let mut sorting = Sorting::new(emails.clone());
-    assert!(!sorting.read("Sure! Here you go.", &thoughty), "Not JSON");
+    assert!(!sorting.take(&says("Sure! Here you go."), &thoughty), "Not JSON");
     // One bad result doesn't cost the good ones, and the next try asks only for the rest.
     let first = json!({ "results": [
         { "email": 1, "kind": "task", "why": "Due Friday.", "notebook": "home", "title": "Send * the\nreport", "deadline": "2026-12-25", "text": "* As a PDF" },
@@ -977,23 +1028,28 @@ fn new_email_becomes_cards_that_explain_themselves() {
         { "email": 4, "kind": "follow-up", "why": "x", "notebook": "home.org", "title": "Ask Eve" },
         { "email": 9, "kind": "nothing", "why": "x" },
     ] });
-    assert!(!sorting.read(&format!("<think>hm {{}}</think>```json\n{first}\n```"), &thoughty));
+    assert!(!sorting.take(&says(&format!("<think>hm {{}}</think>```json\n{first}\n```")), &thoughty));
     let again = &sorting.messages.last().unwrap().text;
     assert!(["no notebook \"feed.org\"", "needs \"scheduled\"", "no email 9", "these emails: 3, 4."].iter().all(|t| again.contains(t)), "{again}");
     let mut lost = sorting.clone();
-    assert!(!lost.read("[]", &thoughty));
+    assert!(lost.take(&says("[]"), &thoughty));
     let last = json!([
         { "email": "3", "kind": "nothing", "why": "An ad." },
         { "email": 4, "kind": "follow_up", "why": "She checks.", "notebook": "home.org", "title": "Ask Eve", "scheduled": "2026-12-30" },
         { "email": 1, "kind": "nothing", "why": "Changed my mind." },
     ]);
-    assert!(sorting.read(&last.to_string(), &thoughty));
+    assert!(sorting.take(&says(&last.to_string()), &thoughty));
 
-    let chat = Sorting::chat(&[sorting], &Chat::default(), &thoughty).unwrap();
-    assert_eq!((chat.kind, chat.cards.len(), chat.title()), (ChatKind::Mail, 3, "Email"));
+    let other = Email { account: "Work".to_owned(), ..emails[0].clone() };
+    assert_eq!(batches(vec![emails[0].clone(), other], &settings).len(), 2, "each account gets its own chat");
+    let chat = Sorting::chats(vec![sorting], &Chat::default(), &thoughty).remove(0);
+    assert_eq!((chat.kind, chat.cards.len(), chat.title()), (ChatKind::Mail, 3, "Email: School"));
     assert_eq!(turns(&chat).iter().map(|t| t.cards.len()).collect::<Vec<_>>(), [3], "the user must see the cards");
+    let steps: Vec<_> = turns(&chat)[0].steps.iter().map(|s| s.what.clone()).collect();
+    assert_eq!(steps, ["School", "Report * TODO pay", "Tuesday?", "Sale", "Prices"], "the user sees what happened");
+    assert!(chat.messages.iter().flat_map(|m| &m.calls).all(|c| chat.messages.iter().any(|m| m.call_id.as_ref() == Some(&c.id))), "each call has an answer");
     assert_eq!(chat.cards[0].why, "Ana Lopez, \"Report * TODO pay\": Due Friday.");
-    assert!(chat.messages[1].text.starts_with("3 of 4 new emails need something from you."), "{}", chat.messages[1].text);
+    assert!(chat.messages.last().unwrap().text.starts_with("3 of 4 new emails need something from you."), "{}", chat.messages.last().unwrap().text);
     let approve = |card: usize, text: Option<&str>| Approval { card, edited: text.map(str::to_owned) };
     let (chat, effects) =
         thoughty.step(&chat, ChatEvent::ApproveMany { approve: vec![approve(1, None), approve(2, Some("Hi Ben, no.")), approve(3, None)], reject: vec![] });
@@ -1013,9 +1069,9 @@ fn new_email_becomes_cards_that_explain_themselves() {
 
     // Mail that needs nothing makes no chat, but mail that the model couldn't sort does.
     let mut ad = Sorting::new(vec![emails[2].clone()]);
-    assert!(ad.read(r#"[{"email": 1, "kind": "nothing", "why": "An ad."}]"#, &thoughty));
-    assert_eq!(Sorting::chat(&[ad], &Chat::default(), &thoughty), None);
-    assert!(Sorting::chat(&[lost], &Chat::default(), &thoughty).unwrap().messages[1].text.contains("couldn't sort these"));
+    assert!(ad.take(&says(r#"[{"email": 1, "kind": "nothing", "why": "An ad."}]"#), &thoughty));
+    assert!(Sorting::chats(vec![ad], &Chat::default(), &thoughty).is_empty());
+    assert!(Sorting::chats(vec![lost], &Chat::default(), &thoughty)[0].messages.last().unwrap().text.contains("couldn't sort these"));
 }
 
 #[test]

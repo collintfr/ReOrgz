@@ -13,6 +13,17 @@ pub(crate) const ARCHIVE_ENDING: &str = "_archive";
 pub const COLOR: &str = "REORGZ_COLOR";
 pub const ICON: &str = "REORGZ_ICON";
 
+/// Thoughty's own notebook, for people and facts that last. Like any other, it changes only when the user approves.
+pub const BRAIN: &str = "thoughtys-brain.org";
+
+/// Adds Thoughty's own notebook if there is no such file yet. The first note that the user approves makes the file.
+pub fn with_brain(mut notebooks: Vec<Notebook>) -> Vec<Notebook> {
+    if !notebooks.iter().any(|n| n.name == BRAIN) {
+        notebooks.push(Notebook { name: BRAIN.to_owned(), doc: Document::parse("#+title: Thoughty's Brain\n\n") });
+    }
+    notebooks
+}
+
 /// An org file. `name` is its path inside the notebooks folder, such as "home/bills.org".
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "phone", derive(uniffi::Record))]

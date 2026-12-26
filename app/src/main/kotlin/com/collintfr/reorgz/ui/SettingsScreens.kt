@@ -302,7 +302,7 @@ fun ThoughtyWorkScreen() {
         Button({
             saving = true
             ui.run {
-                try { ui.graph.thoughty.act(Act.ChangeSettings(s)); draft = null; ui.say(R.string.settings_saved) } catch (e: LinkFailure) { ui.tell(ui.graph.explain(e)) } finally { saving = false }
+                try { ui.graph.thoughty.act(Act.ChangeSettings(s)); if (draft == s) draft = null; ui.say(R.string.settings_saved) } catch (e: LinkFailure) { ui.tell(ui.graph.explain(e)) } finally { saving = false }
             }
         }, Modifier.padding(top = 20.dp, bottom = 72.dp), enabled = !saving && draft != null && draft != now) { Text(stringResource(R.string.save_settings)) }
     }

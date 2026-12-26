@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import json
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -10,7 +11,7 @@ PAGE = Path(__file__).parent.parent / "rust/server/page"
 SIGN_IN = "/sign-in/secret/"
 FILES = {"": ("text.html", "text/html"), "text.js": ("text.js", "text/javascript"), "page.css": ("page.css", "text/css")}
 
-state = {"at": 1, "chat": {"id": "c1", "messages": []}, "mail": [{"name": "Proton", "address": "me@proton.example", "can_sign_in": True}]}
+state = {"at": 1, "chat": {"id": "c1", "messages": []}, "mail": [], "programs": [{"program": "proton", "is_ready": True, "download": {"is": "unknown"}}]}
 
 
 class Server(BaseHTTPRequestHandler):
@@ -70,6 +71,22 @@ class Server(BaseHTTPRequestHandler):
         mask = self.rfile.read(4)
         return bytes(b ^ mask[i % 4] for i, b in enumerate(self.rfile.read(head[1] & 127))).decode().rstrip("\n")
 
+    def live(self):
+        """Holds the connection open. Without it, the app thinks that it can't reach the server."""
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+        self.wfile.write(f"event: state\ndata: {json.dumps(state)}\n\n".encode())
+        try:
+            while True:
+                self.wfile.write(b":\n\n")
+                self.wfile.flush()
+                time.sleep(5)
+        except OSError:
+            pass  # The app left.
+
     def answer(self):
         if self.path == SIGN_IN + "socket":
             return self.socket()
@@ -85,10 +102,14 @@ class Server(BaseHTTPRequestHandler):
             words = [("USER", body["text"]), ("ASSISTANT", "You have one notebook.")]
             state["chat"]["messages"] = [{"role": role, "text": text} for role, text in words]
             state["at"] += 1
-        good = {"path": SIGN_IN} if self.path == "/v1/sign-in/Proton" else state
+        if signed_in and self.path == "/v1/live":
+            return self.live()
+        good = {"path": SIGN_IN} if self.path == "/v1/sign-in/proton" else state
         self.send(200 if signed_in else 401, "application/json", json.dumps(good if signed_in else {"problem": "wrong token"}).encode())
 
     do_GET = do_POST = do_PUT = answer
 
 
-ThreadingHTTPServer(("", 8099), Server).serve_forever()
+server = ThreadingHTTPServer(("", 8099), Server)
+server.daemon_threads = True
+server.serve_forever()

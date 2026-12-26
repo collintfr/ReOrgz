@@ -5,10 +5,11 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
+use rules::programs::MailProgram;
 use rules::thoughty::Settings;
 use serde::{Deserialize, Serialize};
 
-use crate::mail::{Account, Accounts, Mailbox};
+use crate::mail::{Account, Accounts, Mailbox, Programs};
 use crate::model::Model;
 use crate::phone_git::PhoneGit;
 use crate::sign_in::{SignIns, Way};
@@ -36,9 +37,9 @@ pub struct Config {
     /// The email accounts that Thoughty may read, each with a name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub mail: BTreeMap<String, Mailbox>,
-    /// How to sign in to an email account from the app, for each account that this server runs itself.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub sign_in: BTreeMap<String, Way>,
+    /// The email programs that this server runs itself. The user signs in to their accounts from the app.
+    #[serde(default)]
+    pub programs: Programs,
     /// The folder of noVNC, which shows a hidden screen in the app.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub novnc: Option<PathBuf>,
@@ -79,7 +80,11 @@ pub fn secret(file: &Path) -> Result<String> {
 impl Config {
     pub fn read(file: &Path) -> Result<Config> {
         let text = std::fs::read_to_string(file).with_context(|| format!("can't read {}", file.display()))?;
-        toml::from_str(&text).with_context(|| format!("{} isn't valid", file.display()))
+        let config: Config = toml::from_str(&text).with_context(|| format!("{} isn't valid", file.display()))?;
+        if config.programs.proton.is_none() && config.mail.values().any(|m| matches!(m, Mailbox::Proton { .. })) {
+            bail!("this server doesn't run Proton Mail Bridge itself. Use the kind \"imap\" for Proton. docs/SERVER.md says how");
+        }
+        Ok(config)
     }
 
     pub fn token(&self) -> Result<String> {
@@ -96,14 +101,37 @@ impl Config {
         Model::new(&settings.url, &settings.model, key)
     }
 
+    /// The program where the user signs in to this account, if the server runs it.
+    fn program(&self, mailbox: &Mailbox) -> Option<MailProgram> {
+        match mailbox {
+            Mailbox::Proton { .. } => Some(MailProgram::Proton),
+            Mailbox::Thunderbird { socket: None, .. } if self.programs.thunderbird.is_some() => Some(MailProgram::Thunderbird),
+            _ => None,
+        }
+    }
+
+    /// The accounts that need no program of this server.
     pub fn mail(&self) -> Accounts {
-        let account = |(name, mailbox): (&String, &Mailbox)| Account::new(name, mailbox, self.sign_in.contains_key(name));
-        Accounts(self.mail.iter().map(account).collect())
+        Accounts(self.mail.iter().filter(|(_, m)| self.program(m).is_none()).filter_map(|(name, m)| Account::new(name, m)).collect())
+    }
+
+    /// Every account now, with those in the server's own programs.
+    pub async fn all_mail(&self) -> Accounts {
+        let mut all = self.mail();
+        all.0.extend(self.programs.look(&self.names()).await.into_iter().filter_map(|l| l.accounts).flatten());
+        all
+    }
+
+    /// The user's own names for the accounts in the server's programs, by address.
+    pub fn names(&self) -> BTreeMap<String, String> {
+        self.mail.iter().filter(|(_, m)| self.program(m).is_some()).map(|(name, m)| (m.address().to_lowercase(), name.clone())).collect()
     }
 
     pub fn sign_ins(&self) -> SignIns {
-        let addresses = self.mail().0.into_iter().map(|account| (account.name, account.address)).collect();
-        SignIns::new(self.sign_in.clone(), addresses, self.novnc.clone().unwrap_or_default())
+        let proton = self.programs.proton.iter().map(|p| (MailProgram::Proton, Way::Text(p.questions.clone())));
+        let thunderbird = self.programs.thunderbird.iter().map(|t| (MailProgram::Thunderbird, Way::Screen(t.screen.clone())));
+        let wanted = self.mail.values().filter_map(|m| Some((self.program(m)?, m.address().to_owned()))).collect();
+        SignIns::new(proton.chain(thunderbird).collect(), wanted, self.novnc.clone().unwrap_or_default())
     }
 
     pub fn thoughty(&self) -> Result<Settings> {

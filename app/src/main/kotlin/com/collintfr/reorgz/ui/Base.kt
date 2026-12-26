@@ -106,7 +106,7 @@ sealed interface Place {
     data object ThoughtySetup : Place
     data object ThoughtyWork : Place
     data object Services : Place
-    data class SignIn(val account: String) : Place
+    data class SignIn(val program: MailProgram) : Place
     data object ScanServer : Place
     data class Calendars(val link: String = "") : Place
     data object StopWays : Place

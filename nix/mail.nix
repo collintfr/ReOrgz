@@ -29,7 +29,7 @@ let
   # server starts, so the store has none. Only this user and root can read it.
   protonStore = ''
     export HOME=${home} GNUPGHOME=${home}/gnupg PASSWORD_STORE_DIR=${home}/pass
-    export PATH=${lib.makeBinPath [ pkgs.pass pkgs.gnupg pkgs.coreutils pkgs.gnused ]}
+    export PATH=${lib.makeBinPath [ pkgs.pass pkgs.gnupg pkgs.coreutils pkgs.findutils pkgs.gnugrep pkgs.diffutils ]}
     if [ ! -e "$PASSWORD_STORE_DIR/.gpg-id" ]; then
       install -d -m 700 "$GNUPGHOME"
       gpg --batch --quiet --passphrase "" --quick-generate-key ${user} default default never
@@ -37,7 +37,8 @@ let
     fi
   '';
   proton = lib.getExe pkgs.protonmail-bridge;
-  password = "/run/reorgz-bridge/proton-password";
+  accounts = "/run/reorgz-bridge/proton-accounts";
+  progress = "/run/reorgz-bridge/proton-progress";
   proton-cli = pkgs.writeShellScript "proton-cli" ''
     ${protonStore}
     # A long line must not wrap, because the page in the app reads whole lines.
@@ -108,24 +109,38 @@ in
         wantedBy = [ "multi-user.target" ];
         wants = [ "network-online.target" ];
         after = [ "network-online.target" ];
-        # Bridge makes a password for other programs, and the server needs it. It exists only after you sign in.
-        # Keep a copy, because Bridge may be slow to tell. NixOS updates Bridge, so it must not update itself.
+        # Bridge makes a password for other programs, and the server needs it. So ask Bridge about its accounts, and
+        # give the server what it says. It may need a while to open them. With 5 accounts or fewer, each answer comes
+        # after its own list. NixOS updates Bridge, so it must not update itself.
         preStart = ''
           ${protonStore}
           umask 027
-          (sleep 5; echo updates autoupdates disable; echo yes; echo info; echo exit) | timeout 60 ${proton} --cli 2>/dev/null \
-            | sed -n 's/^Password: *//p' | head -n 1 | tr -d '\r\n' > "$HOME/new-password" || true
-          if [ -s "$HOME/new-password" ]; then mv "$HOME/new-password" "$HOME/proton-password"; fi
-          if [ -e "$HOME/proton-password" ]; then
-            install -m 640 "$HOME/proton-password" ${password}.new
-            mv ${password}.new ${password}
-          fi
+          rm -f ${accounts} ${progress} "$HOME/proton-password"
+          for wait in 5 15 30; do
+            (sleep "$wait"; echo updates autoupdates disable; echo yes; for n in 0 1 2 3 4; do echo list; echo "info $n"; done; echo exit) \
+              | timeout 60 ${proton} --log-level panic --cli 2>/dev/null > ${accounts}.new || true
+            if ! grep -q '(locked' ${accounts}.new; then break; fi
+          done
+          mv ${accounts}.new ${accounts}
         '';
         script = ''
           ${protonStore}
+          # The app shows how far the download is. Only the log of Bridge tells, and only the server can read this copy.
+          umask 027
+          touch "$HOME/started"
+          while sleep 3; do
+            find "$HOME/.local/share/protonmail/bridge-v3/logs" -name '*.log' -newer "$HOME/started" -exec grep -h 'event="Sync' {} + 2>/dev/null \
+              | sort | tail -n 100 > ${progress}.new || true
+            if cmp -s ${progress}.new ${progress}; then rm ${progress}.new; else mv ${progress}.new ${progress}; fi
+          done &
           exec ${proton} --noninteractive
         '';
-        serviceConfig = safe // { SupplementaryGroups = [ "reorgz-bridge" ]; ReadWritePaths = [ "/run/reorgz-bridge" ]; };
+        serviceConfig = safe // {
+          SupplementaryGroups = [ "reorgz-bridge" ];
+          ReadWritePaths = [ "/run/reorgz-bridge" ];
+          # Asking about the accounts can take several tries.
+          TimeoutStartSec = 300;
+        };
       };
 
       # The app opens this to sign in. Only one Bridge can run at a time, so the other one waits.
@@ -145,10 +160,11 @@ in
         serviceConfig = safe // {
           Restart = "no";
           RuntimeMaxSec = 900;
+          ReadWritePaths = [ "/run/reorgz-bridge" ];
           StandardInput = "socket";
           StandardOutput = "socket";
           StandardError = "journal";
-          ExecStartPre = "+${pkgs.systemd}/bin/systemctl stop reorgz-proton.service";
+          ExecStartPre = [ "+${pkgs.systemd}/bin/systemctl stop reorgz-proton.service" "${pkgs.coreutils}/bin/rm -f ${accounts}" ];
           ExecStart = "${lib.getExe pkgs.socat} - EXEC:${proton-cli},pty,setsid,ctty,echo=0";
           ExecStopPost = "+${pkgs.systemd}/bin/systemctl start --no-block reorgz-proton.service";
         };

@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::alarms::ReminderSettings;
+use crate::programs::{MailProgram, ProgramState};
 use crate::thoughty::{
     Approval, Chat, ChatEvent, ChatKind, Email, Mark, Phase, ScheduledTask, SentReminder, Settings, Setup, TaskChange, last_words, reminder_chat,
 };
@@ -88,6 +89,10 @@ pub enum Act {
     },
     /// Looks for new email now.
     CheckMail,
+    /// Takes an email account off the server.
+    SignOut {
+        account: String,
+    },
 }
 
 impl Act {
@@ -109,7 +114,8 @@ impl Act {
             | Act::RunTask { .. }
             | Act::CancelReminder { .. }
             | Act::ChangeSettings { .. }
-            | Act::CheckMail => {
+            | Act::CheckMail
+            | Act::SignOut { .. } => {
                 return None;
             }
         })
@@ -160,8 +166,8 @@ pub struct MailState {
     pub problem: String,
     /// The user's own address.
     pub address: String,
-    /// True if the user can sign in to it from the app.
-    pub can_sign_in: bool,
+    /// Where the user signed in to it, if the server runs that program.
+    pub program: Option<MailProgram>,
 }
 
 /// Everything that the app shows about Thoughty.
@@ -184,6 +190,8 @@ pub struct ServerState {
     /// The server's latest commit. If the phone has another one, it's time to sync.
     pub commit: String,
     pub mail: Vec<MailState>,
+    /// The email programs that the server runs.
+    pub programs: Vec<ProgramState>,
     /// Why the server can't reach the Git repository, or empty.
     pub problem: String,
     /// How Thoughty works now, or `None` from an older server that the app can't change.

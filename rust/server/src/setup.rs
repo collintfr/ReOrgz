@@ -14,7 +14,7 @@ use dialoguer::{Confirm, Input, Password, Select};
 use crate::bridge;
 use crate::check;
 use crate::config::{Config, Git};
-use crate::mail::{Account, Mailbox};
+use crate::mail::{Account, Mailbox, Programs};
 
 /// Everything the user answers.
 pub struct Answers {
@@ -61,7 +61,7 @@ pub fn save(answers: Answers, folder: &Path) -> Result<PathBuf> {
         git: answers.git,
         model_key_file,
         mail: answers.mail,
-        sign_in: BTreeMap::new(),
+        programs: Programs::default(),
         novnc: None,
         phone_git: None,
         thoughty,
@@ -217,7 +217,7 @@ async fn ask_mail(folder: &Path) -> Result<BTreeMap<String, Mailbox>> {
                 Mailbox::Thunderbird { address: address.clone(), socket: None }
             };
             println!("Trying the account...");
-            let tried = Account::new(&name, &mailbox, false).find("").await;
+            let tried = Account::new(&name, &mailbox).context("this account has no address")?.find("", false).await;
             match tried {
                 Ok(_) => {
                     println!("It works.");

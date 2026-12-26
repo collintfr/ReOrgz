@@ -206,7 +206,7 @@ private fun Show(place: Place, capture: (Capture) -> Unit) {
         Place.ThoughtySetup -> ThoughtySetupScreen()
         Place.ThoughtyWork -> ThoughtyWorkScreen()
         Place.Services -> ServicesScreen()
-        is Place.SignIn -> SignInScreen(place.account)
+        is Place.SignIn -> SignInScreen(place.program)
         is Place.Calendars -> CalendarsScreen(place.link)
         Place.ScanServer -> ScanServerScreen()
         Place.StopWays -> StopWaysScreen()

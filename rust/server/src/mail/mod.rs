@@ -1,6 +1,7 @@
 //! One way to read every kind of mailbox, and to save drafts in it. Nothing here can send, delete or move mail.
 
 mod imap;
+mod programs;
 mod thunderbird;
 
 use std::path::PathBuf;
@@ -9,10 +10,12 @@ use std::time::Duration;
 use anyhow::{Context, Result, anyhow, bail};
 use futures_util::future::join_all;
 use orgzly::DateTime;
+use rules::programs::MailProgram;
 use rules::thoughty::{Draft, Email};
 use serde::{Deserialize, Serialize};
 
-use self::imap::Imap;
+use self::imap::{Imap, Password};
+pub use self::programs::{Look, Programs};
 use self::thunderbird::Thunderbird;
 use crate::bridge::usual_socket;
 
@@ -46,6 +49,15 @@ pub enum Mailbox {
         user: Option<String>,
         password_file: PathBuf,
     },
+    /// Gives a name to an account in the Proton Mail Bridge that this server runs.
+    Proton { address: String },
+}
+
+impl Mailbox {
+    pub fn address(&self) -> &str {
+        let (Mailbox::Thunderbird { address, .. } | Mailbox::Imap { address, .. } | Mailbox::Proton { address }) = self;
+        address
+    }
 }
 
 fn here() -> String {
@@ -56,19 +68,22 @@ fn proton() -> u16 {
     1143
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 enum Reach {
     Thunderbird(Thunderbird),
     Imap(Imap),
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Account {
-    /// The name in the settings. Every email and draft carries it.
+    /// The name in the settings, or the address. Every email and draft carries it.
     pub name: String,
     /// The user's own address.
     pub address: String,
-    pub can_sign_in: bool,
+    /// The program that holds the account, if this server runs it.
+    pub program: Option<MailProgram>,
+    /// What that program calls the account.
+    pub signed_in_as: String,
     reach: Reach,
 }
 
@@ -78,16 +93,17 @@ async fn in_time<T>(work: impl Future<Output = Result<T>>) -> Result<T> {
 }
 
 impl Account {
-    pub fn new(name: &str, mailbox: &Mailbox, can_sign_in: bool) -> Account {
-        let (Mailbox::Thunderbird { address, .. } | Mailbox::Imap { address, .. }) = mailbox;
-        let own = address.clone();
+    /// An account that the settings describe in full. For Proton Mail Bridge, they give only a name.
+    pub fn new(name: &str, mailbox: &Mailbox) -> Option<Account> {
+        let own = mailbox.address().to_owned();
         let reach = match mailbox.clone() {
+            Mailbox::Proton { .. } => return None,
             Mailbox::Thunderbird { address, socket } => Reach::Thunderbird(Thunderbird { socket: socket.unwrap_or_else(usual_socket), address }),
             Mailbox::Imap { address, host, port, user, password_file } => {
-                Reach::Imap(Imap { user: user.unwrap_or_else(|| address.clone()), address, host, port, password_file })
+                Reach::Imap(Imap { user: user.unwrap_or_else(|| address.clone()), address, host, port, password: Password::File(password_file) })
             }
         };
-        Account { name: name.to_owned(), address: own, can_sign_in, reach }
+        Some(Account { name: name.to_owned(), signed_in_as: own.clone(), address: own, program: None, reach })
     }
 
     fn own(&self, emails: Vec<Email>) -> Vec<Email> {
@@ -105,12 +121,12 @@ impl Account {
         Ok(self.own(in_time(work).await?))
     }
 
-    /// Mail with these words, newest first. No words give the newest mail.
-    pub async fn find(&self, words: &str) -> Result<Vec<Email>> {
+    /// Mail with these words, newest first. No words give the newest mail. `unread` leaves out what the user has read.
+    pub async fn find(&self, words: &str, unread: bool) -> Result<Vec<Email>> {
         let work = async {
             match &self.reach {
-                Reach::Thunderbird(it) => it.find(words).await,
-                Reach::Imap(it) => it.find(words).await,
+                Reach::Thunderbird(it) => it.find(words, unread).await,
+                Reach::Imap(it) => it.find(words, unread).await,
             }
         };
         let mut found = self.own(in_time(work).await?);
@@ -126,7 +142,8 @@ impl Account {
                 Reach::Imap(it) => it.read(&email.id).await,
             }
         };
-        Ok(Email { text: in_time(work).await?, ..email.clone() })
+        let (text, is_read) = in_time(work).await?;
+        Ok(Email { text, is_read: Some(is_read), ..email.clone() })
     }
 
     pub async fn save_draft(&self, draft: &Draft) -> Result<()> {
@@ -140,7 +157,7 @@ impl Account {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Accounts(pub Vec<Account>);
 
 impl Accounts {
@@ -153,13 +170,13 @@ impl Accounts {
     }
 
     /// Looks in every account, or only in the one with this name. Returns what works and what doesn't.
-    pub async fn find(&self, words: &str, only: &str) -> Result<(Vec<Email>, Vec<String>)> {
+    pub async fn find(&self, words: &str, only: &str, unread: bool) -> Result<(Vec<Email>, Vec<String>)> {
         let accounts = if only.is_empty() { self.0.iter().collect() } else { vec![self.get(only)?] };
         if accounts.is_empty() {
             bail!("the user's server has no email accounts yet");
         }
         let (mut found, mut problems) = (Vec::new(), Vec::new());
-        for (account, result) in accounts.iter().zip(join_all(accounts.iter().map(|a| a.find(words))).await) {
+        for (account, result) in accounts.iter().zip(join_all(accounts.iter().map(|a| a.find(words, unread))).await) {
             match result {
                 Ok(emails) => found.extend(emails),
                 Err(e) => problems.push(format!("{}: {e:#}", account.name)),

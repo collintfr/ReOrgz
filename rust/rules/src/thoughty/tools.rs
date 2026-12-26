@@ -146,8 +146,12 @@ pub static TOOLS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
         ),
         tool(
             "find_mail",
-            "Find emails in the user's mailboxes, newest first.",
-            vec![param("query", "Words in the email, or a sender. Leave it out for the newest."), param("account", "Only this account.")],
+            "Find emails in the user's mailboxes, newest first. Each one says whether the user has read it.",
+            vec![
+                param("query", "Words in the email, or a sender. Leave it out for the newest."),
+                param("account", "Only this account."),
+                param("unread", "true for only the emails that the user hasn't read.").of("boolean"),
+            ],
         ),
         tool("read_mail", "Show one email.", vec![param("id", "The email's id, such as m1a2b3c4d.").required()]),
         tool(
@@ -309,6 +313,9 @@ pub struct Context<'a> {
 
 /// The tools that need the network. The server runs them first, and puts each answer in [`super::Reply::outside`].
 pub const OUTSIDE: [&str; 3] = ["sync_calendars", "find_mail", "read_mail"];
+
+/// The tools that Thoughty has while it sorts email. They only read.
+pub const LOOK: [&str; 7] = ["list_notebooks", "read_notebook", "read_entry", "search", "agenda", "find_mail", "read_mail"];
 
 /// Runs a tool.
 pub fn run<'a>(call: &ToolCall, context: &Context<'a>, ids: &mut IdBook<'a>) -> ToolResult {
@@ -771,7 +778,6 @@ pub fn related(text: &str, notebooks: &[Notebook], ids: &mut IdBook) -> String {
     lines.join("\n")
 }
 
-/// The values for 'alarm_stop' that fit the user's words. If nothing fits, the model gets every value.
 fn find_stops(query: &str, setup: &Setup) -> String {
     let (words, lower) = (words(query, 2), query.to_lowercase());
     let fits = |name: &&String| {
