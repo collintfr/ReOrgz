@@ -162,7 +162,7 @@ in
     assert "RFB 003" in sign_in("School", "sleep 5", 8)
     said = sign_in("Proton", "(sleep 60; echo login; sleep 10; echo nobody; sleep 10)", 85)
     assert "Username: nobody" in said and "Password:" in said, said[-300:]
-    machine.succeed("curl -sf http://127.0.0.1:8630/novnc/core/rfb.js | grep -q RFB")
+    machine.succeed("curl -sf http://127.0.0.1:8630/novnc/core/rfb.js | grep RFB")
     machine.wait_until_succeeds("systemctl is-active reorgz-proton.service", timeout=120)
     machine.fail("ls /run/reorgz-bridge/proton-password")
   '';
