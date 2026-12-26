@@ -1271,7 +1271,7 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **Why:** Android doesn't have them. So the report itself failed, and every problem with Git over SSH showed as "remote hung up unexpectedly". You couldn't see that the server's identity had changed, or what to do about it.
 - **Other option:** Use a newer SSH library. Its newest version looks for the same two classes.
 - **To change it later:** Easy
-- **Status:** Waits for your approval
+- **Status:** Approved
 
 ### 150. The app keeps to the server key that it knows
 
@@ -1280,7 +1280,7 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **Safety:** If the server no longer has the known key, the app still refuses it until you forget the server.
 - **Other option:** Accept any new kind of key. Then someone in between could show a new key, and the app would trust it.
 - **To change it later:** Easy
-- **Status:** Waits for your approval
+- **Status:** Approved
 
 ### 151. Thoughty's Brain is there from the start
 
@@ -1289,4 +1289,4 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **What changes:** The server makes this file without asking, as it already does with new calendar events. What goes into the notebook still waits for your approval.
 - **Other option:** Show a notebook in the app that has no file. Then your computer wouldn't have it, and an edit there would need special care.
 - **To change it later:** Easy
-- **Status:** Waits for your approval
+- **Status:** Approved
