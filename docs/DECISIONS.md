@@ -1198,3 +1198,12 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **Other option:** Refuse these settings in the server's file. Then there is one place for each, but settings that work today would stop the server.
 - **To change it later:** Easy
 - **Status:** Approved
+
+### 142. Thunderbird shows the sign-in page itself
+
+- **Choice:** Thunderbird on the server opens the sign-in pages of Microsoft and Google in its own window. We lock the setting that sends them to a web browser.
+- **Why:** The server has no web browser, so Thunderbird asked you to choose one, and you couldn't sign in.
+- **What changes:** Nothing else that you see. Thunderbird worked like this for years. But Google may refuse to show its page inside another program, and a school can do the same.
+- **Other option:** Install a web browser on the hidden screen. That is a second large program to keep safe and up to date.
+- **To change it later:** Easy
+- **Status:** Approved

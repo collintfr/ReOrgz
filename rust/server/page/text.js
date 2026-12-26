@@ -5,9 +5,11 @@ const address = new URL("socket", location.href);
 address.protocol = address.protocol.replace("http", "ws");
 const socket = new WebSocket(address);
 socket.binaryType = "arraybuffer";
-const say = (text) => socket.send(`${text}\n`);
+// The program shows a question just before it starts to listen.
+const say = (text) => setTimeout(() => socket.send(`${text}\n`), 200);
 
-// The program draws its line again for each letter: back to the start, erase, and write.
+// The program draws its line again for each letter: back to the start, erase, and write. It adds a space after
+// a question, and its own log can come right behind. So look at the line after each letter.
 let done = [];
 let line = "";
 let at = 0;
@@ -30,7 +32,7 @@ function read(text) {
     if (letter === "\n") { done.push(line.trimEnd()); line = ""; at = 0; }
     else if (letter === "\r") at = 0;
     else if (letter === "\b") at = Math.max(0, at - 1);
-    else if (letter >= " ") { line = line.slice(0, at) + letter + line.slice(at + 1); at += 1; }
+    else if (letter >= " ") { line = line.slice(0, at) + letter + line.slice(at + 1); at += 1; notice(line.trimEnd()); }
   }
 }
 
@@ -65,37 +67,41 @@ function ask(question, kind) {
 }
 
 const QUESTIONS = [
-  ["username", /^(Username|Please fill username): $/, () => say(given.address)],
-  ["password", /^(Password|Please fill password): $/, () => { say(given.password); given.password = ""; }],
-  ["code", /^(Two factor code|Please fill two factor code): $/, () => ask("Code from your authenticator app", "text")],
-  ["mailbox", /^(Mailbox password|Please fill mailbox password): $/, () => ask("Mailbox password. This is the second password of your Proton account.", "password")],
+  ["username", /^(Username|Please fill username):$/, () => say(given.address)],
+  ["password", /^(Password|Please fill password):$/, () => { say(given.password); given.password = ""; }],
+  ["code", /^(Two factor code|Please fill two factor code):$/, () => ask("Code from your authenticator app", "text")],
+  ["mailbox", /^(Mailbox password|Please fill mailbox password):$/, () => ask("Mailbox password. This is the second password of your Proton account.", "password")],
   // The key would have to be in the server, so use a code.
-  ["key", /security key.*\? yes\/.*no.*: $/, () => say("no")],
+  ["key", /security key.*\? yes\/no:$/, () => say("no")],
 ];
 
 function finish() {
-  const said = done.map((l) => l.trim()).filter((l) => l && !/^(Username|Password|Two factor code|Mailbox password|Authenticating|>>>)/.test(l));
+  const isLog = /^(TRAC|DEBU|INFO|WARN|ERRO|FATA|PANI)\[/;
+  const said = done.map((l) => l.trim()).filter((l) => l && !isLog.test(l));
   given = null;
   if (said.some((l) => /was added successfully|already logged in/i.test(l))) {
     isDone = true;
     say("exit");
     return show("", "You're signed in. You can go back. Your server looks for email in about a minute.");
   }
-  show("account", `Proton didn't sign you in. ${said.at(-1) ?? "Check your address and password."}`);
+  const why = said.findLast((l) => !/^(Username|Password|Two factor code|Mailbox password|Authenticating|>>>)/.test(l));
+  show("account", `Proton didn't sign you in. ${why ?? "Check your address and password."}`);
+}
+
+/** Looks at the line that the program writes now, and does what it asks for. */
+function notice(now) {
+  if (now === ">>>" && !isReady) { isReady = true; start(); }
+  else if (now === ">>>" && given && asked.size) finish();
+  if (!given) return;
+  for (const [name, words, answer] of QUESTIONS) {
+    if (words.test(now) && !asked.has(name)) { asked.add(name); answer(); }
+  }
 }
 
 socket.addEventListener("message", (e) => {
   read(decoder.decode(e.data, { stream: true }));
-  const isWaiting = line.startsWith(">>>");
-  if (!isReady && isWaiting) { isReady = true; start(); }
-  else if (given && asked.size && isWaiting) finish();
-  else if (given) {
-    const link = done.map((l) => /https:\/\/\S+/.exec(l)?.[0]).find(Boolean);
-    if (link && !asked.has(link)) { asked.add(link); get("link").href = link; show("check"); }
-    for (const [name, words, answer] of QUESTIONS) {
-      if (words.test(line) && !asked.has(name)) { asked.add(name); answer(); }
-    }
-  }
+  const link = given && done.map((l) => /https:\/\/verify\.proton\.me\/\S+/.exec(l)?.[0]).find(Boolean);
+  if (link && !asked.has(link)) { asked.add(link); get("link").href = link; show("check"); }
   if (isReady) get("lines").textContent = [...done.slice(-200), line].join("\n");
 });
 socket.addEventListener("close", () => { if (!isDone) show("", "Proton Mail Bridge has closed. Go back, and choose Sign in again."); });

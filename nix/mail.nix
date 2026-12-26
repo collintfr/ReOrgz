@@ -43,7 +43,8 @@ let
     # A long line must not wrap, because the page in the app reads whole lines.
     ${pkgs.coreutils}/bin/stty cols 500
     export TERM=dumb
-    exec ${proton} --cli 2>/dev/null
+    # Its log would come between the questions.
+    exec ${proton} --log-level panic --cli 2>/dev/null
   '';
 in
 {

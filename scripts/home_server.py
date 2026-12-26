@@ -31,20 +31,30 @@ class Server(BaseHTTPRequestHandler):
         self.send_header("Sec-WebSocket-Accept", base64.b64encode(hashlib.sha1(key.encode()).digest()).decode())
         self.end_headers()
         self.close_connection = True
-        self.tell(">>> ")
+        # These are the bytes of the real program, with its log between them.
+        log = '\x1b[33mWARN\x1b[0m[Dec 26 05:12:46.595] Get "https://mail-api.proton.me/tests/ping": no answer\r\n'
+        self.tell(log + self.draw(">>> "))
         while self.hear() == "login":
-            self.tell("login\r\nUsername: ")
-            name = self.hear()
-            # Bridge draws the line again for each letter.
-            self.tell("".join(f"\r\x1b[JUsername: {name[:i]}" for i in range(len(name) + 1)) + "\r\nPassword: ")
-            password = self.hear()
-            self.tell("\r\nAuthenticating ... \r\n")
+            self.tell("".join(self.draw(">>> " + "login"[:i]) for i in range(1, 6)) + "\r\n")
+            name = self.question("Username: ")
+            self.tell(log + "".join(f"\x1b[J\x1b[2K\rUsername: {name[:i]}" for i in range(1, len(name) + 1)) + "\r\n")
+            password = self.question("Password: ")
+            self.tell("\x1b[J\x1b[2K\rPassword: " + "\0" * len(password) + "\r\nAuthenticating ... \r\n")
             if password != "right":
-                self.tell("Cannot login: Incorrect login credentials. (Code=8002)\r\n>>> ")
+                self.tell("Cannot login:  Incorrect login credentials.\r\n" + log + self.draw(">>> "))
                 continue
-            self.tell("Two factor code: ")
-            self.hear()
-            self.tell(f"\r\nAccount {name} was added successfully.\r\n>>> ")
+            if self.question("Two factor code: ") != "123456":
+                self.tell("\r\nCannot login:  Incorrect code.\r\n" + self.draw(">>> "))
+                continue
+            self.tell(f"\r\nAccount {name} was added successfully.\r\n" + self.draw(">>> "))
+
+    @staticmethod
+    def draw(text):
+        return f"\x1b[J\x1b[2K\r{text} \b" if text.endswith(" ") else f"\x1b[J\x1b[2K\r{text}"
+
+    def question(self, text):
+        self.tell(text + self.draw(text))
+        return self.hear()
 
     def tell(self, text):
         data = text.encode()
