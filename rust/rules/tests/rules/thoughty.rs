@@ -733,6 +733,31 @@ fn the_phone_tells_you_each_thing_once_and_looks_at_the_server_after_a_task() {
     assert!(old.replaces(&ServerState { at: 9_000_000, ..old.clone() }), "the server's clock went back");
 }
 
+/// The server's file sets up the model, and you change the rest in the app.
+#[test]
+fn your_choices_in_the_app_win_and_never_touch_the_model() {
+    let mut file = Settings { model: "big".to_owned(), max_steps: 20, hidden_notebooks: own(&["diary.org"]), ..Settings::default() };
+    let mut plans = Plans::default();
+    assert_eq!(plans.settings(&file), file);
+    let mine = Settings {
+        review_every_days: 2,
+        quiet_to_hour: 99,
+        model: "other".to_owned(),
+        url: "http://x".to_owned(),
+        context_tokens: 1,
+        turn_tokens: 1,
+        ..file.clone()
+    };
+    plans.choose(mine, &file, now());
+    assert_eq!(plans.last_review.and_then(|last| plans.settings(&file).next_review(Some(last), now())), Some(at(today(), 18, 0)));
+    let plans: Plans = serde_json::from_value(serde_json::to_value(plans).unwrap()).unwrap();
+    assert_eq!(plans.settings(&file), Settings { review_every_days: 2, quiet_to_hour: 23, ..file.clone() });
+    // What you didn't change in the app still follows the file.
+    file.hidden_notebooks.push("health.org".to_owned());
+    file.review_every_days = 9;
+    assert_eq!(plans.settings(&file), Settings { review_every_days: 2, quiet_to_hour: 23, ..file.clone() });
+}
+
 #[test]
 fn the_server_understands_the_settings_from_the_app() {
     let old = Settings {

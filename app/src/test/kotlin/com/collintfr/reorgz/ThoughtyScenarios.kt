@@ -12,6 +12,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import kotlin.test.assertEquals
+import java.io.File
 import kotlin.test.assertTrue
 
 class ThoughtyScenarios : Scenario() {
@@ -38,7 +39,7 @@ class ThoughtyScenarios : Scenario() {
     @Test
     fun `you connect the app to your server, and see why when it doesn't work`() = atHome(isConnected = false) {
         val task = ScheduledTask(id = "t1", name = "Morning plan", prompt = "Plan my day", at = "${today.plusDays(1)} 07:00 ++1d", days = emptySet(), on = true, made = today.atStartOfDay(), last = null)
-        graph.settings.update { it.copy(tasks = listOf(task), thoughty = defaultThoughty().copy(hiddenNotebooks = listOf("diary.org"))) }
+        graph.settings.update { it.copy(git = com.collintfr.reorgz.data.GitSettings(), tasks = listOf(task), thoughty = defaultThoughty().copy(hiddenNotebooks = listOf("diary.org"))) }
         see("Connect the app to it first")
         tap("Set up Thoughty")
         see("hiddenNotebooks = [\"diary.org\"]")
@@ -51,6 +52,22 @@ class ThoughtyScenarios : Scenario() {
         tap("Connect")
         see("Connected to your server")
         picture("server-connected")
+        until("Pairing didn't turn on Git") { graph.settings.value.git.let { it.on && it.url == repo.path && it.branch == "main" } }
+        assertTrue(!sees("Turn on Git sync") && File(repo.parentFile, "keys").readText().startsWith("ecdsa-sha2-nistp256 "))
+
+        // You change how Thoughty works, and the server keeps it. The model's settings stay as they are.
+        tap("Change how Thoughty works")
+        until("The message covers the button") { !sees("Connected to your server") }
+        tap("home")
+        tapIcon("More")
+        tap("Save settings")
+        until("The server didn't save the settings") { state.settings?.let { it.hiddenNotebooks == listOf("home.org") && it.reviewEveryDays == 1 && it.model == "test" } == true }
+        assertTrue(state.nextReview != null)
+        picture("thoughty-work")
+        tap("home")
+        until("The message covers the button") { !sees("Settings saved") }
+        tap("Save settings")
+        until("The notebook is still hidden") { state.settings?.hiddenNotebooks?.isEmpty() == true }
         until("The old task isn't on the server") { state.tasks.singleOrNull()?.name == "Morning plan" && graph.settings.value.tasks.isEmpty() }
 
         // The chat stays readable while the server is away, and a message that didn't arrive goes back into the box.

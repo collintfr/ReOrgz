@@ -5,7 +5,7 @@ import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-# The server's real sign-in page, with made-up questions.
+# The server's real sign-in page, with the questions of Proton Mail Bridge.
 PAGE = Path(__file__).parent.parent / "rust/server/page"
 SIGN_IN = "/sign-in/secret/"
 FILES = {"": ("text.html", "text/html"), "text.js": ("text.js", "text/javascript"), "page.css": ("page.css", "text/css")}
@@ -30,13 +30,41 @@ class Server(BaseHTTPRequestHandler):
         self.send_header("Connection", "Upgrade")
         self.send_header("Sec-WebSocket-Accept", base64.b64encode(hashlib.sha1(key.encode()).digest()).decode())
         self.end_headers()
-        self.wfile.write(b"\x82\x04>>> ")
-        self.rfile.read(1)
         self.close_connection = True
+        self.tell(">>> ")
+        while self.hear() == "login":
+            self.tell("login\r\nUsername: ")
+            name = self.hear()
+            # Bridge draws the line again for each letter.
+            self.tell("".join(f"\r\x1b[JUsername: {name[:i]}" for i in range(len(name) + 1)) + "\r\nPassword: ")
+            password = self.hear()
+            self.tell("\r\nAuthenticating ... \r\n")
+            if password != "right":
+                self.tell("Cannot login: Incorrect login credentials. (Code=8002)\r\n>>> ")
+                continue
+            self.tell("Two factor code: ")
+            self.hear()
+            self.tell(f"\r\nAccount {name} was added successfully.\r\n>>> ")
+
+    def tell(self, text):
+        data = text.encode()
+        size = bytes([len(data)]) if len(data) < 126 else b"\x7e" + len(data).to_bytes(2, "big")
+        self.wfile.write(b"\x82" + size + data)
+        self.wfile.flush()
+
+    def hear(self):
+        """Reads one short line from the page."""
+        head = self.rfile.read(2)
+        if len(head) < 2 or head[0] & 15 == 8:
+            return ""
+        mask = self.rfile.read(4)
+        return bytes(b ^ mask[i % 4] for i, b in enumerate(self.rfile.read(head[1] & 127))).decode().rstrip("\n")
 
     def answer(self):
         if self.path == SIGN_IN + "socket":
             return self.socket()
+        if self.path == SIGN_IN + "account":
+            return self.send(200, "application/json", b'{"address": "me@proton.example"}')
         if self.path.startswith(SIGN_IN):
             name, kind = FILES[self.path.removeprefix(SIGN_IN)]
             return self.send(200, kind, (PAGE / name).read_bytes())

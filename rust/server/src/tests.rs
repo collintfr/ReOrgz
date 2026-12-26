@@ -19,6 +19,7 @@ use tokio::net::TcpListener;
 use crate::check;
 use crate::config::{Config, Git};
 use crate::notes::{Notes, Saved};
+use crate::phone_git::Phones;
 use crate::runner::Runner;
 use crate::setup::{self, Answers};
 use crate::web;
@@ -147,7 +148,7 @@ impl World {
 async fn start(config: &str) -> (String, Arc<Runner>) {
     let config: Config = toml::from_str(config).unwrap();
     let runner = Runner::start(&config).await.unwrap();
-    (serve(web::routes(runner.clone(), config.token().unwrap(), config.sign_ins())).await, runner)
+    (serve(web::routes(runner.clone(), config.token().unwrap(), config.sign_ins(), Phones::new(&config))).await, runner)
 }
 
 async fn reply(Shared(replies): Shared<Replies>, Json(request): Json<Value>) -> String {
@@ -402,4 +403,52 @@ async fn thoughty_gets_the_latest_events_and_leaves_them_alone() {
     world.model_calls(&[("create_entry", json!({ "notebook": "school.org", "title": "Homework" }))]);
     let state = world.say("Add homework to school").await;
     assert!(state.chat.cards.is_empty(), "Thoughty can't change a calendar");
+}
+
+#[tokio::test]
+async fn pairing_lets_a_phone_sync_without_a_rebuild() {
+    let world =
+        World::with(|dir| format!("phoneGit = {{ address = 'git@HOST:notes.git', keys = '{0}/keys', accepted = '{0}/accepted' }}\n", dir.display())).await;
+    let ask = async |key: &str, token: &str| {
+        let request = reqwest::Client::new().post(format!("{}/v1/git", world.address)).bearer_auth(token);
+        let reply = request.header("Content-Type", "application/json").body(json!({ "key": key }).to_string()).send().await.unwrap();
+        (reply.status().as_u16(), serde_json::from_str::<Value>(&reply.text().await.unwrap()).unwrap())
+    };
+    assert_eq!(401, ask("ssh-ed25519 AAAA", "a guess").await.0);
+    assert_eq!(400, ask("command=\"id\" ssh-ed25519 AAAA", TOKEN).await.0);
+    // On a real machine, a service with more rights does this.
+    let (keys, accepted) = (world.dir.path().join("keys"), world.dir.path().join("accepted"));
+    let copy = keys.clone();
+    tokio::spawn(async move {
+        loop {
+            if let Ok(text) = std::fs::read_to_string(&copy) {
+                std::fs::write(&accepted, text.lines().map(|l| format!("restrict {l}\n")).collect::<String>()).unwrap();
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    });
+    let good = (200, json!({ "address": "git@127.0.0.1:notes.git", "branch": "main", "ready": true }));
+    assert_eq!(good, ask("ssh-ed25519 AAAA phone", TOKEN).await);
+    assert_eq!(good, ask("ecdsa-sha2-nistp256 BBBB tablet", TOKEN).await);
+    assert_eq!(good, ask("ssh-ed25519 AAAA phone", TOKEN).await);
+    assert_eq!("ssh-ed25519 AAAA\necdsa-sha2-nistp256 BBBB\n", std::fs::read_to_string(keys).unwrap());
+}
+
+#[tokio::test]
+async fn the_app_reaches_the_server_while_git_is_slow() {
+    // This Git server takes the connection and then says nothing.
+    let silent = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("token"), TOKEN).unwrap();
+    let (at, port) = (dir.path().display(), silent.local_addr().unwrap().port());
+    let config = format!("data = '{at}/data'\ntokenFile = '{at}/token'\ngit.url = 'git://127.0.0.1:{port}/notes.git'\nthoughty.model = 'test'\n");
+    let (address, runner) = start(&config).await;
+    let waits = tokio::spawn(async move { runner.act(Act::Say { text: "Hi".to_owned() }).await });
+    _ = silent.accept().await.unwrap();
+    let ask = reqwest::Client::new().get(format!("{address}/v1/state")).bearer_auth(TOKEN).timeout(Duration::from_secs(5));
+    assert_eq!(200, ask.send().await.unwrap().status());
+    let live = reqwest::Client::new().get(format!("{address}/v1/live")).bearer_auth(TOKEN);
+    let mut live = tokio::time::timeout(Duration::from_secs(5), live.send()).await.unwrap().unwrap();
+    assert!(live.chunk().await.unwrap().unwrap().starts_with(b"event: state"));
+    waits.abort();
 }

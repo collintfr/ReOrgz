@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::mail::{Account, Accounts, Mailbox};
 use crate::model::Model;
+use crate::phone_git::PhoneGit;
 use crate::sign_in::{SignIns, Way};
 
 /// A shorter one is too easy to guess.
@@ -26,6 +27,9 @@ pub struct Config {
     /// The app shows this token to sign in.
     pub token_file: PathBuf,
     pub git: Git,
+    /// Lets the app sync with the repository on this machine.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub phone_git: Option<PhoneGit>,
     /// The key for the model's service, if it needs one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model_key_file: Option<PathBuf>,
@@ -98,7 +102,8 @@ impl Config {
     }
 
     pub fn sign_ins(&self) -> SignIns {
-        SignIns::new(self.sign_in.clone(), self.novnc.clone().unwrap_or_default())
+        let addresses = self.mail().0.into_iter().map(|account| (account.name, account.address)).collect();
+        SignIns::new(self.sign_in.clone(), addresses, self.novnc.clone().unwrap_or_default())
     }
 
     pub fn thoughty(&self) -> Result<Settings> {

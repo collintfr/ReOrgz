@@ -51,6 +51,8 @@ pub struct Runner {
     data: PathBuf,
     inner: Mutex<Inner>,
     typing: Shared<String>,
+    /// The last state, for the app while a step waits for Git.
+    latest: Shared<Arc<ServerState>>,
     news: broadcast::Sender<News>,
 }
 
@@ -101,9 +103,21 @@ impl Runner {
             is_sorting: false,
         };
         inner.plans.accounts = mail.names();
-        let runner = Runner { settings, model, mail, data, inner: Mutex::new(inner), typing: Shared::default(), news: broadcast::channel(256).0 };
-        // Without the network, the server starts with the notes that it already has.
-        runner.pull(&mut *runner.inner.lock().await).await;
+        let runner = Runner {
+            settings,
+            model,
+            mail,
+            data,
+            inner: Mutex::new(inner),
+            typing: Shared::default(),
+            latest: Shared::default(),
+            news: broadcast::channel(256).0,
+        };
+        {
+            let inner = &mut *runner.inner.lock().await;
+            inner.commit = inner.notes.commit().await;
+            runner.show(inner);
+        }
         Ok(Arc::new(runner))
     }
 
@@ -111,7 +125,13 @@ impl Runner {
         self.typing.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// The settings file, with what the user changed in the app.
+    fn settings(&self, inner: &Inner) -> Settings {
+        inner.plans.settings(&self.settings)
+    }
+
     fn show(&self, inner: &Inner) -> Arc<ServerState> {
+        let settings = self.settings(inner);
         let state = Arc::new(ServerState {
             at: chrono::Local::now().timestamp_millis(),
             chat: inner.chat.clone(),
@@ -119,12 +139,14 @@ impl Runner {
             chats: inner.chats.list(&inner.chat),
             tasks: inner.plans.tasks.clone(),
             coming: inner.plans.coming.clone(),
-            next_review: inner.plans.last_review.and_then(|last| self.settings.next_review(Some(last), now())),
+            next_review: inner.plans.last_review.and_then(|last| settings.next_review(Some(last), now())),
             running: inner.running,
             commit: inner.commit.clone(),
             mail: self.mail.0.iter().map(|account| self.mail_state(inner, account)).collect(),
             problem: inner.problem.clone(),
+            settings: Some(settings),
         });
+        *self.latest.lock().unwrap_or_else(PoisonError::into_inner) = state.clone();
         // Nobody may be listening, and that's fine.
         _ = self.news.send(News::State(state.clone()));
         state
@@ -148,15 +170,17 @@ impl Runner {
     }
 
     pub async fn state(&self) -> Arc<ServerState> {
-        let inner = self.inner.lock().await;
-        self.show(&inner)
+        // A slow Git server must not make this one look dead.
+        match self.inner.try_lock() {
+            Ok(inner) => self.show(&inner),
+            Err(_) => self.latest.lock().unwrap_or_else(PoisonError::into_inner).clone(),
+        }
     }
 
     /// The state now, and everything after it.
     pub async fn listen(&self) -> (Arc<ServerState>, broadcast::Receiver<News>) {
-        let inner = self.inner.lock().await;
-        let state = self.show(&inner);
-        (state, self.news.subscribe())
+        let news = self.news.subscribe();
+        (self.state().await, news)
     }
 
     /// Waits until no change is half done.
@@ -175,7 +199,7 @@ impl Runner {
     }
 
     fn step(&self, chat: &Chat, event: ChatEvent, books: &[Notebook], plans: &Plans) -> (Chat, Vec<ChatEffect>) {
-        Thoughty { notebooks: books, settings: &self.settings, now: now(), setup: &plans.setup() }.step(chat, event)
+        Thoughty { notebooks: books, settings: &plans.settings(&self.settings), now: now(), setup: &plans.setup() }.step(chat, event)
     }
 
     pub async fn act(self: &Arc<Self>, act: Act) -> Result<Arc<ServerState>> {
@@ -203,6 +227,7 @@ impl Runner {
                 inner.plans.last_mail = Some(now());
                 self.sort_mail(&mut inner);
             }
+            Act::ChangeSettings { settings } => inner.plans.choose(settings, &self.settings, now()),
             Act::CancelReminder { reminder } => inner.plans.coming.retain(|r| *r != reminder),
             _ => {}
         }
@@ -462,14 +487,15 @@ impl Runner {
     async fn sort_new_mail(&self) -> Result<Option<Chat>> {
         let new = self.new_mail().await;
         let mut sorted = Vec::new();
-        for batch in batches(new, &self.settings) {
+        let settings = self.settings(&*self.inner.lock().await);
+        for batch in batches(new, &settings) {
             let mut sorting = Sorting::new(batch);
             for _ in 0..MAIL_TRIES {
                 let mut inner = self.inner.lock().await;
                 self.pull(&mut inner).await;
                 let (books, setup) = (inner.notes.books().await?, inner.plans.setup());
                 drop(inner);
-                let thoughty = Thoughty { notebooks: &books, settings: &self.settings, now: now(), setup: &setup };
+                let thoughty = Thoughty { notebooks: &books, settings: &settings, now: now(), setup: &setup };
                 let call = Call { system: &thoughty.mail_system(), messages: &sorting.messages, tools: Tools::None, first_id: 0 };
                 match self.model.ask(&call, |_| {}).await {
                     Answer::Good(reply) if sorting.read(&reply.text, &thoughty) => break,
@@ -493,13 +519,13 @@ impl Runner {
         }
         let books = inner.notes.books().await?;
         let setup = inner.plans.setup();
-        Ok(Sorting::chat(sorted, &inner.chat, &Thoughty { notebooks: &books, settings: &self.settings, now: now(), setup: &setup }))
+        Ok(Sorting::chat(sorted, &inner.chat, &Thoughty { notebooks: &books, settings: &self.settings(&inner), now: now(), setup: &setup }))
     }
 
     /// Gets every calendar that Thoughty may see, and saves the ones that changed. Returns a report for the model.
     async fn sync_calendars(&self) -> Result<String> {
         let calendars = |books: &[Notebook], plans: &Plans| -> Vec<Notebook> {
-            let visible = Thoughty { notebooks: books, settings: &self.settings, now: now(), setup: &plans.setup() }.visible();
+            let visible = Thoughty { notebooks: books, settings: &plans.settings(&self.settings), now: now(), setup: &plans.setup() }.visible();
             visible.into_iter().filter(|n| n.calendar_link().is_some()).collect()
         };
         let mut inner = self.inner.lock().await;
@@ -576,7 +602,7 @@ impl Runner {
         let mut inner = self.inner.lock().await;
         self.pull(&mut inner).await;
         let books = inner.notes.books().await?;
-        let (mut chat, first) = start(&inner.chat, &Thoughty { notebooks: &books, settings: &self.settings, now: now(), setup: &inner.plans.setup() });
+        let (mut chat, first) = start(&inner.chat, &Thoughty { notebooks: &books, settings: &self.settings(&inner), now: now(), setup: &inner.plans.setup() });
         let mut event = Some(first);
         while let Some(next) = event.take() {
             let books = inner.notes.books().await?;
@@ -613,7 +639,10 @@ impl Runner {
     async fn tick(self: &Arc<Self>) -> Result<()> {
         let mut inner = self.inner.lock().await;
         let before = inner.plans.clone();
-        let due = inner.plans.take_due(&self.settings, now());
+        let due = {
+            let settings = self.settings(&inner);
+            inner.plans.take_due(&settings, now())
+        };
         if inner.plans == before {
             return Ok(());
         }
@@ -635,6 +664,12 @@ impl Runner {
 
     /// Runs reminders, reviews and tasks at their times, for as long as the server runs.
     pub async fn keep_time(self: Arc<Self>) {
+        // The app can connect before this, because the Git server may be slow or away.
+        {
+            let mut inner = self.inner.lock().await;
+            self.pull(&mut inner).await;
+            self.show(&inner);
+        }
         loop {
             if let Err(e) = self.tick().await {
                 tracing::error!("can't run what is due: {e:#}");

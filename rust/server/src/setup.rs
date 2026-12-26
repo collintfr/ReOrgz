@@ -63,6 +63,7 @@ pub fn save(answers: Answers, folder: &Path) -> Result<PathBuf> {
         mail: answers.mail,
         sign_in: BTreeMap::new(),
         novnc: None,
+        phone_git: None,
         thoughty,
     };
     config.thoughty()?;

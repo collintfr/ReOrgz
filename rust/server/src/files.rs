@@ -21,9 +21,13 @@ pub fn read<T: DeserializeOwned>(file: &Path) -> Result<Option<T>> {
 
 /// Writes the whole file or nothing, also if the machine loses power. Only this user can read it.
 pub fn write(file: &Path, value: &impl Serialize) -> Result<()> {
+    write_bytes(file, &serde_json::to_vec(value)?)
+}
+
+pub fn write_bytes(file: &Path, bytes: &[u8]) -> Result<()> {
     let folder = file.parent().context("a file needs a folder")?;
     let mut new = tempfile::NamedTempFile::new_in(folder)?;
-    new.write_all(&serde_json::to_vec(value)?)?;
+    new.write_all(bytes)?;
     new.as_file().sync_all()?;
     new.persist(file).with_context(|| format!("can't save {}", file.display()))?;
     Ok(())

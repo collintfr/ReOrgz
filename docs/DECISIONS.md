@@ -1179,3 +1179,22 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **Other option:** Ask the `tailscale` program. It works only where that program is installed and may answer.
 - **To change it later:** Easy
 - **Status:** Approved
+
+### 140. Pairing also sets up Git sync
+
+- **Choice:** When you scan the server's code, the app makes a Git key and gives its public part to the server. If the server keeps the repository (`git.host`), it lets the key in and tells the app the address and the branch. Sync then starts by itself.
+- **Why:** You had to type an address, copy a key and rebuild the server. The code already proves that the phone is yours.
+- **What changes:** Whoever has the server's token can now also change your notes without Thoughty. The new keys open only Git, and give no terminal. A small service with root rights copies them, one plain key per line, because the server itself may not change what SSH trusts.
+- **If the repository is elsewhere:** The app fills in the address, and you add the phone's key there yourself.
+- **Other option:** Sync the notes through the server itself, without SSH. That needs no port 22, but it is a second way to sync that we would have to write and test.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 141. The server's file sets up the model, and the app sets the rest
+
+- **Choice:** The model's address, name, key and token limits are only in the server's settings. You change all else in the app: instructions, hidden notebooks, reviews, reminders, how often it looks for email, and the steps for each request. The server keeps these.
+- **Why:** You asked for this rule. The model belongs to the machine that runs it. The rest is about how you work.
+- **What changes:** The server's file can still give starting values. A value that you change in the app wins, one setting at a time.
+- **Other option:** Refuse these settings in the server's file. Then there is one place for each, but settings that work today would stop the server.
+- **To change it later:** Easy
+- **Status:** Approved

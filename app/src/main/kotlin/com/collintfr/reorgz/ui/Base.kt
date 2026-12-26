@@ -104,6 +104,7 @@ sealed interface Place {
     data object Settings : Place
     data object ReminderSetup : Place
     data object ThoughtySetup : Place
+    data object ThoughtyWork : Place
     data object Services : Place
     data class SignIn(val account: String) : Place
     data object ScanServer : Place

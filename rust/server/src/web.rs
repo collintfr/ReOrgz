@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use anyhow::Result;
 use axum::extract::{Path, Request, State as Shared};
-use axum::http::{StatusCode, header};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware::{Next, from_fn_with_state};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
@@ -14,16 +14,21 @@ use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use futures_util::{Stream, stream};
 use rules::link::{Act, Phone, ServerState};
+use serde::Deserialize;
 use serde_json::json;
 use subtle::ConstantTimeEq;
 use tokio::sync::broadcast::error::RecvError;
 
+use crate::phone_git::Phones;
 use crate::runner::{News, Runner};
 use crate::sign_in::SignIns;
 
-pub fn routes(runner: Arc<Runner>, token: String, sign_ins: SignIns) -> Router {
+pub fn routes(runner: Arc<Runner>, token: String, sign_ins: SignIns, phones: Phones) -> Router {
     tokio::spawn(look_after_sign_in(runner.clone(), sign_ins.clone()));
-    let own = Router::new().route("/v1/sign-in/{account}", post(sign_in)).with_state(sign_ins.clone());
+    let own = Router::new()
+        .route("/v1/sign-in/{account}", post(sign_in))
+        .with_state(sign_ins.clone())
+        .merge(Router::new().route("/v1/git", post(git)).with_state(Arc::new(phones)));
     Router::new()
         .route("/v1/state", get(state))
         .route("/v1/live", get(live))
@@ -76,6 +81,23 @@ async fn look_after_sign_in(runner: Arc<Runner>, sign_ins: SignIns) {
         sign_ins.left().await;
         tokio::time::sleep(Duration::from_secs(45)).await;
         _ = runner.act(Act::CheckMail).await;
+    }
+}
+
+#[derive(Deserialize)]
+struct Key {
+    key: String,
+}
+
+/// Lets the app sync its notes with the repository.
+async fn git(Shared(phones): Shared<Arc<Phones>>, headers: HeaderMap, Json(given): Json<Key>) -> Response {
+    let host = headers.get(header::HOST).and_then(|h| h.to_str().ok()).unwrap_or_default();
+    match phones.add(&given.key, host).await {
+        Ok(place) => Json(place).into_response(),
+        Err(e) => {
+            tracing::warn!("{e:#}");
+            problem(StatusCode::BAD_REQUEST, &e.to_string())
+        }
     }
 }
 

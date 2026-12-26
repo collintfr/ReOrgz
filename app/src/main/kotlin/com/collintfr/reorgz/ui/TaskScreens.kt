@@ -84,7 +84,7 @@ fun TasksScreen() {
                     Column(Modifier.padding(16.dp)) {
                         Text(stringResource(R.string.reviews), style = MaterialTheme.typography.titleMedium)
                         Hint(link.state.nextReview?.let { stringResource(R.string.next_run, shortTime(it)) } ?: stringResource(R.string.reviews_off))
-                        Hint(R.string.reviews_where)
+                        if (link.state.settings != null) TextButton({ ui.go(Place.ThoughtyWork) }) { Text(stringResource(R.string.change_reviews)) }
                     }
                 }
             }

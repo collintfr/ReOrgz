@@ -1,12 +1,14 @@
 package com.collintfr.reorgz.agent
 
 import android.net.Uri
+import android.util.Log
 import com.collintfr.reorgz.core.*
 import com.collintfr.reorgz.data.AppSettings
 import com.collintfr.reorgz.data.Notes
 import com.collintfr.reorgz.data.SavedServerState
 import com.collintfr.reorgz.data.Secrets
 import com.collintfr.reorgz.data.Store
+import com.collintfr.reorgz.sync.Git
 import com.collintfr.reorgz.sync.Service
 import com.collintfr.reorgz.sync.SyncData
 import com.collintfr.reorgz.sync.Syncer
@@ -60,7 +62,7 @@ data class LinkData(
 class Thoughty(
     http: OkHttpClient, private val settings: Store<AppSettings>, private val secrets: Secrets, private val saved: Store<LinkData>,
     private val notes: Notes, private val syncer: Syncer, private val syncData: Store<SyncData>, private val scope: CoroutineScope,
-    private val phone: () -> Phone, private val onNews: () -> Unit,
+    private val phone: () -> Phone, private val forgetGit: () -> Unit, private val onNews: () -> Unit,
 ) {
     // Before it answers, the server gets the latest notes from Git. That can take a minute.
     private val http = http.newBuilder().readTimeout(150, TimeUnit.SECONDS).build()
@@ -147,6 +149,27 @@ class Thoughty(
         saved.update { LinkData(first) }
         settings.update { it.copy(server = pairing.url) }
         refresh()
+        // The chat works without this, and the settings offer it again.
+        if (!settings.value.git.on) try { setUpGit() } catch (e: LinkFailure) { Log.w("ReOrgz", e) }
+    }
+
+    /**
+     * Syncs the notes with the server's repository. The server lets this phone's key in and tells the address.
+     * Returns false if the user must add the key to another Git server.
+     */
+    suspend fun setUpGit(): Boolean {
+        val key = secrets[Secrets.GIT_KEY].takeIf { Git.publicLine(it) != null } ?: Git.newKey()
+        val text = words(request("git").post(JsonObject(mapOf("key" to JsonPrimitive(Git.publicLine(key)))).toString().toRequestBody(JSON)))
+        val place = runCatching { Json.parseToJsonElement(text) as JsonObject }.getOrElse { throw LinkFailure(LinkProblem.OTHER, text.take(200)) }
+        fun word(name: String) = (place[name] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        val ready = word("ready") == "true"
+        if (word("address").isEmpty()) return false
+        secrets[Secrets.GIT_KEY] = key
+        if (settings.value.git.url != word("address")) forgetGit()
+        settings.update { it.copy(git = it.git.copy(on = ready, url = word("address"), branch = word("branch"))) }
+        syncData.update { it.copy(health = it.health - Service.GIT) }
+        if (ready) scope.launch { syncer.run(Trigger.YOU, Service.GIT) }
+        return ready
     }
 
     fun disconnect() {

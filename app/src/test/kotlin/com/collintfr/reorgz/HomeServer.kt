@@ -73,6 +73,10 @@ class HomeServer(private val folder: File) : AutoCloseable {
             tokenFile = "$folder/token"
             [git]
             url = "$repo"
+            [phoneGit]
+            address = "$repo"
+            keys = "$folder/keys"
+            accepted = "$folder/keys"
             [thoughty]
             url = "$address"
             model = "$name"
