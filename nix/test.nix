@@ -128,7 +128,7 @@ in
     machine.fail(f"{ssh} git@home")
     machine.fail("ssh -i /var/lib/reorgz-secrets/ssh-key -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new git@home git-upload-pack notes.git")
     # Pairing lets a new phone in without a rebuild, and only for Git.
-    machine.succeed("ssh-keygen -q -t ecdsa -N '' -f /tmp/paired")
+    machine.succeed("ssh-keygen -q -t ecdsa -N \"\" -f /tmp/paired")
     token = home.succeed("cat /var/lib/reorgz-secrets/token").strip()
     pair = f"jq -n --arg key \"$(cat /tmp/paired.pub)\" '{{key: $key}}' | curl -sf -H 'Authorization: Bearer {token}' -H 'Content-Type: application/json' --data-binary @- http://home:8630/v1/git"
     machine.wait_until_succeeds("curl -s http://home:8630/v1/state", timeout=60)
