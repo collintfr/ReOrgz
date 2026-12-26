@@ -82,7 +82,7 @@ function finish() {
   if (said.some((l) => /was added successfully|already logged in/i.test(l))) {
     isDone = true;
     say("exit");
-    return show("", "You're signed in. You can go back. Your server looks for email in about a minute.");
+    return show("", "You're signed in. Go back to see how your server gets your email.");
   }
   const why = said.findLast((l) => !/^(Username|Password|Two factor code|Mailbox password|Authenticating|>>>)/.test(l));
   show("account", `Proton didn't sign you in. ${why ?? "Check your address and password."}`);
@@ -104,7 +104,8 @@ socket.addEventListener("message", (e) => {
   if (link && !asked.has(link)) { asked.add(link); get("link").href = link; show("check"); }
   if (isReady) get("lines").textContent = [...done.slice(-200), line].join("\n");
 });
-socket.addEventListener("close", () => { if (!isDone) show("", "Proton Mail Bridge has closed. Go back, and choose Sign in again."); });
+// The app goes back when it sees this address.
+socket.addEventListener("close", () => { if (isDone) location.href = "reorgz:done"; else show("", "Proton Mail Bridge has closed. Go back, and choose Sign in again."); });
 
 get("account").addEventListener("submit", (e) => {
   e.preventDefault();

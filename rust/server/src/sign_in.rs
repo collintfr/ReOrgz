@@ -1,7 +1,6 @@
 //! Lets the user sign in to an email account from the app. The server shows a page with the window of the real
 //! Thunderbird, or with the questions of Proton Mail Bridge, and passes on what the user types. It keeps none of it.
 
-use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -13,7 +12,7 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
-use serde::{Deserialize, Serialize};
+use rules::programs::MailProgram;
 use serde_json::json;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
@@ -24,9 +23,8 @@ use tower_http::services::ServeDir;
 /// A sign-in with a code from another device takes a while.
 const OPEN_FOR: Duration = Duration::from_secs(10 * 60);
 
-/// Where the user signs in to one account: a socket file, and what it speaks.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+/// Where the user signs in: a socket file, and what it speaks.
+#[derive(Clone, Debug)]
 pub enum Way {
     /// A hidden screen, over VNC.
     Screen(PathBuf),
@@ -37,7 +35,8 @@ pub enum Way {
 /// One sign-in at a time. A new one closes the page of the one before.
 struct Open {
     ticket: String,
-    account: String,
+    /// The address to fill in, or empty.
+    address: String,
     way: Way,
     until: Instant,
 }
@@ -46,27 +45,30 @@ struct Open {
 pub struct SignIns(Arc<Inner>);
 
 struct Inner {
-    ways: BTreeMap<String, Way>,
-    /// The email address of each account.
-    addresses: BTreeMap<String, String>,
+    ways: Vec<(MailProgram, Way)>,
+    /// The addresses that the settings name.
+    wanted: Vec<(MailProgram, String)>,
     novnc: PathBuf,
     open: Mutex<Option<Open>>,
     left: Notify,
 }
 
 impl SignIns {
-    pub fn new(ways: BTreeMap<String, Way>, addresses: BTreeMap<String, String>, novnc: PathBuf) -> SignIns {
-        SignIns(Arc::new(Inner { ways, addresses, novnc, open: Mutex::default(), left: Notify::new() }))
+    pub fn new(ways: Vec<(MailProgram, Way)>, wanted: Vec<(MailProgram, String)>, novnc: PathBuf) -> SignIns {
+        SignIns(Arc::new(Inner { ways, wanted, novnc, open: Mutex::default(), left: Notify::new() }))
     }
 
-    /// Opens the page for an account, and returns its path. The path is a secret that works for a few minutes.
-    pub fn open(&self, account: &str) -> Result<String> {
-        let way = self.0.ways.get(account).with_context(|| format!("you can't sign in to {account} from the app"))?.clone();
+    /// Opens the page of a program, and returns its path. The path is a secret that works for a few minutes.
+    /// `known` holds the addresses that are signed in already, so the page suggests another one.
+    pub fn open(&self, program: MailProgram, known: &[String]) -> Result<String> {
+        let way = self.0.ways.iter().find(|(p, _)| *p == program).context("this server doesn't run that email program")?.1.clone();
+        let is_new = |address: &String| !known.iter().any(|k| k.eq_ignore_ascii_case(address));
+        let address = self.0.wanted.iter().find(|(p, a)| *p == program && is_new(a)).map(|(_, a)| a.clone()).unwrap_or_default();
         let mut bytes = [0; 32];
         getrandom::fill(&mut bytes).map_err(|e| anyhow!("can't make a random address: {e}"))?;
         let ticket: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
         let path = format!("/sign-in/{ticket}/");
-        *self.0.open.lock().unwrap_or_else(PoisonError::into_inner) = Some(Open { ticket, account: account.to_owned(), way, until: Instant::now() + OPEN_FOR });
+        *self.0.open.lock().unwrap_or_else(PoisonError::into_inner) = Some(Open { ticket, address, way, until: Instant::now() + OPEN_FOR });
         Ok(path)
     }
 
@@ -80,11 +82,10 @@ impl SignIns {
         open.as_ref().filter(|o| o.ticket == ticket && o.until > Instant::now()).map(|o| (o.way.clone(), o.until))
     }
 
-    /// The address of the account that this ticket opens.
-    fn address(&self, ticket: &str) -> Option<&str> {
+    /// The address to fill in on the page of this ticket.
+    fn address(&self, ticket: &str) -> Option<String> {
         self.find(ticket)?;
-        let open = self.0.open.lock().unwrap_or_else(PoisonError::into_inner);
-        self.0.addresses.get(&open.as_ref()?.account).map(String::as_str)
+        self.0.open.lock().unwrap_or_else(PoisonError::into_inner).as_ref().map(|o| o.address.clone())
     }
 
     /// These need no token, because the ticket in the path is one.
@@ -137,7 +138,7 @@ async fn part(State(all): State<SignIns>, Path((ticket, name)): Path<(String, St
 
 /// What the page fills in for the user.
 async fn account(State(all): State<SignIns>, Path(ticket): Path<String>) -> Response {
-    if all.find(&ticket).is_none() { gone() } else { Json(json!({ "address": all.address(&ticket).unwrap_or_default() })).into_response() }
+    all.address(&ticket).map_or_else(gone, |address| Json(json!({ "address": address })).into_response())
 }
 
 async fn socket(State(all): State<SignIns>, Path(ticket): Path<String>, upgrade: WebSocketUpgrade) -> Response {

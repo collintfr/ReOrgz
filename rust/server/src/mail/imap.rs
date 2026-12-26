@@ -1,11 +1,12 @@
 //! Reads a mailbox over IMAP. Proton Mail Bridge offers one on the same machine.
 
+use std::fmt;
 use std::net::IpAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::{Context, Result, anyhow, bail};
-use async_imap::types::{Fetch, NameAttribute};
+use async_imap::types::{Fetch, Flag, NameAttribute};
 use async_imap::{Client, Session};
 use futures_util::TryStreamExt;
 use mail_builder::MessageBuilder;
@@ -31,12 +32,37 @@ const MOST_BYTES: usize = 512 << 10;
 /// Port 993 starts with encryption. The others start it with a command.
 const SAFE_PORT: u16 = 993;
 
-#[derive(Debug)]
+/// Where the password of a mailbox comes from.
+#[derive(Clone)]
+pub enum Password {
+    /// Another program can write this file later, so read it each time.
+    File(PathBuf),
+    Known(String),
+    /// Proton wants the user to sign in again.
+    SignedOut,
+}
+
+impl Password {
+    fn get(&self) -> Result<String> {
+        match self {
+            Password::File(file) => secret(file).context("the server has no password for this account yet"),
+            Password::Known(password) => Ok(password.clone()),
+            Password::SignedOut => bail!("Proton signed this account out. Choose Add account to sign in again"),
+        }
+    }
+}
+
+impl fmt::Debug for Password {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str("a password")
+    }
+}
+
+#[derive(Clone, Debug)]
 pub struct Imap {
     pub address: String,
     pub user: String,
-    /// Proton Mail Bridge can write this one later, so read it each time.
-    pub password_file: PathBuf,
+    pub password: Password,
     pub host: String,
     pub port: u16,
 }
@@ -66,6 +92,14 @@ impl ServerCertVerifier for Own {
     }
 }
 
+/// The email of the last month or year is often enough.
+const RECENT: [i64; 2] = [30, 365];
+const UTF8: &str = "CHARSET UTF-8 ";
+
+fn set(numbers: &[u32]) -> String {
+    numbers.iter().map(u32::to_string).collect::<Vec<_>>().join(",")
+}
+
 /// Puts words in quotes. They can't hold a line end, or they could start another command.
 fn quoted(text: &str) -> String {
     let safe: String = text.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
@@ -80,6 +114,10 @@ fn addresses(all: Option<&Address>) -> String {
     all.into_iter().flat_map(|a| a.iter()).map(one).collect::<Vec<_>>().join(", ")
 }
 
+fn is_read(fetched: &Fetch) -> bool {
+    fetched.flags().any(|f| f == Flag::Seen)
+}
+
 fn email(fetched: &Fetch) -> Option<Email> {
     let message = MessageParser::default().parse(fetched.header()?)?;
     Some(Email {
@@ -90,6 +128,7 @@ fn email(fetched: &Fetch) -> Option<Email> {
         subject: message.subject().unwrap_or_default().to_owned(),
         // The sender can write any date, so use the one from the server.
         date: fetched.internal_date().and_then(|d| local(d.to_utc())),
+        is_read: Some(is_read(fetched)),
         ..Email::default()
     })
 }
@@ -105,6 +144,7 @@ impl Imap {
     }
 
     async fn open(&self) -> Result<Open> {
+        let password = self.password.get()?;
         let place = format!("{}:{}", self.host, self.port);
         let mut stream = TcpStream::connect((self.host.as_str(), self.port)).await.with_context(|| format!("can't reach {place}. Check that it runs"))?;
         if self.port != SAFE_PORT {
@@ -119,20 +159,33 @@ impl Imap {
         if self.port == SAFE_PORT {
             client.read_response().await?.context("the mail server hung up")?;
         }
-        let password = secret(&self.password_file).context("the server has no password for this account yet. Sign in to it")?;
         client.login(&self.user, &password).await.map_err(|(e, _)| anyhow!("can't sign in as {}: {e}", self.user))
     }
 
     /// The headers of the mail that a search finds, newest first.
     async fn headers(session: &mut Open, search: &str, most: usize) -> Result<Vec<Email>> {
-        let mut numbers: Vec<u32> = session.uid_search(search).await?.into_iter().collect();
-        numbers.sort_unstable_by(|a, b| b.cmp(a));
-        numbers.truncate(most);
+        // A higher number doesn't mean a newer email. Proton Mail Bridge gets the newest ones first, so its oldest
+        // email has the highest number. Only the date tells. Look at recent email first, to compare fewer dates.
+        let mut numbers: Vec<u32> = Vec::new();
+        for days in RECENT.map(Some).into_iter().chain([None]) {
+            let since = days.map(|d| (chrono::Local::now() - chrono::TimeDelta::days(d)).format("SINCE %d-%b-%Y ").to_string());
+            // The character set has to come first.
+            let (charset, rest) = search.strip_prefix(UTF8).map_or(("", search), |rest| (UTF8, rest));
+            numbers = session.uid_search(format!("{charset}{}{rest}", since.unwrap_or_default())).await?.into_iter().collect();
+            if numbers.len() >= most {
+                break;
+            }
+        }
+        if numbers.len() > most {
+            let dates: Vec<Fetch> = session.uid_fetch(set(&numbers), "(UID INTERNALDATE)").await?.try_collect().await?;
+            let mut dated: Vec<_> = dates.iter().filter_map(|f| Some((f.internal_date()?, f.uid?))).collect();
+            dated.sort_unstable_by(|a, b| b.cmp(a));
+            numbers = dated.into_iter().take(most).map(|(_, number)| number).collect();
+        }
         if numbers.is_empty() {
             return Ok(Vec::new());
         }
-        let set = numbers.iter().map(u32::to_string).collect::<Vec<_>>().join(",");
-        let fetched: Vec<Fetch> = session.uid_fetch(set, "(UID INTERNALDATE BODY.PEEK[HEADER])").await?.try_collect().await?;
+        let fetched: Vec<Fetch> = session.uid_fetch(set(&numbers), "(UID FLAGS INTERNALDATE BODY.PEEK[HEADER])").await?.try_collect().await?;
         let mut found: Vec<Email> = fetched.iter().filter_map(email).collect();
         found.sort_by_key(|e| std::cmp::Reverse(e.date));
         Ok(found)
@@ -162,22 +215,24 @@ impl Imap {
         Ok(found)
     }
 
-    pub async fn find(&self, words: &str) -> Result<Vec<Email>> {
+    pub async fn find(&self, words: &str, unread: bool) -> Result<Vec<Email>> {
         let mut session = self.open().await?;
+        let state = if unread { "UNSEEN " } else { "" };
         let search = if words.is_empty() {
             session.examine("INBOX").await?;
-            "ALL".to_owned()
+            format!("{state}ALL")
         } else {
             Imap::look_everywhere(&mut session).await?;
-            let charset = if words.is_ascii() { "" } else { "CHARSET UTF-8 " };
-            format!("{charset}TEXT {}", quoted(words))
+            let charset = if words.is_ascii() { "" } else { UTF8 };
+            format!("{charset}{state}TEXT {}", quoted(words))
         };
         let found = Imap::headers(&mut session, &search, MOST_FOUND).await?;
         _ = session.logout().await;
         Ok(found)
     }
 
-    pub async fn read(&self, id: &str) -> Result<String> {
+    /// The text, and whether the user has read it.
+    pub async fn read(&self, id: &str) -> Result<(String, bool)> {
         let mut session = self.open().await?;
         Imap::look_everywhere(&mut session).await?;
         let number = session
@@ -186,12 +241,13 @@ impl Imap {
             .into_iter()
             .next()
             .context("the mailbox doesn't have this email any more")?;
-        let fetched: Vec<Fetch> = session.uid_fetch(number.to_string(), format!("(UID BODY.PEEK[]<0.{MOST_BYTES}>)")).await?.try_collect().await?;
+        let fetched: Vec<Fetch> = session.uid_fetch(number.to_string(), format!("(UID FLAGS BODY.PEEK[]<0.{MOST_BYTES}>)")).await?.try_collect().await?;
         let bytes = fetched.iter().find_map(|f| f.body()).context("the mail server sent an empty email")?;
         let message: Message = MessageParser::default().parse(bytes).context("can't read this email")?;
         let text = message.body_text(0).unwrap_or_default().into_owned();
+        let is_read = fetched.iter().any(is_read);
         _ = session.logout().await;
-        Ok(text)
+        Ok((text, is_read))
     }
 
     pub async fn save_draft(&self, draft: &Draft) -> Result<()> {

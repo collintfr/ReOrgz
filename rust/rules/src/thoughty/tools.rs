@@ -146,8 +146,12 @@ pub static TOOLS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
         ),
         tool(
             "find_mail",
-            "Find emails in the user's mailboxes, newest first.",
-            vec![param("query", "Words in the email, or a sender. Leave it out for the newest."), param("account", "Only this account.")],
+            "Find emails in the user's mailboxes, newest first. Each one says whether the user has read it.",
+            vec![
+                param("query", "Words in the email, or a sender. Leave it out for the newest."),
+                param("account", "Only this account."),
+                param("unread", "true for only the emails that the user hasn't read.").of("boolean"),
+            ],
         ),
         tool("read_mail", "Show one email.", vec![param("id", "The email's id, such as m1a2b3c4d.").required()]),
         tool(

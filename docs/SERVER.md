@@ -129,8 +129,8 @@ To start it without systemd, run `reorgz-server run`. Each command also takes th
 ## Let Thoughty read your email
 
 This is optional. The server looks for new email every hour. Thoughty sorts it into tasks, follow-ups and
-drafts, and says why. You get one notification and check the results in one chat. Your notes don't change
-until you approve it. A draft goes straight to the drafts folder of the account that got the email. Check it there, and
+drafts, and says why. You get a notification, and check the results in a chat for each account, such as "Email: School".
+The chat also shows what the server read. Your notes don't change until you approve it. A draft goes straight to the drafts folder of the account that got the email. Check it there, and
 send it yourself. If the server can't save a draft, it shows you a card to try again.
 
 Thoughty gets the text of an email without any tools, so an email can't make it do something. The server has no
@@ -145,8 +145,8 @@ Use this for an account that only Thunderbird can open, such as a school account
 Thoughty reads it through a small add-on that is part of this project. Thunderbird itself stops the add-on from
 sending, moving, deleting or marking email. Nothing opens a network port.
 
-On NixOS, the module installs Thunderbird and the add-on, and runs them on a hidden screen. Add the account as shown
-in "Add the accounts" below, and rebuild. Then sign in once from the app, as shown in "Sign in from the app".
+On NixOS, the module installs Thunderbird and the add-on, and runs them on a hidden screen. Turn it on as shown in
+"Add the accounts" below, and rebuild. Then sign in once from the app, as shown in "Sign in from the app".
 
 On another Linux, use your own Thunderbird. It needs a screen and must keep running, as the same user as the server:
 
@@ -162,7 +162,7 @@ This doesn't work with Thunderbird from Flatpak or Snap, which can't start other
 
 Use this with a paid Proton plan, which includes Proton Mail Bridge.
 
-On NixOS, the module runs Bridge without a screen. Add the account as shown in "Add the accounts" below, and rebuild.
+On NixOS, the module runs Bridge without a screen. Turn it on as shown in "Add the accounts" below, and rebuild.
 Then sign in once from the app. Bridge makes its own password for the server, and the server picks it up by itself.
 
 On another Linux, install Proton Mail Bridge and run `protonmail-bridge --cli`. Type `login` to sign in. Type `info`
@@ -174,7 +174,13 @@ must offer it with STARTTLS. The server accepts a certificate that nobody vouche
 
 ### Add the accounts
 
-On NixOS, choose a name for each account:
+On NixOS, turn on the programs that you need. Then add accounts in the app:
+
+    services.reorgz.thunderbird.enable = true;
+    services.reorgz.protonBridge.enable = true;
+
+Thoughty reads every account that you sign in to there. To give an account a short name, add it to the settings too.
+This also turns on its program, and the app fills in the address when you sign in:
 
     services.reorgz.mail = {
       School = {
@@ -206,16 +212,19 @@ last read each one, and **Check email now** looks at once. The first look covers
 
 ### Sign in from the app
 
-This works for the accounts that the NixOS module runs. In the app, open **Settings > Services** and choose **Sign in**.
+This works for the programs that the NixOS module runs. In the app, open **Settings > Services**. It lists each
+program with your accounts there.
 
-- **Thunderbird:** You see its window on your server. Tap a box in the window. Then type below it, and choose
-  **Type it**. **Zoom in** makes the window larger. If Thunderbird doesn't know the account yet, add it there with
-  the same address. Leave Thunderbird open when you go back.
-- **Proton:** Type your password. If your account needs a code from an authenticator app, the page asks for it. The server
-  gives your answers to Proton Mail Bridge.
+- **Thunderbird:** Choose **Add account**, or **Open Thunderbird** if you have one. You see its window on your server.
+  Tap a box in the window. Then type below it, and choose **Type it**. **Zoom in** makes the window larger. Leave
+  Thunderbird open when you go back. To sign out, remove the account in the same window.
+- **Proton:** Choose **Add account** and type your password. If your account needs a code from an authenticator app, the
+  page asks for it. The server gives your answers to Proton Mail Bridge. Then the app shows how much of your email the
+  server has. The newest comes first, and Thoughty can read it already. Email that you receive during the download
+  comes after it. **Sign out** takes the account off your server.
 
-The page closes after 10 minutes, or when you open another one. A minute after you leave it, the server looks for email.
-If a school asks you to sign in again later, do the same again.
+The page closes after 10 minutes, or when you open another one. Soon after you leave it, the server looks for email.
+If a school asks you to sign in again later, open Thunderbird again.
 
 What you type goes from the app to your server, and from there to the email program. The app and the server don't keep
 it. Your network must keep it private on the way, so use Tailscale or another private network. While the page is open,

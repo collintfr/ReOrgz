@@ -15,19 +15,28 @@ use crate::bridge;
 
 const MOST: usize = 200;
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Thunderbird {
     pub socket: PathBuf,
     pub address: String,
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Found {
     id: String,
     from: String,
     to: String,
     subject: String,
+    is_read: bool,
     date: chrono::DateTime<chrono::Utc>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Opened {
+    is_read: bool,
+    parts: Vec<Part>,
 }
 
 #[derive(Deserialize)]
@@ -44,7 +53,8 @@ impl Thunderbird {
 
     async fn emails(&self, question: Value) -> Result<Vec<Email>> {
         let found: Vec<Found> = self.ask(question).await?;
-        let email = |m: Found| Email { id: m.id, from: m.from, to: m.to, subject: m.subject, date: local(m.date), ..Email::default() };
+        let email =
+            |m: Found| Email { id: m.id, from: m.from, to: m.to, subject: m.subject, date: local(m.date), is_read: Some(m.is_read), ..Email::default() };
         Ok(found.into_iter().map(email).collect())
     }
 
@@ -52,16 +62,17 @@ impl Thunderbird {
         self.emails(json!({ "ask": "find", "since": moment(at)?.to_utc().to_rfc3339(), "most": MOST })).await
     }
 
-    pub async fn find(&self, words: &str) -> Result<Vec<Email>> {
-        self.emails(json!({ "ask": "find", "words": words, "most": MOST_FOUND })).await
+    pub async fn find(&self, words: &str, unread: bool) -> Result<Vec<Email>> {
+        self.emails(json!({ "ask": "find", "words": words, "unread": unread, "most": MOST_FOUND })).await
     }
 
-    pub async fn read(&self, id: &str) -> Result<String> {
-        let parts: Vec<Part> = self.ask(json!({ "ask": "read", "email": id })).await?;
+    /// The text, and whether the user has read it.
+    pub async fn read(&self, id: &str) -> Result<(String, bool)> {
+        let Opened { is_read, parts } = self.ask(json!({ "ask": "read", "email": id })).await?;
         let of = |kind: &str| parts.iter().filter(|p| p.kind == kind).map(|p| p.text.as_str()).collect::<Vec<_>>().join("\n");
         // An email often holds the same text twice, as plain text and as a web page.
         let plain = of("text/plain");
-        Ok(if plain.trim().is_empty() { html_to_text(&of("text/html")) } else { plain })
+        Ok((if plain.trim().is_empty() { html_to_text(&of("text/html")) } else { plain }, is_read))
     }
 
     pub async fn save_draft(&self, draft: &Draft) -> Result<()> {

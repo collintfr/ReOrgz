@@ -18,18 +18,22 @@ let
     (lib.filterAttrs (_: account: account.passwordFile != null) cfg.mail);
   mail = lib.mapAttrs (name: account:
     lib.filterAttrs (_: value: value != null) (removeAttrs account [ "passwordFile" ])
-      // lib.optionalAttrs (account.kind == "proton") { kind = "imap"; passwordFile = "/run/reorgz-bridge/proton-password"; }
       // secret "mail-${name}" { passwordFile = at "mail-${name}"; }) cfg.mail;
   secret = name: lib.optionalAttrs (secrets ? ${name});
   at = name: "/run/credentials/reorgz.service/${name}";
   settings = toml.generate "reorgz.toml" ({
     inherit (cfg) listen thoughty;
     inherit mail;
-    # The app shows these to sign in.
-    signIn = lib.concatMapAttrs (name: account: {
-      proton = { ${name}.text = "/run/reorgz-bridge/proton"; };
-      thunderbird = lib.optionalAttrs (account.socket == null) { ${name}.screen = "/run/reorgz-mail/screen"; };
-    }.${account.kind} or { }) cfg.mail;
+    # The user signs in to these from the app, and the server reads every account that they have.
+    programs = lib.optionalAttrs cfg.protonBridge.enable {
+      proton = {
+        questions = "/run/reorgz-bridge/proton";
+        accounts = "/run/reorgz-bridge/proton-accounts";
+        progress = "/run/reorgz-bridge/proton-progress";
+      };
+    } // lib.optionalAttrs cfg.thunderbird.enable {
+      thunderbird = { screen = "/run/reorgz-mail/screen"; socket = "/run/reorgz-bridge/reorgz-thunderbird"; };
+    };
     novnc = "${pkgs.novnc}/share/webapps/novnc";
     data = "/var/lib/reorgz";
     tokenFile = at "token";
@@ -113,7 +117,7 @@ in
       });
       default = { };
       example = { Proton = { kind = "proton"; address = "me@example.com"; }; };
-      description = "The email accounts that Thoughty may read, each with a name. It can save drafts there, but it can't send, move or delete email.";
+      description = "Your email accounts, each with a name. Thoughty can save drafts there, but it can't send, move or delete email. It also reads each account that you sign in to from the app.";
     };
     thoughty = lib.mkOption {
       type = lib.types.submodule {

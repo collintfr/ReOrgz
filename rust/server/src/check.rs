@@ -10,7 +10,6 @@ use rules::link::Pairing;
 use rules::thoughty::{Message, Role, Tools};
 
 use crate::config::{Config, Git};
-use crate::mail::Account;
 use crate::model::{Answer, Call, Model};
 use crate::notes::Notes;
 
@@ -108,11 +107,11 @@ pub async fn all(config: &Config) -> bool {
     };
     let about = |tools| if tools { "answers, and can use tools" } else { "answers, but didn't use a tool. Thoughty works better with a model that can." };
     say("Model", answer.map(|tools| about(tools).to_owned()));
-    for (name, mailbox) in &config.mail {
-        let about = async { Account::new(name, mailbox, false).find("").await.map(|found| found.len()) };
+    for account in &config.all_mail().await.0 {
+        let found = account.find("", false).await.map(|found| found.len());
         say(
-            &format!("Email, {name}"),
-            about.await.map(|n| {
+            &format!("Email, {}", account.name),
+            found.map(|n| {
                 if n == 0 {
                     "answers, but shows no email. If the inbox isn't empty, sign in to this account again.".to_owned()
                 } else {

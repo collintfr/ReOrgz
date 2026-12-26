@@ -4,6 +4,8 @@ use std::os::unix::fs::MetadataExt;
 use std::path::PathBuf;
 use std::process::{Child, Stdio};
 
+use rules::programs::Download;
+
 use super::*;
 use crate::bridge;
 
@@ -160,10 +162,12 @@ fn addon(question: &Value) -> Result<Value, &'static str> {
     match question["ask"].as_str().unwrap() {
         "find" if question["words"].as_str().is_none_or(|w| w == "essay") => Ok(json!([{
             "id": "essay@school.example", "date": chrono::Utc::now().to_rfc3339(), "from": "Prof. Kim <kim@school.example>", "subject": "Essay",
-            "to": "me@school.example",
+            "to": "me@school.example", "isRead": true,
         }])),
         "find" => Ok(json!([])),
-        "read" if is_known => Ok(json!([{ "kind": "text/plain", "text": " " }, { "kind": "text/html", "text": "<p>The essay is due on <b>Friday</b>.</p>" }])),
+        "read" if is_known => Ok(
+            json!({ "isRead": true, "parts": [{ "kind": "text/plain", "text": " " }, { "kind": "text/html", "text": "<p>The essay is due on <b>Friday</b>.</p>" }] }),
+        ),
         "reply" if is_known => Ok(true.into()),
         _ => Err("Thunderbird can't find this email any more"),
     }
@@ -218,7 +222,7 @@ Content-Type: text/html; charset=utf-8
 ";
 
 #[tokio::test]
-async fn new_email_from_every_account_waits_for_you_in_one_chat() {
+async fn new_email_from_every_account_waits_for_you_in_a_chat_of_its_own() {
     let dovecot = Dovecot::start().await;
     dovecot.receive("1.a.host", ANA);
     let folder = tempfile::tempdir().unwrap();
@@ -238,29 +242,43 @@ async fn new_email_from_every_account_waits_for_you_in_one_chat() {
 
     // The model gets the text without any tools, and its second try is better.
     world.model_says(json!({ "content": "I will sort them now." }));
-    let results = json!({ "results": [
-        { "email": 1, "kind": "draft", "why": "Ana asks about Tuesday.", "text": "Hi Ana,\n\nTuesday is fine. Grüße" },
-        { "email": 2, "kind": "task", "why": "It is due on Friday.", "notebook": "home.org", "title": "Hand in the essay", "deadline": "2030-01-04" },
+    let draft = json!({ "results": [{ "email": 1, "kind": "draft", "why": "Ana asks about Tuesday.", "text": "Hi Ana,\n\nTuesday is fine. Grüße" }] });
+    let task = json!({ "results": [
+        { "email": 1, "kind": "task", "why": "It is due on Friday.", "notebook": "home.org", "title": "Hand in the essay", "deadline": "2030-01-04" },
     ] });
-    world.model_says(json!({ "content": results.to_string() }));
+    world.model_says(json!({ "content": draft.to_string() }));
+    world.model_says(json!({ "content": task.to_string() }));
     world.post(Act::CheckMail).await;
     let state = world.until("the email is sorted", |s| s.running == 0).await;
     assert!(state.mail.iter().all(|m| m.problem.is_empty() && m.last.is_some()) && state.mail.len() == 2, "{:?} {}", state.mail, dovecot.log());
     {
         let requests = &world.replies.lock().unwrap().1;
-        assert_eq!(2, requests.len());
-        let asked = requests[0]["messages"][1]["content"].as_str().unwrap();
+        assert_eq!(3, requests.len());
+        let asked = [0, 2].map(|i| requests[i]["messages"][1]["content"].as_str().unwrap()).join("\n");
         assert!(requests[0].get("tools").is_none() && !requests[0].to_string().contains("create_entry"));
         assert!(
-            ["Ana López", "Café on Tuesday?", "Shall we meet on Tuesday?", "The essay is due on Friday.", "It is information"]
-                .iter()
-                .all(|t| asked.contains(t)),
+            [
+                "Proton | unread | From: Ana López",
+                "School | read | From: Prof. Kim",
+                "Café on Tuesday?",
+                "Shall we meet on Tuesday?",
+                "The essay is due on Friday.",
+                "It is information"
+            ]
+            .iter()
+            .all(|t| asked.contains(t)),
             "{asked}"
         );
     }
-    let chat = state.chats.iter().find(|c| c.kind == ChatKind::Mail).expect("a chat with the results");
-    assert_eq!(1, chat.waiting, "a saved draft doesn't wait for you");
-    let state = world.act(Act::OpenChat { id: chat.id.clone() }).await;
+    let mail = |s: &ServerState| -> Vec<(String, usize, String)> {
+        let mut all: Vec<_> = s.chats.iter().filter(|c| c.kind == ChatKind::Mail).map(|c| (c.title.clone(), c.waiting, c.id.clone())).collect();
+        all.sort();
+        all
+    };
+    let first = mail(&state);
+    let names: Vec<_> = first.iter().map(|(title, waiting, _)| (title.as_str(), *waiting)).collect();
+    assert_eq!(vec![("Email: Proton", 0), ("Email: School", 1)], names, "a saved draft doesn't wait for you");
+    let state = world.act(Act::OpenChat { id: first[0].2.clone() }).await;
     assert_eq!("Ana López, \"Café on Tuesday?\": Ana asks about Tuesday.", state.chat.cards[0].why);
 
     // Nothing comes twice, and reading leaves no trace in the mailbox.
@@ -270,15 +288,16 @@ async fn new_email_from_every_account_waits_for_you_in_one_chat() {
     }
     world.post(Act::CheckMail).await;
     let state = world.until("the second look ends", |s| s.running == 0).await;
-    let more = state.chats.iter().filter(|c| c.kind == ChatKind::Mail && c.id != chat.id).collect::<Vec<_>>();
-    assert!(more.len() == 1 && more[0].waiting == 0, "{more:?} {}", dovecot.log());
-    let read: String = world.replies.lock().unwrap().1[2..].iter().map(Value::to_string).collect();
+    let more: Vec<_> = mail(&state).into_iter().filter(|c| !first.contains(c)).filter(|c| c.2 != state.chat.id).collect();
+    assert!(more.len() == 1 && more[0].0 == "Email: Proton" && more[0].1 == 0, "{more:?} {}", dovecot.log());
+    let read: String = world.replies.lock().unwrap().1[3..].iter().map(Value::to_string).collect();
     assert!(read.contains("Sort these 10 emails") && read.contains("Sort these 2 emails"));
     assert!(!read.contains("The essay is due"), "an email came twice");
     assert!(dovecot.files(false).iter().all(|(name, _)| !name.contains(":2,") || name.ends_with(":2,")), "{:?}", dovecot.files(false));
     // The draft is there already. The note waits for you.
     assert!(!String::from_utf8(world.remote("home.org")).unwrap().contains("essay"));
-    world.act(World::approve(&[1, 2])).await;
+    world.act(Act::OpenChat { id: first[1].2.clone() }).await;
+    world.act(World::approve(&[1])).await;
     let drafts = dovecot.files(true);
     assert_eq!(1, drafts.len());
     let (name, draft) = &drafts[0];
@@ -288,6 +307,27 @@ async fn new_email_from_every_account_waits_for_you_in_one_chat() {
     }
     let notes = String::from_utf8(world.remote("home.org")).unwrap();
     assert!(notes.contains("* TODO Hand in the essay\nDEADLINE: <2030-01-04 Fri>\n") && notes.contains("Email from Prof. Kim <kim@school.example>"), "{notes}");
+
+    // Proton Mail Bridge gets the oldest email last, so the highest numbers are the oldest. You still get the newest.
+    for i in 0..16 {
+        let name = format!("3{i}.c.host");
+        dovecot.receive(&name, &ANA.replace("cafe-1@", &format!("old-{i}@")));
+        run("touch", &["-d", "2020-04-01", &format!("mail/new/{name}")], dovecot.dir.path());
+    }
+    let mail = toml::from_str::<Config>(&world.config).unwrap().mail();
+    for words in ["", "Tuesday", "Café"] {
+        let (found, problems) = mail.find(words, "Proton", false).await.unwrap();
+        let old = found.iter().filter(|e| e.id.starts_with("old-")).count();
+        assert_eq!((15, 2, true), (found.len(), old, problems.is_empty()), "{words} {problems:?}");
+    }
+    // The user reads one in another program. Thoughty sees that, and can leave it out.
+    let (name, _) = dovecot.files(false).into_iter().find(|(_, text)| text.contains("<cafe-1@")).unwrap();
+    let place = |folder: &str, name: &str| dovecot.dir.path().join("mail").join(folder).join(name);
+    let from = if place("new", &name).exists() { "new" } else { "cur" };
+    std::fs::rename(place(from, &name), place("cur", "1.a.host:2,S")).unwrap();
+    let (found, _) = mail.find("cafe-1", "Proton", false).await.unwrap();
+    assert!(found.len() == 1 && found[0].line().contains("| read |"), "{found:?}");
+    assert_eq!(0, mail.find("cafe-1", "Proton", true).await.unwrap().0.len());
 }
 
 #[tokio::test]
@@ -297,9 +337,20 @@ async fn you_talk_about_an_email_and_a_failed_draft_waits() {
     thunderbird.open().await;
     let world =
         World::with(|_| format!("[mail.School]\nkind = 'thunderbird'\naddress = 'me@school.example'\nsocket = '{}'\n", thunderbird.socket.display())).await;
+    // The first fact makes Thoughty's own notebook, but only when you approve it. Then every chat knows it.
+    let kim = json!({ "notebook": "thoughtys-brain.org", "title": "Prof. Kim", "tags": ["person"], "body": "Teaches history" });
+    world.model_calls(&[("create_entry", kim)]);
+    let state = world.say("Prof. Kim teaches history").await;
+    assert_eq!(1, state.chat.open_cards().count());
+    assert!(!world.replies.lock().unwrap().1.last().unwrap()["messages"][0].to_string().contains("Teaches history"));
+    world.act(World::approve(&[1])).await;
+    let brain = String::from_utf8(world.remote("thoughtys-brain.org")).unwrap();
+    assert!(brain.starts_with("#+title: Thoughty's Brain\n\n* Prof. Kim ") && brain.ends_with(" :person:\nTeaches history\n"), "{brain}");
+    world.act(Act::NewChat).await;
     world.model_calls(&[("find_mail", json!({ "query": "essay" }))]);
     let state = world.say("Any news about the essay?").await;
     let found = &state.chat.messages.iter().find(|m| m.call_id.is_some()).unwrap().text;
+    assert!(world.replies.lock().unwrap().1.last().unwrap()["messages"][0].to_string().contains("* Prof. Kim (person)\\nTeaches history"));
     let id = found.split(['[', ']']).nth(1).unwrap().to_owned();
     world.model_calls(&[
         ("read_mail", json!({ "id": id })),
@@ -342,34 +393,70 @@ async fn you_sign_in_from_the_app_through_a_page_that_closes() {
     use tokio_tungstenite::tungstenite::Message;
 
     let folder = tempfile::tempdir().unwrap();
-    let program = folder.path().join("proton");
-    // Asks a question, and says the answer back.
-    let listener = tokio::net::UnixListener::bind(&program).unwrap();
+    let at = |name: &str| folder.path().join(name);
+    // Shows the same bytes as Proton Mail Bridge. With one account, `delete` means that one, whatever name it gets.
+    let (listener, accounts) = (tokio::net::UnixListener::bind(at("proton")).unwrap(), at("accounts"));
+    let removed = accounts.clone();
     tokio::spawn(async move {
         while let Ok((mut stream, _)) = listener.accept().await {
-            stream.write_all(b"Username: ").await.unwrap();
-            let mut answer = [0; 64];
-            let n = stream.read(&mut answer).await.unwrap();
-            _ = stream.write_all(&answer[..n]).await;
+            let removed = removed.clone();
+            tokio::spawn(async move {
+                let prompt = "\x1b[J\x1b[2K\r>>>  \x08";
+                stream.write_all(prompt.as_bytes()).await.unwrap();
+                let mut answer = [0; 64];
+                while let Ok(n @ 1..) = stream.read(&mut answer).await {
+                    let line = std::str::from_utf8(&answer[..n]).unwrap().trim_end();
+                    let next = match line {
+                        "exit" => break,
+                        "yes" => {
+                            std::fs::write(&removed, "No active accounts. Please add account to continue.\n").unwrap();
+                            prompt.to_owned()
+                        }
+                        _ if line.starts_with("delete ") => "Are you sure you want to \x1b[1mremove account me\x1b[0m? yes/no: ".to_owned(),
+                        _ => prompt.to_owned(),
+                    };
+                    let echo = format!("\x1b[J\x1b[2K\r>>> \x1b[J\x1b[2K\r>>> {line}\r\n{next}");
+                    _ = stream.write_all(echo.as_bytes()).await;
+                }
+            });
         }
     });
-    let world = World::with(|dir| {
+    let world = World::with(|_| {
+        let [folder, proton, accounts, progress] = ["", "proton", "accounts", "progress"].map(|n| at(n).display().to_string());
         format!(
-            "novnc = '{}'\n[mail.Proton]\nkind = 'imap'\naddress = 'me@proton.example'\npasswordFile = '{}'\n[signIn]\nProton.text = '{}'\n",
-            dir.display(),
-            dir.join("not-yet").display(),
-            program.display()
+            "novnc = '{folder}'\n[mail.Own]\nkind = 'proton'\naddress = 'Me@proton.example'\n
+[programs.proton]\nquestions = '{proton}'\naccounts = '{accounts}'\nprogress = '{progress}'\nport = 1\n"
         )
     })
     .await;
-    let state = world.runner.state().await;
-    assert!(state.mail[0].can_sign_in && state.mail[0].address == "me@proton.example");
+    // Bridge starts, and tells its accounts later. While it gets the newest email, the server doesn't read a part of it.
+    let list = "# : account              (status         , address mode   )\n0 : me                   (connected      , combined       )\n\n";
+    let info = "Configuration for me@proton.example\nPassword:  a word\n";
+    let sync = |event: &str| std::fs::write(at("progress"), format!("event=\"Sync{event}\"\n")).unwrap();
+    let look = async || {
+        world.runner.look_at_programs().await;
+        world.runner.state().await
+    };
+    let state = look().await;
+    assert!(state.mail.is_empty() && !state.programs[0].is_ready);
+    std::fs::write(&accounts, format!("{list}{info}")).unwrap();
+    sync("Progress: UserID: a, Progress: 0.02, Elapsed: 1.0s, Remaining: 90.0s");
+    let state = look().await;
+    assert_eq!((Download::Running { percent: 2, minutes: Some(2) }, 0), (state.programs[0].download, state.running));
+    assert_eq!(("Own", "me@proton.example"), (state.mail[0].name.as_str(), state.mail[0].address.as_str()));
+    sync("Finished: UserID: a");
+    look().await;
+    let state = world.until("the server looks for email", |s| s.running == 0 && !s.mail[0].problem.is_empty()).await;
+    assert!(state.mail[0].problem.contains("can't reach 127.0.0.1:1"), "{:?}", state.mail);
+    // A page that you leave may have solved the problem.
+    world.runner.signed_in().await;
+    assert!(world.runner.state().await.mail[0].problem.is_empty());
 
     let client = reqwest::Client::new();
     let open = async |name: &str, token: &str| client.post(format!("{}/v1/sign-in/{name}", world.address)).bearer_auth(token).send().await.unwrap();
-    assert_eq!((401, 404), (open("Proton", "a guess").await.status().as_u16(), open("Other", TOKEN).await.status().as_u16()));
+    assert_eq!((401, 400), (open("proton", "a guess").await.status().as_u16(), open("Other", TOKEN).await.status().as_u16()));
     let path = async || {
-        let answer: Value = serde_json::from_str(&open("Proton", TOKEN).await.text().await.unwrap()).unwrap();
+        let answer: Value = serde_json::from_str(&open("proton", TOKEN).await.text().await.unwrap()).unwrap();
         answer["path"].as_str().unwrap().to_owned()
     };
     let (first, host) = (path().await, world.address.replace("http", "ws"));
@@ -377,9 +464,9 @@ async fn you_sign_in_from_the_app_through_a_page_that_closes() {
     assert_eq!((200, 200, 404), (status(&first).await, status(&format!("{first}text.js")).await, status(&format!("/sign-in/{}/", "0".repeat(64))).await));
 
     let (mut socket, _) = connect_async(format!("{host}{first}socket")).await.unwrap();
-    assert_eq!("Username: ", String::from_utf8(socket.next().await.unwrap().unwrap().into_data().to_vec()).unwrap());
+    assert!(String::from_utf8(socket.next().await.unwrap().unwrap().into_data().to_vec()).unwrap().contains(">>>"));
     socket.send(Message::text("me\n")).await.unwrap();
-    assert_eq!("me\n", String::from_utf8(socket.next().await.unwrap().unwrap().into_data().to_vec()).unwrap());
+    assert!(String::from_utf8(socket.next().await.unwrap().unwrap().into_data().to_vec()).unwrap().contains(">>> me\r\n"));
 
     // A second sign-in closes the page of the first.
     let (mut socket, _) = connect_async(format!("{host}{first}socket")).await.unwrap();
@@ -387,4 +474,13 @@ async fn you_sign_in_from_the_app_through_a_page_that_closes() {
     path().await;
     assert!(socket.next().await.unwrap().unwrap().is_close());
     assert!(status(&first).await == 404 && connect_async(format!("{host}{first}socket")).await.is_err());
+
+    // Bridge would take another account than the one you mean, so the server says no.
+    std::fs::write(&accounts, format!("{}{info}", list.replace(": me ", ": other"))).unwrap();
+    look().await;
+    let (code, text) = world.post(Act::SignOut { account: "Own".into() }).await;
+    assert!(code == 502 && text.contains("doesn't know the account other"), "{text}");
+    std::fs::write(&accounts, format!("{list}{info}")).unwrap();
+    look().await;
+    assert!(world.act(Act::SignOut { account: "Own".into() }).await.mail.is_empty() && look().await.mail.is_empty());
 }

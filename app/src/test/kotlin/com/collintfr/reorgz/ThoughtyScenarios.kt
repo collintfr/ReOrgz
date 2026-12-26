@@ -1,6 +1,7 @@
 package com.collintfr.reorgz
 
 import android.app.NotificationManager
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import com.collintfr.orgzly.*
@@ -102,6 +103,18 @@ class ThoughtyScenarios : Scenario() {
         says("""{"results":[${result("draft", "\"text\":\"Yes, on Friday.\"")}]}""")
         screen.runOnIdle { ui.root(Place.Services) }
         see("me@school.example")
+        // Proton Mail Bridge starts, and then gets the old email.
+        see("Proton Mail is starting on your server")
+        proton(0.42)
+        see("Getting your email: 42%, about 3 minutes left")
+        see("Open Thunderbird")
+        picture("email-getting")
+        proton(1.0)
+        see("Your server has all your email")
+        scrollTo("Sign out")
+        tap("Sign out")
+        see("Sign out of me@proton.example?")
+        tap("Cancel")
         scrollTo("Check email now")
         tap("Check email now")
         until("No email chat") { state.chats.any { it.kind == ChatKind.MAIL && it.waiting == 1 } }
@@ -112,9 +125,14 @@ class ThoughtyScenarios : Scenario() {
 
         screen.runOnIdle { ui.root(Place.Thoughty) }
         tapIcon("Past chats")
-        see("Email")
+        see("Email: School")
         tap("1 thing waits for you")
         see("New draft")
+        // The chat shows what the server did.
+        scrollTo("Looked in 2 places")
+        tap("Looked in 2 places")
+        see("Looked for new email")
+        see("Read Essay")
         listOf("Prof. Kim, \"Essay\": The professor asks for Friday.", "Re: Essay", "To: Prof. Kim <kim@school.example>").forEach { see(it) }
         picture("email-draft")
         retype("Yes, on Friday.", "Yes, I hand it in on Friday.")
@@ -166,6 +184,27 @@ class ThoughtyScenarios : Scenario() {
             tapIcon("Try again")
             see("Still nothing to do.")
             assertTrue(!sees("No alarm then."))
+
+            // While Thoughty writes a long answer, the end of the chat goes down until the screen is full, and never jumps back.
+            saysSlowly((1..150).joinToString(" ") { "word$it" })
+            say("Tell me more")
+            val thinking = { screen.onAllNodesWithText("Thoughty is thinking…").fetchSemanticsNodes().map { it.boundsInRoot.bottom } }
+            until("Thoughty doesn't think") { thinking().isNotEmpty() }
+            screen.waitForIdle()
+            picture("chat-thinking")
+            screen.mainClock.autoAdvance = false
+            val ends = mutableListOf<Float>()
+            for (i in 1..1500) {
+                Thread.sleep(4)
+                screen.mainClock.advanceTimeByFrame()
+                val at = thinking()
+                if (at.isEmpty()) break
+                ends += at
+            }
+            screen.mainClock.autoAdvance = true
+            assertTrue(ends.size > 50, "Only ${ends.size} frames")
+            assertEquals(ends.sorted(), ends, "The chat jumps")
+            until("The answer isn't there") { sees("word150") }
         }
     }
 

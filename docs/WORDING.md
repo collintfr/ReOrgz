@@ -25,6 +25,7 @@ one thing has the same name on every screen.
 | Draft | An email that waits in your drafts folder. Only you can send it. |
 | Follow-up | A task to check later that somebody answered |
 | Thoughty | The agent. Never "the AI" or "the assistant". |
+| Thoughty's Brain | The notebook where Thoughty keeps people and facts about your life |
 | Suggestion | A change that Thoughty wants to make. You approve or reject it. |
 | Review | A regular look over your notes by Thoughty |
 | Card | The box that shows a suggestion or a question |

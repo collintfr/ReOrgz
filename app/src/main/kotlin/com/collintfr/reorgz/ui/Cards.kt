@@ -1,8 +1,6 @@
 package com.collintfr.reorgz.ui
 
 import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -36,7 +34,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -46,8 +43,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -74,22 +69,13 @@ private fun titleOf(c: Change): String = plain(Document.parse(c.after.ifEmpty { 
 /** An old and a new value. For a new note, both are the same. */
 private data class Values(val old: String, val new: String)
 
-/** A rounded card with Thoughty's color at its edge. A new card lights up for a moment. */
+/** A rounded card with Thoughty's color at its edge. */
 @Composable
-private fun CardFrame(isNew: Boolean, content: @Composable ColumnScope.() -> Unit) {
+private fun CardFrame(content: @Composable ColumnScope.() -> Unit) {
     val marks = LocalMarks.current
     Surface(
-        Modifier.fillMaxWidth().flash(isNew), RoundedCornerShape(20.dp), MaterialTheme.colorScheme.surfaceContainerLow, border = BorderStroke(1.5.dp, marks.thoughty),
+        Modifier.fillMaxWidth(), RoundedCornerShape(20.dp), MaterialTheme.colorScheme.surfaceContainerLow, border = BorderStroke(1.5.dp, marks.thoughty),
     ) { Column(Modifier.padding(16.dp), Arrangement.spacedBy(10.dp), content = content) }
-}
-
-/** Shows the "new" color behind something, and then fades it out. */
-@Composable
-fun Modifier.flash(isNew: Boolean): Modifier {
-    val fade = remember { Animatable(if (isNew) 0.35f else 0f) }
-    LaunchedEffect(Unit) { fade.animateTo(0f, tween(1800)) }
-    val color = LocalMarks.current.fresh
-    return drawWithContent { drawContent(); if (fade.value > 0.01f) drawRoundRect(color.copy(alpha = fade.value), cornerRadius = CornerRadius(20.dp.toPx())) }
 }
 
 /** What happened to a suggestion or a question, in one quiet line. */
@@ -111,7 +97,7 @@ fun ClosedCard(c: Card) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun QuestionCard(card: Card, isNew: Boolean, onAnswer: (String) -> Unit) = CardFrame(isNew) {
+fun QuestionCard(card: Card, onAnswer: (String) -> Unit) = CardFrame {
     var text by rememberSaveable(card.id) { mutableStateOf("") }
     Text(card.question.orEmpty(), style = MaterialTheme.typography.titleMedium)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { (card.asks as Asks.Question).choices.forEach { c -> OutlinedButton({ onAnswer(c) }) { Text(c) } } }
@@ -121,7 +107,7 @@ fun QuestionCard(card: Card, isNew: Boolean, onAnswer: (String) -> Unit) = CardF
 
 /** A scheduled task that Thoughty suggests. It starts to run only after the user approves it. */
 @Composable
-fun TaskCard(card: Card, isNew: Boolean, send: (Act) -> Unit) = CardFrame(isNew) {
+fun TaskCard(card: Card, send: (Act) -> Unit) = CardFrame {
     val change = card.task!!
     val color = if (change.removes) MaterialTheme.colorScheme.error else LocalMarks.current.thoughty
     Text(stringResource(if (change.removes) R.string.task_remove else if (change.replaces) R.string.task_change else R.string.task_new), color = color, style = MaterialTheme.typography.titleSmall)
@@ -139,7 +125,7 @@ fun TaskCard(card: Card, isNew: Boolean, send: (Act) -> Unit) = CardFrame(isNew)
 
 /** Every suggestion from one turn. Nothing changes until the user approves it. */
 @Composable
-fun BatchCard(cards: List<Card>, isNew: Boolean, send: (Act) -> Unit) = CardFrame(isNew) {
+fun BatchCard(cards: List<Card>, send: (Act) -> Unit) = CardFrame {
     var off by rememberSaveable { mutableStateOf(emptyList<Int>()) }
     val edits = remember { mutableStateMapOf<Int, String>() }
     val on = cards.filter { it.id !in off }

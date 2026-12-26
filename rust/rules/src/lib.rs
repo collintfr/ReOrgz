@@ -15,6 +15,7 @@ pub mod notebook;
 pub mod objects;
 #[cfg(feature = "phone")]
 mod phone;
+pub mod programs;
 pub mod recent;
 pub mod recognition;
 pub mod ringing;

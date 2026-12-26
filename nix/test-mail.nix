@@ -156,10 +156,13 @@ in
     # The locked-down service reads both accounts too, and not only root.
     api = "curl -sS -H 'Authorization: Bearer a-token-that-is-long-enough' -H 'Content-Type: application/json' http://127.0.0.1:8630/v1"
     machine.succeed(f"{api}/act -d '{json.dumps({'do': 'checkMail'})}'")
-    machine.wait_until_succeeds(f"{api}/state | jq -e '[.mail[] | .last != null and .problem == \"\"] | sort == [false, true, true]'", timeout=120)
+    machine.wait_until_succeeds(f"{api}/state | jq -e '[.mail[] | .last != null and .problem == \"\"] == [true, true]'", timeout=120)
 
     assert ask({"ask": "find", "words": "essay", "most": 5})["answer"][0]["id"] == "essay@example.com"
-    assert "Is it done?" in ask({"ask": "read", "email": "essay@example.com"})["answer"][0]["text"]
+    assert not ask({"ask": "find", "words": "essay", "most": 5})["answer"][0]["isRead"]
+    assert len(ask({"ask": "find", "words": "essay", "unread": True, "most": 5})["answer"]) == 1
+    opened = ask({"ask": "read", "email": "essay@example.com"})["answer"]
+    assert "Is it done?" in opened["parts"][0]["text"] and not opened["isRead"]
     assert ask({"ask": "reply", "email": "essay@example.com", "text": "Yes."})["answer"]
     machine.wait_until_succeeds("grep -r 'In-Reply-To: <essay@example.com>' /srv/mail/box/.Drafts", timeout=60)
     assert "problem" in ask({"ask": "delete", "email": "essay@example.com"})
@@ -174,12 +177,15 @@ in
         return machine.succeed(f"{typed} | timeout {wait} websocat -b --no-close ws://127.0.0.1:8630{path}socket | tr -cd '[:print:]' || true")
 
 
-    assert "RFB 003" in sign_in("School", "sleep 5", 8)
-    said = sign_in("Proton", "(sleep 60; echo login; sleep 10; echo nobody; sleep 10)", 85)
+    assert "RFB 003" in sign_in("thunderbird", "sleep 5", 8)
+    said = sign_in("proton", "(sleep 60; echo login; sleep 10; echo nobody; sleep 10)", 85)
     assert "Username: nobody" in said and "Password:" in said, said[-300:]
     machine.succeed("curl -sf http://127.0.0.1:8630/novnc/core/rfb.js | grep RFB")
     machine.wait_until_succeeds("systemctl is-active reorgz-proton.service", timeout=120)
-    machine.fail("ls /run/reorgz-bridge/proton-password")
+    # Nobody signed in there, and the server knows. It found the account in Thunderbird by itself.
+    machine.wait_until_succeeds("grep 'No active accounts' /run/reorgz-bridge/proton-accounts", timeout=180)
+    machine.succeed("test \"$(stat -c '%a %G' /run/reorgz-bridge/proton-accounts)\" = '640 reorgz-bridge'")
+    machine.wait_until_succeeds(f"{api}/state | jq -e '(.programs | length) == 2 and all(.programs[]; .is_ready) and ([.mail[].name] | sort) == [\"Other\", \"School\"]'", timeout=120)
 
     # The server has no web browser, so Thunderbird opens Microsoft's sign-in page in its own window.
     machine.succeed("systemctl stop reorgz-thunderbird")
