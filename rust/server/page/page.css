@@ -1,0 +1,12 @@
+:root { color-scheme: light dark; font: 16px/1.4 system-ui, sans-serif; }
+* { box-sizing: border-box; }
+body { margin: 0; height: 100dvh; display: flex; flex-direction: column; background: Canvas; color: CanvasText; }
+#view { flex: 1; min-height: 0; overflow: hidden; background: #333; }
+#lines { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 12px; white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.4 ui-monospace, monospace; }
+form, .keys { display: flex; gap: 8px; padding: 8px; flex-wrap: wrap; }
+input[type=text], input[type=password] { flex: 1; min-width: 0; font: inherit; padding: 10px; border: 1px solid GrayText; border-radius: 8px; }
+button { font: inherit; padding: 10px 14px; border: 1px solid GrayText; border-radius: 8px; background: ButtonFace; color: ButtonText; }
+button[aria-pressed=true] { background: Highlight; color: HighlightText; }
+.keys { padding-top: 0; }
+#news { margin: 0; padding: 8px 12px 0; }
+#news:empty { display: none; }

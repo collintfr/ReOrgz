@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::mail::{Account, Accounts, Mailbox};
 use crate::model::Model;
+use crate::sign_in::{SignIns, Way};
 
 /// A shorter one is too easy to guess.
 const LEAST_TOKEN: usize = 24;
@@ -31,6 +32,12 @@ pub struct Config {
     /// The email accounts that Thoughty may read, each with a name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub mail: BTreeMap<String, Mailbox>,
+    /// How to sign in to an email account from the app, for each account that this server runs itself.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub sign_in: BTreeMap<String, Way>,
+    /// The folder of noVNC, which shows a hidden screen in the app.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub novnc: Option<PathBuf>,
     /// Thoughty's settings. docs/SERVER.md lists them. Each one is optional.
     #[serde(default)]
     pub thoughty: toml::Table,
@@ -85,9 +92,13 @@ impl Config {
         Model::new(&settings.url, &settings.model, key)
     }
 
-    pub fn mail(&self) -> Result<Accounts> {
-        let account = |(name, mailbox): (&String, &Mailbox)| Account::new(name, mailbox).with_context(|| format!("can't use the email account {name}"));
-        Ok(Accounts(self.mail.iter().map(account).collect::<Result<_>>()?))
+    pub fn mail(&self) -> Accounts {
+        let account = |(name, mailbox): (&String, &Mailbox)| Account::new(name, mailbox, self.sign_in.contains_key(name));
+        Accounts(self.mail.iter().map(account).collect())
+    }
+
+    pub fn sign_ins(&self) -> SignIns {
+        SignIns::new(self.sign_in.clone(), self.novnc.clone().unwrap_or_default())
     }
 
     pub fn thoughty(&self) -> Result<Settings> {

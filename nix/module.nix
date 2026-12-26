@@ -13,12 +13,20 @@ let
   } // lib.mapAttrs' (name: account: lib.nameValuePair "mail-${name}" account.passwordFile)
     (lib.filterAttrs (_: account: account.passwordFile != null) cfg.mail);
   mail = lib.mapAttrs (name: account:
-    lib.filterAttrs (_: value: value != null) (removeAttrs account [ "passwordFile" ]) // secret "mail-${name}" { passwordFile = at "mail-${name}"; }) cfg.mail;
+    lib.filterAttrs (_: value: value != null) (removeAttrs account [ "passwordFile" ])
+      // lib.optionalAttrs (account.kind == "proton") { kind = "imap"; passwordFile = "/run/reorgz-bridge/proton-password"; }
+      // secret "mail-${name}" { passwordFile = at "mail-${name}"; }) cfg.mail;
   secret = name: lib.optionalAttrs (secrets ? ${name});
   at = name: "/run/credentials/reorgz.service/${name}";
   settings = toml.generate "reorgz.toml" ({
     inherit (cfg) listen thoughty;
     inherit mail;
+    # The app shows these to sign in.
+    signIn = lib.concatMapAttrs (name: account: {
+      proton = { ${name}.text = "/run/reorgz-bridge/proton"; };
+      thunderbird = lib.optionalAttrs (account.socket == null) { ${name}.screen = "/run/reorgz-mail/screen"; };
+    }.${account.kind} or { }) cfg.mail;
+    novnc = "${pkgs.novnc}/share/webapps/novnc";
     data = "/var/lib/reorgz";
     tokenFile = at "token";
     git = { inherit (cfg.git) url branch; }
@@ -39,7 +47,6 @@ in
   imports = [ (import ./mail.nix tools) ];
 
   options.services.reorgz = {
-    protonSignIn = lib.mkOption { type = lib.types.nullOr lib.types.path; default = null; internal = true; };
     enable = lib.mkEnableOption "Thoughty, the agent of ReOrgz";
     package = lib.mkOption {
       type = lib.types.package;
@@ -81,23 +88,23 @@ in
       type = lib.types.attrsOf (lib.types.submodule {
         options = {
           kind = lib.mkOption {
-            type = lib.types.enum [ "thunderbird" "imap" ];
-            description = "Where the server reads this account: in Thunderbird, or over IMAP, which Proton Mail Bridge offers.";
+            type = lib.types.enum [ "thunderbird" "proton" "imap" ];
+            description = "Where the server reads this account: in Thunderbird, in Proton Mail Bridge, or from another IMAP server. This module runs the first two.";
           };
           address = lib.mkOption {
             type = lib.types.str;
             example = "me@example.com";
             description = "Your own email address.";
           };
-          passwordFile = file "A file with the IMAP password. An IMAP account needs one, and Thunderbird keeps its own.";
+          passwordFile = file "A file with the IMAP password. Only an IMAP account needs one.";
           socket = maybe lib.types.str "The socket file of a Thunderbird that you run yourself. Without one, this module runs Thunderbird.";
           host = maybe lib.types.str "The IMAP server. Without one, it is this machine.";
-          port = maybe lib.types.port "The port of the IMAP server. Without one, it is 1143, which Proton Mail Bridge uses.";
+          port = maybe lib.types.port "The port of the IMAP server. Without one, it is 1143.";
           user = maybe lib.types.str "The name to sign in with, if it isn't the address.";
         };
       });
       default = { };
-      example = { Proton = { kind = "imap"; address = "me@example.com"; passwordFile = "/var/secrets/proton"; }; };
+      example = { Proton = { kind = "proton"; address = "me@example.com"; }; };
       description = "The email accounts that Thoughty may read, each with a name. It can save drafts there, but it can't send, move or delete email.";
     };
     thoughty = lib.mkOption {
@@ -129,16 +136,14 @@ in
       }
       {
         assertion = (account.kind == "imap") == (account.passwordFile != null);
-        message = "services.reorgz.mail.${name}: an IMAP account needs a passwordFile, and a Thunderbird account has none.";
+        message = "services.reorgz.mail.${name}: an IMAP account needs a passwordFile, and no other kind has one.";
       }
     ]) cfg.mail);
-    # `sudo reorgz check` tries the settings, and `sudo reorgz pair` connects the app. `sudo reorgz proton` opens
-    # Proton Mail Bridge.
+    # `sudo reorgz check` tries the settings, and `sudo reorgz pair` connects the app.
     environment.systemPackages = [
       (pkgs.writeShellScriptBin "reorgz" ''
         case "''${1-}" in
           check | pair) ;;
-          ${lib.optionalString (cfg.protonSignIn != null) "proton) exec ${cfg.protonSignIn} ;;"}
           *) echo "Use: sudo reorgz check, or: sudo reorgz pair" >&2; exit 2 ;;
         esac
         exec ${lib.getExe cfg.package} "$1" ${settings} "''${@:2}"

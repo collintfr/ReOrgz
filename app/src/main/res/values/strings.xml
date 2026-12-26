@@ -711,6 +711,12 @@
     <string name="did_mail">Searched your email for \"%1$s\"</string>
     <string name="doing_email">Reading an email</string>
     <string name="did_email">Read an email</string>
+    <string name="services">Services</string>
+    <string name="services_about">Email accounts on your server</string>
+    <string name="no_accounts">Your server has no email accounts yet. Add one to the server\'s settings first. Then you can sign in to it here.</string>
+    <string name="sign_in">Sign in</string>
+    <string name="looks_soon">Your server looks for email in about a minute.</string>
+    <string name="sign_in_to">Sign in to %1$s</string>
     <string name="mail_chats">Email</string>
     <string name="email_about">Your server looks for new email. Thoughty reads it, suggests notes, and saves drafts in your mailbox. Your notes don\'t change until you approve it, and only you can send an email.</string>
     <string name="email_checked">Last check: %1$s</string>

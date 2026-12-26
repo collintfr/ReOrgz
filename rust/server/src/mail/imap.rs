@@ -1,6 +1,7 @@
 //! Reads a mailbox over IMAP. Proton Mail Bridge offers one on the same machine.
 
 use std::net::IpAddr;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -20,6 +21,8 @@ use tokio_rustls::rustls::crypto::{CryptoProvider, aws_lc_rs, verify_tls12_signa
 use tokio_rustls::rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use tokio_rustls::rustls::{DigitallySignedStruct, Error, SignatureScheme};
 
+use crate::config::secret;
+
 use super::{MOST_FOUND, local, moment};
 
 const MOST: usize = 200;
@@ -32,7 +35,8 @@ const SAFE_PORT: u16 = 993;
 pub struct Imap {
     pub address: String,
     pub user: String,
-    pub password: String,
+    /// Proton Mail Bridge can write this one later, so read it each time.
+    pub password_file: PathBuf,
     pub host: String,
     pub port: u16,
 }
@@ -115,7 +119,8 @@ impl Imap {
         if self.port == SAFE_PORT {
             client.read_response().await?.context("the mail server hung up")?;
         }
-        client.login(&self.user, &self.password).await.map_err(|(e, _)| anyhow!("can't sign in as {}: {e}", self.user))
+        let password = secret(&self.password_file).context("the server has no password for this account yet. Sign in to it")?;
+        client.login(&self.user, &password).await.map_err(|(e, _)| anyhow!("can't sign in as {}: {e}", self.user))
     }
 
     /// The headers of the mail that a search finds, newest first.

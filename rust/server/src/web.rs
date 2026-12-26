@@ -2,9 +2,10 @@
 
 use std::convert::Infallible;
 use std::sync::Arc;
+use std::time::Duration;
 
 use anyhow::Result;
-use axum::extract::{Request, State as Shared};
+use axum::extract::{Path, Request, State as Shared};
 use axum::http::{StatusCode, header};
 use axum::middleware::{Next, from_fn_with_state};
 use axum::response::sse::{Event, KeepAlive, Sse};
@@ -18,15 +19,21 @@ use subtle::ConstantTimeEq;
 use tokio::sync::broadcast::error::RecvError;
 
 use crate::runner::{News, Runner};
+use crate::sign_in::SignIns;
 
-pub fn routes(runner: Arc<Runner>, token: String) -> Router {
+pub fn routes(runner: Arc<Runner>, token: String, sign_ins: SignIns) -> Router {
+    tokio::spawn(look_after_sign_in(runner.clone(), sign_ins.clone()));
+    let own = Router::new().route("/v1/sign-in/{account}", post(sign_in)).with_state(sign_ins.clone());
     Router::new()
         .route("/v1/state", get(state))
         .route("/v1/live", get(live))
         .route("/v1/act", post(act))
         .route("/v1/phone", put(phone))
         .with_state(runner)
+        .merge(own)
+        .fallback(async || problem(StatusCode::NOT_FOUND, "The server doesn't know this address."))
         .layer(from_fn_with_state(Arc::<str>::from(token), check))
+        .merge(sign_ins.routes())
 }
 
 /// Lets a request through only with the right token.
@@ -61,6 +68,23 @@ async fn act(Shared(runner): Shared<Arc<Runner>>, Json(act): Json<Act>) -> Respo
 
 async fn phone(Shared(runner): Shared<Arc<Runner>>, Json(phone): Json<Phone>) -> Response {
     answer(runner.set_phone(phone).await)
+}
+
+/// Reads the email soon after a sign-in. The email program starts again first, which takes a while.
+async fn look_after_sign_in(runner: Arc<Runner>, sign_ins: SignIns) {
+    loop {
+        sign_ins.left().await;
+        tokio::time::sleep(Duration::from_secs(45)).await;
+        _ = runner.act(Act::CheckMail).await;
+    }
+}
+
+/// Opens the page where the user signs in to an email account.
+async fn sign_in(Shared(sign_ins): Shared<SignIns>, Path(account): Path<String>) -> Response {
+    match sign_ins.open(&account) {
+        Ok(path) => Json(json!({ "path": path })).into_response(),
+        Err(e) => problem(StatusCode::NOT_FOUND, &e.to_string()),
+    }
 }
 
 fn event(news: &News) -> Event {

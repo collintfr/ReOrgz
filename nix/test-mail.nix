@@ -83,7 +83,7 @@ in
   nodes.machine = {
     imports = [ module ];
     virtualisation = { memorySize = 3072; cores = 2; };
-    environment.systemPackages = [ pkgs.xdotool pkgs.socat pkgs.curl pkgs.jq ];
+    environment.systemPackages = [ pkgs.xdotool pkgs.socat pkgs.curl pkgs.jq pkgs.websocat ];
     systemd.services.dovecot-test = { wantedBy = [ "multi-user.target" ]; serviceConfig.ExecStart = "${pkgs.dovecot}/bin/dovecot -F -c ${dovecot}"; };
     systemd.tmpfiles.rules = [
       "d /srv/mail 0755 nobody nogroup"
@@ -104,7 +104,7 @@ in
       thoughty.model = "none";
       mail.School = { kind = "thunderbird"; address = "me@example.com"; };
       mail.Other = { kind = "imap"; address = "me@example.com"; port = 993; passwordFile = "/etc/mail-secret"; };
-      protonBridge.enable = true;
+      mail.Proton = { kind = "proton"; address = "me@proton.example"; };
     };
     environment.etc.mail-secret.text = "secret";
     environment.etc.reorgz-token.text = "a-token-that-is-long-enough";
@@ -141,7 +141,7 @@ in
     # The locked-down service reads both accounts too, and not only root.
     api = "curl -sS -H 'Authorization: Bearer a-token-that-is-long-enough' -H 'Content-Type: application/json' http://127.0.0.1:8630/v1"
     machine.succeed(f"{api}/act -d '{json.dumps({'do': 'checkMail'})}'")
-    machine.wait_until_succeeds(f"{api}/state | jq -e '[.mail[] | .last != null and .problem == \"\"] == [true, true]'", timeout=120)
+    machine.wait_until_succeeds(f"{api}/state | jq -e '[.mail[] | .last != null and .problem == \"\"] | sort == [false, true, true]'", timeout=120)
 
     assert ask({"ask": "find", "words": "essay", "most": 5})["answer"][0]["id"] == "essay@example.com"
     assert "Is it done?" in ask({"ask": "read", "email": "essay@example.com"})["answer"][0]["text"]
@@ -152,7 +152,18 @@ in
     # Proton Mail Bridge runs without a desktop, and keeps its key in its own password store.
     machine.wait_until_succeeds("find /var/lib/reorgz-mail/pass -name '*.gpg' | grep .", timeout=120)
     machine.succeed("systemctl is-active reorgz-proton.service")
-    assert "interactive shell" in machine.succeed("echo exit | timeout 120 reorgz proton 2>&1 | tee /dev/stderr")
-    machine.wait_for_unit("reorgz-proton.service")
+
+    # The app's page reaches the hidden screen, and Bridge's questions. Bridge starts again afterwards.
+    def sign_in(account, typed, wait):
+        path = json.loads(machine.succeed(f"{api}/sign-in/{account} -X POST"))["path"]
+        return machine.succeed(f"{typed} | timeout {wait} websocat -b --no-close ws://127.0.0.1:8630{path}socket | tr -cd '[:print:]' || true")
+
+
+    assert "RFB 003" in sign_in("School", "sleep 5", 8)
+    said = sign_in("Proton", "(sleep 60; echo login; sleep 10; echo nobody; sleep 10)", 85)
+    assert "Username: nobody" in said and "Password:" in said, said[-300:]
+    machine.succeed("curl -sf http://127.0.0.1:8630/novnc/core/rfb.js | grep -q RFB")
+    machine.wait_until_succeeds("systemctl is-active reorgz-proton.service", timeout=120)
+    machine.fail("ls /run/reorgz-bridge/proton-password")
   '';
 }

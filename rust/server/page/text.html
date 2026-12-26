@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+<title>Sign in</title>
+<link rel="stylesheet" href="page.css">
+<p id="news" role="status">Starting Proton Mail Bridge. This takes a few seconds.</p>
+<pre id="lines" aria-live="polite"></pre>
+<form id="form">
+  <input id="text" type="text" aria-label="Your answer" placeholder="Your answer" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+  <button>Send</button>
+</form>
+<div class="keys">
+  <button data-say="login">Sign in</button>
+  <button data-say="list">Show accounts</button>
+  <button data-say="exit">Finish</button>
+</div>
+<script type="module" src="text.js"></script>
+</html>

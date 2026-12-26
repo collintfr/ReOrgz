@@ -15,7 +15,6 @@ use serde::{Deserialize, Serialize};
 use self::imap::Imap;
 use self::thunderbird::Thunderbird;
 use crate::bridge::usual_socket;
-use crate::config::secret;
 
 const PATIENCE: Duration = Duration::from_secs(120);
 /// The most emails for one search.
@@ -67,6 +66,9 @@ enum Reach {
 pub struct Account {
     /// The name in the settings. Every email and draft carries it.
     pub name: String,
+    /// The user's own address.
+    pub address: String,
+    pub can_sign_in: bool,
     reach: Reach,
 }
 
@@ -76,14 +78,16 @@ async fn in_time<T>(work: impl Future<Output = Result<T>>) -> Result<T> {
 }
 
 impl Account {
-    pub fn new(name: &str, mailbox: &Mailbox) -> Result<Account> {
+    pub fn new(name: &str, mailbox: &Mailbox, can_sign_in: bool) -> Account {
+        let (Mailbox::Thunderbird { address, .. } | Mailbox::Imap { address, .. }) = mailbox;
+        let own = address.clone();
         let reach = match mailbox.clone() {
             Mailbox::Thunderbird { address, socket } => Reach::Thunderbird(Thunderbird { socket: socket.unwrap_or_else(usual_socket), address }),
             Mailbox::Imap { address, host, port, user, password_file } => {
-                Reach::Imap(Imap { user: user.unwrap_or_else(|| address.clone()), address, host, port, password: secret(&password_file)? })
+                Reach::Imap(Imap { user: user.unwrap_or_else(|| address.clone()), address, host, port, password_file })
             }
         };
-        Ok(Account { name: name.to_owned(), reach })
+        Account { name: name.to_owned(), address: own, can_sign_in, reach }
     }
 
     fn own(&self, emails: Vec<Email>) -> Vec<Email> {

@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+<title>Sign in</title>
+<link rel="stylesheet" href="page.css">
+<p id="news" role="status">Opening the window on your server.</p>
+<div id="view"></div>
+<form id="form">
+  <input id="text" type="text" aria-label="What to type" placeholder="Tap a box above, then type here" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+  <button>Type it</button>
+</form>
+<div class="keys">
+  <button id="near" aria-pressed="false">Zoom in</button>
+  <button id="move" aria-pressed="false" hidden>Move around</button>
+  <button id="hide" aria-pressed="false">Hide typing</button>
+  <button data-key="65293">Enter</button>
+  <button data-key="65289">Tab</button>
+  <button data-key="65288">Delete</button>
+</div>
+<script type="module" src="screen.js"></script>
+</html>

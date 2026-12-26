@@ -79,6 +79,17 @@ class PhoneTest {
         runBlocking { graph.thoughty.act(Act.Say("Which notebooks do I have?")) }
         until("Thoughty didn't answer: ${graph.thoughty.state.chat}", 20) { graph.thoughty.state.chat.messages.lastOrNull()?.text == "You have one notebook." }
         theTextBoxSitsOnTheKeyboard()
+        youSignInToEmail()
+    }
+
+    /** Only a phone has a real browser for the server's page. */
+    private fun youSignInToEmail() {
+        context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        phone.wait(Until.findObject(By.desc("Settings")), 10_000).click()
+        tap("Services")
+        tap("Sign in")
+        assertTrue(phone.wait(Until.hasObject(By.textContains("Choose Sign in, and answer")), 30_000), "The page didn't show the questions")
+        phone.pressBack()
     }
 
     /** The fast tests have no real keyboard, so only a phone can show a gap above it. */
