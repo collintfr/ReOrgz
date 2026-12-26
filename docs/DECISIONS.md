@@ -1160,4 +1160,4 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **What changes:** They are plain files that only root can read. If you install the server again without them, you add the new key to your Git server and scan the new code.
 - **Other option:** Require sops. It keeps secrets safely in your settings, but you still have to make them, and a key for sops too.
 - **To change it later:** Easy
-- **Status:** Needs your approval
+- **Status:** Approved
