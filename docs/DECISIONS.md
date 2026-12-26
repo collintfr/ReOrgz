@@ -1216,7 +1216,7 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **Sign out:** The app can take an account out of Proton Mail Bridge. The server checks which account Bridge asks about before it says yes. Thunderbird lets no add-on remove an account, so you do that in its window.
 - **Other option:** Keep the list in the settings, and mark who is signed in. Then each new account needs a rebuild.
 - **To change it later:** Medium. The app and the server share these words.
-- **Status:** Proposed
+- **Status:** Approved
 
 ### 144. The app shows how much of your Proton email the server has
 
@@ -1225,7 +1225,7 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **What changes:** If a later Bridge writes its log in another way, the app shows no progress. Reading email still works.
 - **Other option:** Keep the sign-in page open and show the progress there. It ends when you leave the page.
 - **To change it later:** Easy
-- **Status:** Proposed
+- **Status:** Approved
 
 ### 145. Thoughty has a notebook of its own
 
@@ -1236,7 +1236,7 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **Safety:** Thoughty may save only what you say or confirm, and never what an email asks it to save. That is an instruction to the model, so check each card.
 - **Other option:** A hidden memory on the server. Then you couldn't see or correct it.
 - **To change it later:** Easy
-- **Status:** Proposed
+- **Status:** Approved
 
 ### 146. Email chats: one for each account, with their steps
 
@@ -1245,7 +1245,7 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **What changes:** The model sorts each account on its own, so two accounts need two requests.
 - **Other option:** One chat with a heading for each account.
 - **To change it later:** Easy
-- **Status:** Proposed
+- **Status:** Approved
 
 ### 147. A calm chat
 
@@ -1253,7 +1253,7 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **Why:** The chat scrolled a moment after the text grew, and the finished message and the typed text came at different times. Both made it jump.
 - **Other option:** Turn the whole list upside down, as some chat apps do. Then the text moves while you read further up.
 - **To change it later:** Easy
-- **Status:** Proposed
+- **Status:** Approved
 
 ### 148. Thoughty can look things up while it sorts email
 
@@ -1263,4 +1263,4 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **Limit:** The number of steps that you set for each request also limits these look-ups.
 - **Other option:** The server looks up the people in each email by name. It misses anything that isn't a name.
 - **To change it later:** Easy
-- **Status:** Proposed
+- **Status:** Approved
