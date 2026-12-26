@@ -1126,7 +1126,7 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **What changes:** The email part moves out of Thoughty's settings. You still add accounts in the server's settings.
 - **Other option:** A sixth tab at the bottom. Six names don't fit on a narrow phone, and you need this screen rarely.
 - **To change it later:** Easy
-- **Status:** Needs your approval
+- **Status:** Approved
 
 ### 134. You sign in through a page of your server
 
@@ -1135,7 +1135,7 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **What changes:** The server program can now reach Thunderbird's window at any time. Someone who has your server's token can open that page, and then read and send email in Thunderbird. Before, the token gave no way to send email. Your passwords cross your private network without more encryption than the network gives.
 - **Other option:** Keep SSH. It is safer against a stolen token, but you need a computer for each sign-in.
 - **To change it later:** Easy
-- **Status:** Needs your approval
+- **Status:** Approved
 
 ### 135. How the window gets into the app
 
@@ -1143,7 +1143,7 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **Why:** The app needs no new library, and the page also works in the browser of a computer.
 - **Other option:** A screen viewer inside the app. That adds a large library for something that you use rarely.
 - **To change it later:** Easy
-- **Status:** Needs your approval
+- **Status:** Approved
 
 ### 136. The password that Proton Mail Bridge makes
 
@@ -1151,4 +1151,4 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **Why:** You had to copy the password into a file by hand before.
 - **What changes:** The module keeps a copy that only the email programs, the server and root can read. An account with `kind = "imap"` and your own password file still works.
 - **To change it later:** Easy
-- **Status:** Needs your approval
+- **Status:** Approved
