@@ -1161,3 +1161,12 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **Other option:** Require sops. It keeps secrets safely in your settings, but you still have to make them, and a key for sops too.
 - **To change it later:** Easy
 - **Status:** Approved
+
+### 138. The server can keep the notes repository
+
+- **Choice:** On NixOS, `services.reorgz.git.host = true` makes the repository on the same machine, in `/srv/git`. The server gets in with its own key. You add only your phone's key.
+- **Why:** You have no Git server, and setting one up took a user, a service and two keys by hand.
+- **What changes:** You must turn on SSH yourself, because that can open a port on other networks. The service adds a user named `git`, whose keys open only Git. It is off unless you ask for it.
+- **Other option:** A full Git service such as Forgejo. It adds web pages and accounts that your notes don't need.
+- **To change it later:** Easy. It is a normal Git repository, so you can move it anywhere.
+- **Status:** Approved
