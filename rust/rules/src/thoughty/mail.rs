@@ -8,7 +8,7 @@ use orgzly::text::{is_blank, trim};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::agent::{Thoughty, brain, review_chat, stamp};
+use super::agent::{Thoughty, review_chat, stamp};
 use super::ids::{IdBook, hash};
 use super::tools::{self, Context, ToolResult};
 use super::wire::{self, Message, Role, ToolCall, visible};
@@ -373,16 +373,15 @@ fn outcome(result: &Value, email: &Email, thoughty: &Thoughty) -> Result<Outcome
 
 impl Thoughty<'_> {
     /// The instructions for sorting email.
-    pub fn mail_system(&self) -> String {
+    pub fn mail_system(&self, emails: &[Email]) -> String {
         let visible = self.visible();
         let about = |n: &&Notebook| {
             let titles: Vec<&str> = n.doc.entries().iter().filter(|e| e.level() == 1).map(|e| e.title()).filter(|t| !is_blank(t)).take(8).collect();
             format!("- {}: {}", n.name, titles.join(", "))
         };
         let books = homes(&visible).iter().map(about).collect::<Vec<_>>().join("\n");
-        let known = brain(&visible, self.settings)
-            .filter(|b| !b.is_empty())
-            .map_or_else(String::new, |b| format!("What you know about the user and other people:\n{b}\n\n"));
+        let known = tools::people(emails, &visible);
+        let known = if known.is_empty() { known } else { format!("What your own notebook says about people in these emails:\n{known}\n\n") };
         let days =
             (0..8).filter_map(|n| self.now.date.plus_days(n)).map(|d| format!("{} {d}", crate::alarms::DAYS[d.weekday()])).collect::<Vec<_>>().join(", ");
         format!(

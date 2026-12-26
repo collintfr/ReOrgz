@@ -337,12 +337,11 @@ async fn you_talk_about_an_email_and_a_failed_draft_waits() {
     thunderbird.open().await;
     let world =
         World::with(|_| format!("[mail.School]\nkind = 'thunderbird'\naddress = 'me@school.example'\nsocket = '{}'\n", thunderbird.socket.display())).await;
-    // The first fact makes Thoughty's own notebook, but only when you approve it. Then every chat knows it.
+    // The first fact makes Thoughty's own notebook, but only when you approve it.
     let kim = json!({ "notebook": "thoughtys-brain.org", "title": "Prof. Kim", "tags": ["person"], "body": "Teaches history" });
     world.model_calls(&[("create_entry", kim)]);
     let state = world.say("Prof. Kim teaches history").await;
     assert_eq!(1, state.chat.open_cards().count());
-    assert!(!world.replies.lock().unwrap().1.last().unwrap()["messages"][0].to_string().contains("Teaches history"));
     world.act(World::approve(&[1])).await;
     let brain = String::from_utf8(world.remote("thoughtys-brain.org")).unwrap();
     assert!(brain.starts_with("#+title: Thoughty's Brain\n\n* Prof. Kim ") && brain.ends_with(" :person:\nTeaches history\n"), "{brain}");
@@ -350,7 +349,6 @@ async fn you_talk_about_an_email_and_a_failed_draft_waits() {
     world.model_calls(&[("find_mail", json!({ "query": "essay" }))]);
     let state = world.say("Any news about the essay?").await;
     let found = &state.chat.messages.iter().find(|m| m.call_id.is_some()).unwrap().text;
-    assert!(world.replies.lock().unwrap().1.last().unwrap()["messages"][0].to_string().contains("* Prof. Kim (person)\\nTeaches history"));
     let id = found.split(['[', ']']).nth(1).unwrap().to_owned();
     world.model_calls(&[
         ("read_mail", json!({ "id": id })),

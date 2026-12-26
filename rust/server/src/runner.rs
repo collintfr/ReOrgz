@@ -600,7 +600,7 @@ impl Runner {
                 let (books, setup) = (with_brain(inner.notes.books().await?), inner.plans.setup());
                 drop(inner);
                 let thoughty = Thoughty { notebooks: &books, settings: &settings, now: now(), setup: &setup };
-                let call = Call { system: &thoughty.mail_system(), messages: &sorting.messages, tools: Tools::None, first_id: 0 };
+                let call = Call { system: &thoughty.mail_system(sorting.emails()), messages: &sorting.messages, tools: Tools::None, first_id: 0 };
                 match self.model.ask(&call, |_| {}).await {
                     Answer::Good(reply) if sorting.read(&reply.text, &thoughty) => break,
                     Answer::Good(_) => {}

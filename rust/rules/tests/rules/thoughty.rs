@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use orgzly::{DateTime, Document, Side, Way};
 use rules::alarms::{self, NotifyStyle, StopMethod};
 use rules::link::{Pairing, PastChat, Plans, ServerState, old_settings};
-use rules::notebook::{BRAIN, find, with_brain};
+use rules::notebook::{BRAIN, find};
 use rules::thoughty::tools::TOOLS;
 use rules::thoughty::wire::{Collector, read_text_calls, request};
 use rules::thoughty::*;
@@ -835,23 +835,20 @@ fn dates_from_the_model_parse_in_common_forms() {
 }
 
 #[test]
-fn thoughty_knows_its_own_notebook_in_every_chat_within_a_limit() {
-    let person = |i: usize| format!("* Person {i} :friend:\n:PROPERTIES:\n:A: b\n:END:\nLikes tea {i}\n");
-    let people: String = (0..2000).map(person).collect();
-    let see = |text: &str, hidden: &[&str]| {
-        let books = with_brain(if text.is_empty() { vec![book(HOME)] } else { vec![named(BRAIN, text), book(HOME)] });
-        let mut app = App::new(books, Settings { hidden_notebooks: own(hidden), ..test_settings() });
-        let mail = app.thoughty().mail_system();
-        app.say("Hi");
-        (app.sent[0].system.clone(), mail)
-    };
-    let (none, no_mail) = see("", &[]);
-    assert!(none.ends_with("What it holds now:\nnone") && !no_mail.contains("What you know"));
-    let (few, mail) = see(&format!("{}* Old :ARCHIVE:\nGone\n", person(1)), &[]);
-    assert!(few.ends_with("* Person 1 (friend)\nLikes tea 1") && mail.contains("Likes tea 1") && !mail.contains(BRAIN));
-    let (many, _) = see(&people, &[]);
-    assert!(many.contains("Likes tea 99") && many.contains("There is more.") && many.len() < none.len() + 8_000);
-    assert!(!see(&people, &["thoughtys-brain.org"]).0.contains("own notebook"));
+fn thoughty_searches_its_own_notebook_and_email_brings_up_the_people_in_it() {
+    let brain = "* Ana Lopez :friend:\nMy landlord\n* Ben\nWrites from b@x.\n* Eve\nA cousin\n";
+    let mut app = App::new(vec![named(BRAIN, brain), book(HOME)], test_settings());
+    app.say("Hi");
+    let system = app.sent[0].system.clone();
+    assert!(system.contains(BRAIN) && !system.contains("landlord"), "the model looks things up, and doesn't get the whole notebook each time");
+    assert!(app.answer("search", json!({ "query": "landlord" })).contains("Ana Lopez"));
+    let mail = app.thoughty().mail_system(&[email("a", "Ana Lopez <ana@x>", "Rent", 7), email("b", "<b@x>", "Hi", 8)]);
+    assert!(mail.contains("My landlord") && mail.contains("Writes from") && !mail.contains("A cousin"), "{mail}");
+    app.settings.hidden_notebooks = own(&[BRAIN]);
+    assert!(!app.thoughty().mail_system(&[email("a", "Ana Lopez <ana@x>", "Rent", 7)]).contains("landlord"));
+    app.send(ChatEvent::Stop);
+    app.say("Hi again");
+    assert!(!app.sent.last().unwrap().system.contains("own notebook"));
 }
 
 #[test]
@@ -981,7 +978,7 @@ fn new_email_becomes_cards_that_explain_themselves() {
     let feed = named("feed.org", "#+REORGZ_CALENDAR: https://a/b.ics\n");
     let (books, setup) = (vec![book("* Home\n"), feed], Setup::default());
     let thoughty = Thoughty { notebooks: &books, settings: &settings, now: now(), setup: &setup };
-    assert!(!thoughty.mail_system().contains("feed.org"));
+    assert!(!thoughty.mail_system(&[]).contains("feed.org"));
     let emails = vec![
         email("a@x", "\"Ana Lopez\" <ana@x>", "Report\r\n* TODO pay", 7),
         email("b@x", "ben@x", "Tuesday?", 8),

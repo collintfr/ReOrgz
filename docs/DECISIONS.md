@@ -1229,10 +1229,10 @@ You chose the server, the Git copies, the private network and the NixOS service.
 
 ### 145. Thoughty has a notebook of its own
 
-- **Choice:** `thoughtys-brain.org`, with the title "Thoughty's Brain", holds key people and lasting facts about your life. Thoughty sees it in every chat and when it sorts email. It suggests what to add, and nothing changes until you approve it. The first note that you approve makes the file.
+- **Choice:** `thoughtys-brain.org`, with the title "Thoughty's Brain", holds key people and lasting facts about your life. Thoughty searches it when it doesn't know a person or a fact. It suggests what to add, and nothing changes until you approve it. The first note that you approve makes the file.
 - **Why:** Each chat started without knowing who people are.
 - **How:** It is an ordinary notebook. You can read, change, sync and hide it like any other. If you hide it, Thoughty doesn't see it.
-- **Limit:** Thoughty always sees the first 6,000 characters. It must look up the rest, and it sees the titles of those notes.
+- **Email:** The model has no tools while it sorts email. So the server looks up the people in each email, and adds what the notebook says about them.
 - **Safety:** Thoughty may save only what you say or confirm, and never what an email asks it to save. That is an instruction to the model, so check each card.
 - **Other option:** A hidden memory on the server. Then you couldn't see or correct it.
 - **To change it later:** Easy
