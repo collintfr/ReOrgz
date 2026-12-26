@@ -77,6 +77,20 @@ let
       }
     }
   '';
+  # A mailbox that wants you to sign in on Microsoft's page, like a school's.
+  school = pkgs.writeText "school.py" ''
+    import socketserver
+
+
+    class Mailbox(socketserver.StreamRequestHandler):
+        def handle(self):
+            self.wfile.write(b"* OK [CAPABILITY IMAP4rev1 AUTH=XOAUTH2 SASL-IR] Hello\r\n")
+            for line in self.rfile:
+                self.wfile.write(b"* CAPABILITY IMAP4rev1 AUTH=XOAUTH2 SASL-IR\r\n" + line.split()[0] + b" OK Done\r\n")
+
+
+    socketserver.ThreadingTCPServer(("127.0.0.1", 14300), Mailbox).serve_forever()
+  '';
 in
 {
   name = "reorgz-mail";
@@ -85,6 +99,7 @@ in
     virtualisation = { memorySize = 3072; cores = 2; };
     environment.systemPackages = [ pkgs.xdotool pkgs.socat pkgs.curl pkgs.jq pkgs.websocat ];
     systemd.services.dovecot-test = { wantedBy = [ "multi-user.target" ]; serviceConfig.ExecStart = "${pkgs.dovecot}/bin/dovecot -F -c ${dovecot}"; };
+    systemd.services.school-test = { wantedBy = [ "multi-user.target" ]; serviceConfig.ExecStart = "${pkgs.python3}/bin/python3 ${school}"; };
     systemd.tmpfiles.rules = [
       "d /srv/mail 0755 nobody nogroup"
       "d /srv/mail/box 0700 nobody nogroup"
@@ -165,5 +180,14 @@ in
     machine.succeed("curl -sf http://127.0.0.1:8630/novnc/core/rfb.js | grep RFB")
     machine.wait_until_succeeds("systemctl is-active reorgz-proton.service", timeout=120)
     machine.fail("ls /run/reorgz-bridge/proton-password")
+
+    # The server has no web browser, so Thunderbird opens Microsoft's sign-in page in its own window.
+    machine.succeed("systemctl stop reorgz-thunderbird")
+    machine.succeed(
+        "printf 'user_pref(\"%s\", %s);\\n' mail.server.server1.hostname '\"outlook.office365.com\"' network.dns.localDomains '\"outlook.office365.com\"' "
+        "mail.server.server1.port 14300 mail.server.server1.authMethod 10 >> /var/lib/reorgz-mail/.thunderbird/p/user.js"
+    )
+    machine.succeed("systemctl start reorgz-thunderbird")
+    machine.wait_until_succeeds(f"{screen} search --onlyvisible --name 'Enter credentials for me on outlook.office365.com'", timeout=300)
   '';
 }

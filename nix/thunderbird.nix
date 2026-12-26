@@ -27,6 +27,8 @@ rec {
       lockPref("mail.rights.version", 1);
       lockPref("mail.shell.checkDefaultClient", false);
       lockPref("mailnews.start_page.enabled", false);
+      // The server has no web browser, so Thunderbird must show the sign-in pages of Microsoft and Google itself.
+      lockPref("mailnews.oauth.useExternalBrowser", false);
     '';
     extraPolicies = (old.extraPolicies or { }) // {
       DisableAppUpdate = true;
