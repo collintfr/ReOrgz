@@ -1090,14 +1090,14 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **What changes:** Nothing to install from others, no port and no token. The add-on is about 100 lines of JavaScript, because Thunderbird runs no other language. We now fix it ourselves when Thunderbird changes.
 - **Other option:** Keep `thunderbird-cli` with fewer permissions. It worked, but every new version needs a review.
 - **To change it later:** Easy. Only the bridge, the add-on and one file of the server know about it.
-- **Status:** Needs your approval
+- **Status:** Approved
 
 ### 130. What the add-on may do
 
 - **Choice:** It can list accounts, read email and save drafts. It doesn't ask Thunderbird for permission to send, move, delete or mark email. On NixOS, Thunderbird accepts no other add-on.
 - **Why:** Thunderbird then refuses these things, whatever our code or an email says.
 - **To change it later:** Easy
-- **Status:** Needs your approval
+- **Status:** Approved
 
 ### 131. Thunderbird on a server without a screen
 
@@ -1106,7 +1106,7 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **What changes:** The module uses the long-term version of Thunderbird. While the screen is open to you, anyone in that group can read and send your email there.
 - **Other option:** Sign in on your laptop and copy the profile to the server. Two copies of one sign-in can end each other.
 - **To change it later:** Easy
-- **Status:** Needs your approval
+- **Status:** Approved
 
 ### 132. Proton Mail Bridge without a screen
 
@@ -1115,4 +1115,4 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **What changes:** Root on that machine, or a copy of its disk, can read your Proton email. Encrypt the disk to prevent the second.
 - **Other option:** Type the password after each restart. Email would then stop until you notice.
 - **To change it later:** Easy
-- **Status:** Needs your approval
+- **Status:** Approved
