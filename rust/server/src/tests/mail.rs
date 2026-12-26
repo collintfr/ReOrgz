@@ -240,7 +240,9 @@ async fn new_email_from_every_account_waits_for_you_in_a_chat_of_its_own() {
     })
     .await;
 
-    // The model gets the text without any tools, and its second try is better.
+    // The model can look things up, but not change anything. Its next try is better.
+    let look = |i: usize, name: &str, given: Value| json!({ "index": i, "id": format!("c{i}"), "function": { "name": name, "arguments": given.to_string() } });
+    world.model_says(json!({ "tool_calls": [look(0, "search", json!({ "query": "milk" })), look(1, "find_mail", json!({ "query": "essay" }))] }));
     world.model_says(json!({ "content": "I will sort them now." }));
     let draft = json!({ "results": [{ "email": 1, "kind": "draft", "why": "Ana asks about Tuesday.", "text": "Hi Ana,\n\nTuesday is fine. Grüße" }] });
     let task = json!({ "results": [
@@ -253,9 +255,11 @@ async fn new_email_from_every_account_waits_for_you_in_a_chat_of_its_own() {
     assert!(state.mail.iter().all(|m| m.problem.is_empty() && m.last.is_some()) && state.mail.len() == 2, "{:?} {}", state.mail, dovecot.log());
     {
         let requests = &world.replies.lock().unwrap().1;
-        assert_eq!(3, requests.len());
-        let asked = [0, 2].map(|i| requests[i]["messages"][1]["content"].as_str().unwrap()).join("\n");
-        assert!(requests[0].get("tools").is_none() && !requests[0].to_string().contains("create_entry"));
+        assert_eq!(4, requests.len());
+        let asked = [0, 3].map(|i| requests[i]["messages"][1]["content"].as_str().unwrap()).join("\n");
+        let tools = requests[0]["tools"].to_string();
+        assert!(tools.contains("read_entry") && ["create_entry", "draft_mail", "sync_calendars"].iter().all(|t| !tools.contains(t)));
+        assert!(requests[1]["messages"][4]["content"].as_str().unwrap().contains("Prof. Kim"), "{}", requests[1]);
         assert!(
             [
                 "Proton | unread | From: Ana López",
@@ -290,7 +294,7 @@ async fn new_email_from_every_account_waits_for_you_in_a_chat_of_its_own() {
     let state = world.until("the second look ends", |s| s.running == 0).await;
     let more: Vec<_> = mail(&state).into_iter().filter(|c| !first.contains(c)).filter(|c| c.2 != state.chat.id).collect();
     assert!(more.len() == 1 && more[0].0 == "Email: Proton" && more[0].1 == 0, "{more:?} {}", dovecot.log());
-    let read: String = world.replies.lock().unwrap().1[3..].iter().map(Value::to_string).collect();
+    let read: String = world.replies.lock().unwrap().1[4..].iter().map(Value::to_string).collect();
     assert!(read.contains("Sort these 10 emails") && read.contains("Sort these 2 emails"));
     assert!(!read.contains("The essay is due"), "an email came twice");
     assert!(dovecot.files(false).iter().all(|(name, _)| !name.contains(":2,") || name.ends_with(":2,")), "{:?}", dovecot.files(false));

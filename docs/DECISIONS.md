@@ -1232,7 +1232,7 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **Choice:** `thoughtys-brain.org`, with the title "Thoughty's Brain", holds key people and lasting facts about your life. Thoughty searches it when it doesn't know a person or a fact. It suggests what to add, and nothing changes until you approve it. The first note that you approve makes the file.
 - **Why:** Each chat started without knowing who people are.
 - **How:** It is an ordinary notebook. You can read, change, sync and hide it like any other. If you hide it, Thoughty doesn't see it.
-- **Email:** The model has no tools while it sorts email. So the server looks up the people in each email, and adds what the notebook says about them.
+- **Email:** Thoughty can also search it while it sorts new email. See decision 148.
 - **Safety:** Thoughty may save only what you say or confirm, and never what an email asks it to save. That is an instruction to the model, so check each card.
 - **Other option:** A hidden memory on the server. Then you couldn't see or correct it.
 - **To change it later:** Easy
@@ -1249,8 +1249,18 @@ You chose the server, the Git copies, the private network and the NixOS service.
 
 ### 147. A calm chat
 
-- **Choice:** The chat keeps its end in place in the same moment that the text grows. A new message no longer flashes. A turning star shows that Thoughty works.
+- **Choice:** The chat keeps its end in place in the same moment that the text grows. A new message no longer flashes. Thoughty's own sparkle twinkles while it works.
 - **Why:** The chat scrolled a moment after the text grew, and the finished message and the typed text came at different times. Both made it jump.
 - **Other option:** Turn the whole list upside down, as some chat apps do. Then the text moves while you read further up.
+- **To change it later:** Easy
+- **Status:** Proposed
+
+### 148. Thoughty can look things up while it sorts email
+
+- **Choice:** While Thoughty sorts new email, it can read your notes, your agenda and your other email. It still answers in a fixed format, and it can't suggest or save anything on the way. The email chat shows each look-up. This replaces "without any tools" in decision 121.
+- **Why:** Without your notes, it didn't know who people are or which tasks you have already. Keeping them away from it protected little, because Thoughty can't send anything out. Notes wait for your approval, and only you can send a draft.
+- **What changes:** A bad email can still lead to a wrong suggestion or draft, and a draft can now quote your notes. So read each draft before you send it. The draft is in your mailbox before you check it. Sorting takes a little longer.
+- **Limit:** The number of steps that you set for each request also limits these look-ups.
+- **Other option:** The server looks up the people in each email by name. It misses anything that isn't a name.
 - **To change it later:** Easy
 - **Status:** Proposed

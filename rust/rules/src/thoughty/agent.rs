@@ -499,7 +499,7 @@ impl Settings {
     }
 }
 
-fn size(messages: &[Message]) -> usize {
+pub(super) fn size(messages: &[Message]) -> usize {
     let call = |c: &wire::ToolCall| MARKS + utf16_len(&c.name) + utf16_len(&c.arguments);
     messages.iter().map(|m| MARKS + utf16_len(&m.text) + m.calls.iter().map(call).sum::<usize>()).sum()
 }

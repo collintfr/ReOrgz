@@ -9,7 +9,7 @@ use regex::{Captures, Regex};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use super::tools::{self, TOOLS};
+use super::tools::{self, LOOK, TOOLS};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -94,24 +94,32 @@ pub(super) fn object(source: &str) -> Option<Map<String, Value>> {
     serde_json::from_str(source).ok()
 }
 
-/// How the model gets its tools.
+/// Which tools the model gets, and how.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Tools {
-    Native,
-    /// For models that can't call tools. They get the list in the instructions, and answer with a JSON block.
-    Text,
-    None,
+pub struct Tools {
+    /// False for models that can't call tools. They get the list in the instructions, and answer with a JSON block.
+    pub native: bool,
+    /// Only the tools that look something up, and none that suggest or send anything.
+    pub only_look: bool,
 }
 
 impl Tools {
     pub fn of(native: bool) -> Tools {
-        if native { Tools::Native } else { Tools::Text }
+        Tools { native, only_look: false }
+    }
+
+    pub fn look(native: bool) -> Tools {
+        Tools { native, only_look: true }
+    }
+
+    fn all(self) -> impl Iterator<Item = &'static tools::Tool> {
+        TOOLS.iter().filter(move |t| !self.only_look || LOOK.contains(&t.name))
     }
 }
 
 /// `count` asks a streaming server for the number of tokens.
 pub fn request(model: &str, system: &str, messages: &[Message], tools: Tools, stream: bool, count: bool) -> String {
-    let native_tools = tools != Tools::Text;
+    let native_tools = tools.native;
     let mut body = Map::new();
     body.insert("model".to_owned(), model.into());
     if stream {
@@ -120,12 +128,12 @@ pub fn request(model: &str, system: &str, messages: &[Message], tools: Tools, st
             body.insert("stream_options".to_owned(), json!({ "include_usage": true }));
         }
     }
-    let system = if native_tools { system.to_owned() } else { format!("{system}\n\n{}", text_tool_guide()) };
+    let system = if native_tools { system.to_owned() } else { format!("{system}\n\n{}", text_tool_guide(tools)) };
     let first = json!({ "role": "system", "content": system });
     body.insert("messages".to_owned(), std::iter::once(first).chain(messages.iter().map(|m| message(m, native_tools))).collect());
-    if tools == Tools::Native {
+    if native_tools {
         let tool = |t: &super::tools::Tool| json!({ "type": "function", "function": { "name": t.name, "description": t.about, "parameters": t.schema() } });
-        body.insert("tools".to_owned(), TOOLS.iter().map(tool).collect());
+        body.insert("tools".to_owned(), tools.all().map(tool).collect());
     }
     Value::Object(body).to_string()
 }
@@ -151,7 +159,7 @@ fn message(m: &Message, native_tools: bool) -> Value {
     value
 }
 
-fn text_tool_guide() -> String {
+fn text_tool_guide(tools: Tools) -> String {
     let mut guide = "To use a tool, reply with only this JSON block and nothing else:
 ```json
 {\"tool\": \"tool_name\", \"arguments\": {}}
@@ -160,7 +168,7 @@ The next message gives you the result. When you finish, reply in plain text with
 Tools:
 "
     .to_owned();
-    for t in TOOLS.iter() {
+    for t in tools.all() {
         let param = |p: &tools::Param| format!("{}{}: {}", p.name, if p.required { " (required)" } else { "" }, p.about);
         let params = tools::or_none(t.params.iter().map(param).collect::<Vec<_>>().join("; "));
         let _ = writeln!(guide, "- {}: {} Arguments: {params}", t.name, t.about);

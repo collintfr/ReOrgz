@@ -82,7 +82,7 @@ impl Model {
             if is_refused && counts && text.contains("stream_options") {
                 self.counts.store(false, Ordering::Relaxed);
                 wait = Some(0);
-            } else if is_refused && call.tools == Tools::Native && why.to_lowercase().contains("tool") {
+            } else if is_refused && call.tools.native && why.to_lowercase().contains("tool") {
                 return Answer::NoTools;
             } else if status == StatusCode::TOO_MANY_REQUESTS || status.is_server_error() {
                 wait = after;

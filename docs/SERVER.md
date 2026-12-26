@@ -133,8 +133,8 @@ drafts, and says why. You get a notification, and check the results in a chat fo
 The chat also shows what the server read. Your notes don't change until you approve it. A draft goes straight to the drafts folder of the account that got the email. Check it there, and
 send it yourself. If the server can't save a draft, it shows you a card to try again.
 
-Thoughty gets the text of an email without any tools, so an email can't make it do something. The server has no
-code that sends, moves or deletes email. In a chat, you can also ask Thoughty to find or read an email.
+While Thoughty sorts email, it can look things up in your notes, your agenda and your other email. It can't change
+or send anything on the way. The server has no code that sends, moves or deletes email. In a chat, you can also ask Thoughty to find or read an email.
 
 Update the app and the server together before you add an account.
 

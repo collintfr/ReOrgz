@@ -1,6 +1,5 @@
 package com.collintfr.reorgz.ui
 
-import androidx.compose.material.icons.filled.Schedule
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -11,26 +10,26 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.InfiniteTransition
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
@@ -58,6 +57,7 @@ import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Button
@@ -95,9 +95,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -109,16 +109,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.collintfr.orgzly.*
-import com.collintfr.reorgz.core.*
-import com.collintfr.reorgz.data.*
-import com.collintfr.reorgz.alarm.Notifications
 import com.collintfr.reorgz.R
 import com.collintfr.reorgz.agent.LinkFailure
+import com.collintfr.reorgz.alarm.Notifications
+import com.collintfr.reorgz.core.*
+import com.collintfr.reorgz.data.*
 import com.collintfr.reorgz.data.Secrets
-import kotlinx.coroutines.launch
 import java.io.File
 import java.time.LocalDate
 import java.time.LocalDateTime
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlinx.coroutines.launch
 
 /** A message on its way, and the chat that it comes after. */
 private data class Sent(val words: String, val over: List<Message>, val again: Boolean)
@@ -387,18 +389,28 @@ private fun Live(step: Step?) {
     }
 }
 
-/** A star that turns and changes its shape for as long as Thoughty works. */
+/** The three stars of Thoughty's sign: how far each one is from the center, its size, and when it shines. */
+private val STARS = listOf(floatArrayOf(-0.22f, 0.08f, 0.78f, 0f), floatArrayOf(0.62f, -0.62f, 0.38f, 0.33f), floatArrayOf(0.66f, 0.62f, 0.3f, 0.66f))
+
+/** Thoughty's sign. Its stars shine in turn for as long as Thoughty works. */
 @Composable
 private fun Spark(move: InfiniteTransition, color: Color) {
-    val turn by move.animateFloat(0f, 360f, infiniteRepeatable(tween(2600, easing = LinearEasing)))
-    val breath by move.animateFloat(0f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse))
+    val time by move.animateFloat(0f, 1f, infiniteRepeatable(tween(2400, easing = LinearEasing)))
+    val path = remember { Path() }
     Canvas(Modifier.size(24.dp)) {
-        rotate(turn) {
-            // Long and short rays take turns.
-            for (i in 0 until 8) rotate(i * 45f) {
-                val reach = size.minDimension / 2 * (0.55f + 0.45f * if (i % 2 == 0) breath else 1 - breath)
-                drawLine(color, center.copy(y = center.y - size.minDimension * 0.12f), center.copy(y = center.y - reach + 1.dp.toPx()), 2.2.dp.toPx(), StrokeCap.Round)
-            }
+        val unit = size.minDimension / 2
+        for ((x, y, reach, later) in STARS) {
+            val shine = (1 - cos((time - later) * 2 * PI.toFloat())) / 2
+            val r = unit * reach * (0.62f + 0.38f * shine)
+            val near = r * 0.1f
+            val c = Offset(center.x + x * unit, center.y + y * unit)
+            path.rewind()
+            path.moveTo(c.x, c.y - r)
+            path.quadraticTo(c.x + near, c.y - near, c.x + r, c.y)
+            path.quadraticTo(c.x + near, c.y + near, c.x, c.y + r)
+            path.quadraticTo(c.x - near, c.y + near, c.x - r, c.y)
+            path.quadraticTo(c.x - near, c.y - near, c.x, c.y - r)
+            drawPath(path, color, 0.35f + 0.65f * shine)
         }
     }
 }

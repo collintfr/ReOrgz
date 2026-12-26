@@ -15,10 +15,10 @@ use rules::calendar::refresh;
 use rules::link::{Act, MailState, Phone, Plans, ServerState};
 use rules::notebook::with_brain;
 use rules::programs::{Download, MailProgram, ProgramState};
-use rules::thoughty::tools::OUTSIDE;
+use rules::thoughty::tools::{LOOK, OUTSIDE};
 use rules::thoughty::{
-    Approval, Asks, CardStatus, Chat, ChatEffect, ChatEvent, Draft, Email, Message, Phase, ScheduledTask, SentReminder, Settings, Sorting, Thoughty, ToolCall,
-    Tools, batches, remember, reminder_chat, review_chat, task_chat, with,
+    Approval, Asks, CardStatus, Chat, ChatEffect, ChatEvent, Draft, Email, Message, Phase, Reply, ScheduledTask, SentReminder, Settings, Sorting, Thoughty,
+    ToolCall, Tools, batches, remember, reminder_chat, review_chat, task_chat, with,
 };
 use serde_json::Value;
 use tokio::sync::{Mutex, broadcast};
@@ -35,7 +35,6 @@ const PUSH_TRIES: usize = 4;
 /// Mail servers allow only a few connections at once.
 const READS_AT_ONCE: usize = 4;
 /// How often the model may try to sort the same emails.
-const MAIL_TRIES: usize = 3;
 /// How often the server looks for work that is due.
 const TICK: Duration = Duration::from_secs(15);
 
@@ -425,15 +424,19 @@ impl Runner {
     async fn ask(&self, call: Call<'_>, on_text: impl Fn(&str)) -> ChatEvent {
         match self.model.ask(&call, on_text).await {
             Answer::Good(mut reply) => {
-                // The rules can't use the network, so do this before they answer the model.
-                for call in reply.calls.iter().filter(|c| OUTSIDE.contains(&c.name.as_str())) {
-                    let answer = self.outside(call).await.unwrap_or_else(|e| format!("Error: {e:#}"));
-                    reply.outside.insert(call.id.clone(), answer);
-                }
+                self.reach(&mut reply, |_| true).await;
                 ChatEvent::Replied(reply)
             }
             Answer::NoTools => ChatEvent::NoToolSupport,
             Answer::Bad(problem) => ChatEvent::Failed(problem),
+        }
+    }
+
+    /// The rules can't use the network, so this runs the tools that need it before they answer the model.
+    async fn reach(&self, reply: &mut Reply, may_use: impl Fn(&str) -> bool) {
+        for call in reply.calls.iter().filter(|c| OUTSIDE.contains(&c.name.as_str()) && may_use(&c.name)) {
+            let answer = self.outside(call).await.unwrap_or_else(|e| format!("Error: {e:#}"));
+            reply.outside.insert(call.id.clone(), answer);
         }
     }
 
@@ -591,21 +594,28 @@ impl Runner {
     async fn sort_new_mail(&self) -> Result<Vec<Chat>> {
         let new = self.new_mail().await;
         let mut sorted = Vec::new();
-        let settings = self.settings(&*self.inner.lock().await);
+        let (settings, mut native) = {
+            let inner = self.inner.lock().await;
+            (self.settings(&inner), inner.chat.native_tools)
+        };
         for batch in batches(new, &settings) {
             let mut sorting = Sorting::new(batch);
-            for _ in 0..MAIL_TRIES {
+            loop {
                 let mut inner = self.inner.lock().await;
                 self.pull(&mut inner).await;
                 let (books, setup) = (with_brain(inner.notes.books().await?), inner.plans.setup());
                 drop(inner);
                 let thoughty = Thoughty { notebooks: &books, settings: &settings, now: now(), setup: &setup };
-                let call = Call { system: &thoughty.mail_system(sorting.emails()), messages: &sorting.messages, tools: Tools::None, first_id: 0 };
+                let call = Call { system: &thoughty.mail_system(), messages: &sorting.messages, tools: Tools::look(native), first_id: sorting.messages.len() };
                 match self.model.ask(&call, |_| {}).await {
-                    Answer::Good(reply) if sorting.read(&reply.text, &thoughty) => break,
-                    Answer::Good(_) => {}
+                    Answer::Good(mut reply) => {
+                        self.reach(&mut reply, |name| LOOK.contains(&name)).await;
+                        if sorting.take(&reply, &thoughty) {
+                            break;
+                        }
+                    }
+                    Answer::NoTools => native = false,
                     // This mail stays new, so it comes again at the next look.
-                    Answer::NoTools => return Err(anyhow!("the model refused to sort email")),
                     Answer::Bad(problem) => {
                         return self.sorted(sorted).await.and_then(|chats| if chats.is_empty() { Err(anyhow!(problem)) } else { Ok(chats) });
                     }

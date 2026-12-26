@@ -15,13 +15,13 @@ use serde_json::{Map, Value, json};
 use super::change::{Change, ChangeKind};
 use super::guide::{self, REMINDERS, SOUNDS, STOPS, Setup, TOPICS, reminder_names};
 use super::ids::{IdBook, hash};
-use super::mail::{Draft, Email};
+use super::mail::Draft;
 use super::tasks::{ScheduledTask, TaskChange};
 use super::when;
 use super::wire::{ToolCall, object, text};
 use crate::agenda::{self, AgendaDay, DateKind, Scope};
 use crate::alarms::{self, ALARM, ALARM_AT, ALARM_DAYS, ALARM_DISMISS, ALARM_LEAD, ALARM_OFF, ALARM_SNOOZE, ALARM_SOUND, DAYS, StopMethod, TAGS};
-use crate::notebook::{ARCHIVE_ENDING, BRAIN, EntryRef, Found, Notebook, find};
+use crate::notebook::{ARCHIVE_ENDING, EntryRef, Found, Notebook, find};
 use crate::objects;
 
 const MAX_RESULT: usize = 12_000;
@@ -313,6 +313,9 @@ pub struct Context<'a> {
 
 /// The tools that need the network. The server runs them first, and puts each answer in [`super::Reply::outside`].
 pub const OUTSIDE: [&str; 3] = ["sync_calendars", "find_mail", "read_mail"];
+
+/// The tools that Thoughty has while it sorts email. They only read.
+pub const LOOK: [&str; 7] = ["list_notebooks", "read_notebook", "read_entry", "search", "agenda", "find_mail", "read_mail"];
 
 /// Runs a tool.
 pub fn run<'a>(call: &ToolCall, context: &Context<'a>, ids: &mut IdBook<'a>) -> ToolResult {
@@ -775,22 +778,6 @@ pub fn related(text: &str, notebooks: &[Notebook], ids: &mut IdBook) -> String {
     lines.join("\n")
 }
 
-/// The entries of Thoughty's own notebook about people in these emails. The model can't search while it sorts, so this does.
-pub(super) fn people(emails: &[Email], notebooks: &[Notebook]) -> String {
-    let all: Vec<String> = emails.iter().map(|e| format!("{} {}", e.from, e.subject)).collect();
-    let said = words(&all.join(" "), 2);
-    let is_about = |e: &&Entry| {
-        let title = words(e.title(), 2);
-        let hits = title.iter().filter(|t| said.contains(t)).count();
-        let text = e.text();
-        let mut addresses = text.split_whitespace().map(|w| w.trim_matches(|c: char| !c.is_alphanumeric())).filter(|w| w.contains('@'));
-        !e.is_archived() && (hits > 0 && hits * 2 >= title.len() || addresses.any(|a| all.iter().any(|s| s.contains(a))))
-    };
-    let own = notebooks.iter().filter(|n| n.name == BRAIN).flat_map(|n| n.doc.entries());
-    short(own.filter(is_about).take(MAX_RELATED).map(|e| format!("* {}\n{}", e.title(), trim(&e.text()))).collect::<Vec<_>>().join("\n"))
-}
-
-/// The values for 'alarm_stop' that fit the user's words. If nothing fits, the model gets every value.
 fn find_stops(query: &str, setup: &Setup) -> String {
     let (words, lower) = (words(query, 2), query.to_lowercase());
     let fits = |name: &&String| {
