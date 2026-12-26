@@ -16,10 +16,16 @@ pub const ICON: &str = "REORGZ_ICON";
 /// Thoughty's own notebook, for people and facts that last. Like any other, it changes only when the user approves.
 pub const BRAIN: &str = "thoughtys-brain.org";
 
-/// Adds Thoughty's own notebook if there is no such file yet. The first note that the user approves makes the file.
+/// Thoughty's own notebook, if there is no such file yet. It's a real file from the start, so that the user can always check it.
+pub fn new_brain(notebooks: &[Notebook]) -> Option<Notebook> {
+    let is_there = notebooks.iter().any(|n| n.name == BRAIN);
+    (!is_there).then(|| Notebook { name: BRAIN.to_owned(), doc: Document::parse("#+title: Thoughty's Brain\n\n") })
+}
+
+/// Adds Thoughty's own notebook while there is no such file, for example in a new repository.
 pub fn with_brain(mut notebooks: Vec<Notebook>) -> Vec<Notebook> {
-    if !notebooks.iter().any(|n| n.name == BRAIN) {
-        notebooks.push(Notebook { name: BRAIN.to_owned(), doc: Document::parse("#+title: Thoughty's Brain\n\n") });
+    if let Some(brain) = new_brain(&notebooks) {
+        notebooks.push(brain);
     }
     notebooks
 }

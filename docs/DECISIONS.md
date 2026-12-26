@@ -1229,7 +1229,7 @@ You chose the server, the Git copies, the private network and the NixOS service.
 
 ### 145. Thoughty has a notebook of its own
 
-- **Choice:** `thoughtys-brain.org`, with the title "Thoughty's Brain", holds key people and lasting facts about your life. Thoughty searches it when it doesn't know a person or a fact. It suggests what to add, and nothing changes until you approve it. The first note that you approve makes the file.
+- **Choice:** `thoughtys-brain.org`, with the title "Thoughty's Brain", holds key people and lasting facts about your life. Thoughty searches it when it doesn't know a person or a fact. It suggests what to add, and nothing changes until you approve it. The server makes the empty notebook by itself, so you can always check it. See decision 151.
 - **Why:** Each chat started without knowing who people are.
 - **How:** It is an ordinary notebook. You can read, change, sync and hide it like any other. If you hide it, Thoughty doesn't see it.
 - **Email:** Thoughty can also search it while it sorts new email. See decision 148.
@@ -1270,5 +1270,23 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **Choice:** The app brings its own `javax.management.ReflectionException` and `MBeanException`. The SSH library looks for both each time it reports a failure.
 - **Why:** Android doesn't have them. So the report itself failed, and every problem with Git over SSH showed as "remote hung up unexpectedly". You couldn't see that the server's identity had changed, or what to do about it.
 - **Other option:** Use a newer SSH library. Its newest version looks for the same two classes.
+- **To change it later:** Easy
+- **Status:** Waits for your approval
+
+### 150. The app keeps to the server key that it knows
+
+- **Choice:** An SSH server can have several keys of different kinds. The app now keeps the whole key that it first saw, and asks the server for that kind each time. Before, it kept only a hash and always preferred one kind.
+- **Why:** An update of NixOS gave servers extra kinds of keys. The app then got a key that it didn't know, and took it for a changed identity. The old keys were still there.
+- **Safety:** If the server no longer has the known key, the app still refuses it until you forget the server.
+- **Other option:** Accept any new kind of key. Then someone in between could show a new key, and the app would trust it.
+- **To change it later:** Easy
+- **Status:** Waits for your approval
+
+### 151. Thoughty's Brain is there from the start
+
+- **Choice:** The server makes `thoughtys-brain.org` with only its title as soon as your repository has notes. If you delete the file, the server makes an empty one again. This changes decision 145, where your first approved note made it.
+- **Why:** You couldn't see the notebook before then, so you couldn't check that it was empty.
+- **What changes:** The server makes this file without asking, as it already does with new calendar events. What goes into the notebook still waits for your approval.
+- **Other option:** Show a notebook in the app that has no file. Then your computer wouldn't have it, and an edit there would need special care.
 - **To change it later:** Easy
 - **Status:** Waits for your approval

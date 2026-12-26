@@ -341,7 +341,11 @@ async fn you_talk_about_an_email_and_a_failed_draft_waits() {
     thunderbird.open().await;
     let world =
         World::with(|_| format!("[mail.School]\nkind = 'thunderbird'\naddress = 'me@school.example'\nsocket = '{}'\n", thunderbird.socket.display())).await;
-    // The first fact makes Thoughty's own notebook, but only when you approve it.
+    // Thoughty's own notebook is there before it holds anything, so that you can check it.
+    world.model_says(json!({ "content": "Hello" }));
+    world.say("Hi").await;
+    assert_eq!("#+title: Thoughty's Brain\n\n".as_bytes(), world.remote("thoughtys-brain.org"));
+    // A fact goes in only when you approve it.
     let kim = json!({ "notebook": "thoughtys-brain.org", "title": "Prof. Kim", "tags": ["person"], "body": "Teaches history" });
     world.model_calls(&[("create_entry", kim)]);
     let state = world.say("Prof. Kim teaches history").await;

@@ -13,7 +13,7 @@ use orgzly::{DateTime, Document};
 use rules::Notebook;
 use rules::calendar::refresh;
 use rules::link::{Act, MailState, Phone, Plans, ServerState};
-use rules::notebook::with_brain;
+use rules::notebook::{new_brain, with_brain};
 use rules::programs::{Download, MailProgram, ProgramState};
 use rules::thoughty::tools::{LOOK, OUTSIDE};
 use rules::thoughty::{
@@ -218,7 +218,23 @@ impl Runner {
         }
         inner.problem = result.err().map(|e| format!("{e:#}")).unwrap_or_default();
         inner.commit = inner.notes.commit().await;
+        // In a new repository, the phone's notes come first.
+        if inner.problem.is_empty()
+            && !inner.commit.is_empty()
+            && let Err(e) = Runner::make_brain(inner).await
+        {
+            tracing::warn!("can't make Thoughty's own notebook: {e:#}");
+        }
         inner.problem.is_empty()
+    }
+
+    async fn make_brain(inner: &mut Inner) -> Result<()> {
+        if let Some(brain) = new_brain(&inner.notes.books().await?) {
+            // If someone else pushed first, the next look at the notes tries again.
+            inner.notes.save(&BTreeMap::from([(brain.name, brain.doc)])).await?;
+            inner.commit = inner.notes.commit().await;
+        }
+        Ok(())
     }
 
     fn step(&self, chat: &Chat, event: ChatEvent, books: &[Notebook], plans: &Plans) -> (Chat, Vec<ChatEffect>) {

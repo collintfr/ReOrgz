@@ -271,6 +271,8 @@ The server uses its own time zone for "now". Set it to the one where you live.
   your repository, and there is nothing to merge.
 - When you ask for the latest events, it gets your calendar links and commits the new events without asking you.
   They hold only what the calendar says. It never changes a calendar.
+- It makes an empty notebook for Thoughty, `thoughtys-brain.org`, without asking you. What goes into it waits for
+  your approval.
 - It reads and writes only org files and their archives. It ignores hidden files and links.
 - It trusts your Git server's SSH key the first time, and refuses to connect if that key changes later. If you
   expected the change, delete `known_hosts` in the data folder.
