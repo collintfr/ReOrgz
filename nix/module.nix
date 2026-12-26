@@ -4,11 +4,15 @@ packages: tools:
 let
   cfg = config.services.reorgz;
   toml = pkgs.formats.toml { };
+  # The server makes these two secrets itself, unless the settings name a file. Only root can read them.
+  own = "/var/lib/reorgz-secrets";
+  makesToken = cfg.tokenFile == null;
+  makesKey = cfg.git.sshKeyFile == null && cfg.git.passwordFile == null && builtins.match "(https?://|file://|/).*" cfg.git.url == null;
   # systemd copies each secret to this folder, which only the service can read.
   secrets = lib.filterAttrs (_: file: file != null) {
-    token = cfg.tokenFile;
+    token = if makesToken then "${own}/token" else cfg.tokenFile;
     model-key = cfg.modelKeyFile;
-    ssh-key = cfg.git.sshKeyFile;
+    ssh-key = if makesKey then "${own}/ssh-key" else cfg.git.sshKeyFile;
     git-password = cfg.git.passwordFile;
   } // lib.mapAttrs' (name: account: lib.nameValuePair "mail-${name}" account.passwordFile)
     (lib.filterAttrs (_: account: account.passwordFile != null) cfg.mail);
@@ -60,10 +64,7 @@ in
       example = "100.64.0.1:8630";
       description = "The address and port where the app connects. Use the machine's address in your private network. Traffic isn't encrypted, so never use an address on the open internet.";
     };
-    tokenFile = lib.mkOption {
-      type = secretFile;
-      description = "A file with the token that the app uses to sign in, at least 24 characters long. ${outside}";
-    };
+    tokenFile = file "A file with the token that the app uses to sign in, at least 24 characters long. Without one, the server makes its own token.";
     modelKeyFile = file "A file with the key for the model's service, if it needs one.";
     git = {
       url = lib.mkOption {
@@ -76,7 +77,7 @@ in
         default = "main";
         description = "The branch that holds your notes.";
       };
-      sshKeyFile = file "A file with the private SSH key for the repository.";
+      sshKeyFile = file "A file with the private SSH key for the repository. Without one, the server makes its own key, and `sudo reorgz check` shows the public part.";
       user = lib.mkOption {
         type = lib.types.nullOr lib.types.str;
         default = null;
@@ -146,14 +147,55 @@ in
           check | pair) ;;
           *) echo "Use: sudo reorgz check, or: sudo reorgz pair" >&2; exit 2 ;;
         esac
+        ${lib.optionalString makesKey ''
+          if [ "$1" = check ] && [ -r ${own}/ssh-key.pub ]; then
+            echo "Your server's key. Add it to your Git server, with write access:"
+            echo
+            cat ${own}/ssh-key.pub
+            echo
+          fi
+        ''}
         exec ${lib.getExe cfg.package} "$1" ${settings} "''${@:2}"
       '')
     ];
+    systemd.services.reorgz-secrets = lib.mkIf (makesToken || makesKey) {
+      description = "Make the secrets of ReOrgz once";
+      path = [ pkgs.openssl pkgs.openssh ];
+      # A new name first, so that a sudden stop can't leave half a secret.
+      script = ''
+        cd ${own}
+      '' + lib.optionalString makesToken ''
+        if [ ! -s token ]; then
+          openssl rand -hex 32 > token.new
+          mv token.new token
+        fi
+      '' + lib.optionalString makesKey ''
+        if [ ! -s ssh-key ]; then
+          rm -f new new.pub
+          ssh-keygen -q -t ed25519 -N "" -C reorgz-server -f new
+          mv new.pub ssh-key.pub
+          mv new ssh-key
+        fi
+      '';
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+        StateDirectory = "reorgz-secrets";
+        StateDirectoryMode = "0700";
+        UMask = "0077";
+        PrivateNetwork = true;
+        PrivateTmp = true;
+        ProtectHome = true;
+        ProtectSystem = "strict";
+        NoNewPrivileges = true;
+      };
+    };
     systemd.services.reorgz = {
       description = "Thoughty, the agent of ReOrgz";
+      requires = lib.optional (makesToken || makesKey) "reorgz-secrets.service";
       wantedBy = [ "multi-user.target" ];
       wants = [ "network-online.target" ];
-      after = [ "network-online.target" ];
+      after = [ "network-online.target" ] ++ lib.optional (makesToken || makesKey) "reorgz-secrets.service";
       serviceConfig = {
         ExecStart = "${lib.getExe cfg.package} run ${settings}";
         LoadCredential = lib.mapAttrsToList (name: file: "${name}:${file}") secrets;
