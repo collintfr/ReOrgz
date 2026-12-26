@@ -10,11 +10,15 @@ let
     model-key = cfg.modelKeyFile;
     ssh-key = cfg.git.sshKeyFile;
     git-password = cfg.git.passwordFile;
-  };
+  } // lib.mapAttrs' (name: account: lib.nameValuePair "mail-${name}" account.passwordFile)
+    (lib.filterAttrs (_: account: account.passwordFile != null) cfg.mail);
+  mail = lib.mapAttrs (name: account:
+    lib.filterAttrs (_: value: value != null) (removeAttrs account [ "passwordFile" ]) // secret "mail-${name}" { passwordFile = at "mail-${name}"; }) cfg.mail;
   secret = name: lib.optionalAttrs (secrets ? ${name});
   at = name: "/run/credentials/reorgz.service/${name}";
   settings = toml.generate "reorgz.toml" ({
     inherit (cfg) listen thoughty;
+    inherit mail;
     data = "/var/lib/reorgz";
     tokenFile = at "token";
     git = { inherit (cfg.git) url branch; }
@@ -29,6 +33,7 @@ let
     default = null;
     description = "${about} ${outside}";
   };
+  maybe = type: description: lib.mkOption { type = lib.types.nullOr type; default = null; inherit description; };
 in
 {
   options.services.reorgz = {
@@ -69,6 +74,29 @@ in
       };
       passwordFile = file "A file with the password or token for a repository whose address starts with https.";
     };
+    mail = lib.mkOption {
+      type = lib.types.attrsOf (lib.types.submodule {
+        options = {
+          kind = lib.mkOption {
+            type = lib.types.enum [ "thunderbird" "imap" ];
+            description = "Where the server reads this account: in Thunderbird, or over IMAP, which Proton Mail Bridge offers.";
+          };
+          address = lib.mkOption {
+            type = lib.types.str;
+            example = "me@example.com";
+            description = "Your own email address.";
+          };
+          passwordFile = file "A file with the token of the Thunderbird bridge, or with the IMAP password. An IMAP account needs one.";
+          url = maybe lib.types.str "The address of the Thunderbird bridge. Without one, it is http://127.0.0.1:7700.";
+          host = maybe lib.types.str "The IMAP server. Without one, it is this machine.";
+          port = maybe lib.types.port "The port of the IMAP server. Without one, it is 1143, which Proton Mail Bridge uses.";
+          user = maybe lib.types.str "The name to sign in with, if it isn't the address.";
+        };
+      });
+      default = { };
+      example = { Proton = { kind = "imap"; address = "me@example.com"; passwordFile = "/var/secrets/proton"; }; };
+      description = "The email accounts that Thoughty may read, each with a name. It can save drafts there, but it can't send, move or delete email.";
+    };
     thoughty = lib.mkOption {
       type = lib.types.submodule {
         freeformType = toml.type;
@@ -91,6 +119,16 @@ in
   };
 
   config = lib.mkIf cfg.enable {
+    assertions = lib.concatLists (lib.mapAttrsToList (name: account: [
+      {
+        assertion = builtins.match "[A-Za-z0-9_-]+" name != null;
+        message = "services.reorgz.mail: the name \"${name}\" can hold only letters, digits, - and _.";
+      }
+      {
+        assertion = account.kind != "imap" || account.passwordFile != null;
+        message = "services.reorgz.mail.${name} needs a passwordFile.";
+      }
+    ]) cfg.mail);
     # `sudo reorgz check` tries the settings, and `sudo reorgz pair` connects the app.
     environment.systemPackages = [
       (pkgs.writeShellScriptBin "reorgz" ''

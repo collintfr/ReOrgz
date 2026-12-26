@@ -1,12 +1,14 @@
 //! What the phone and the server say to each other, and what the server does at set times.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use orgzly::DateTime;
 use serde::{Deserialize, Serialize};
 
 use crate::alarms::ReminderSettings;
-use crate::thoughty::{Approval, Chat, ChatEvent, ChatKind, Phase, ScheduledTask, SentReminder, Settings, Setup, TaskChange, last_words, reminder_chat};
+use crate::thoughty::{
+    Approval, Chat, ChatEvent, ChatKind, Email, Mark, Phase, ScheduledTask, SentReminder, Settings, Setup, TaskChange, last_words, reminder_chat,
+};
 
 /// What the app needs to reach the server. A QR code holds it as one line of text.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -79,6 +81,8 @@ pub enum Act {
     CancelReminder {
         reminder: SentReminder,
     },
+    /// Looks for new email now.
+    CheckMail,
 }
 
 impl Act {
@@ -93,7 +97,13 @@ impl Act {
             Act::Stop => ChatEvent::Stop,
             Act::Retry => ChatEvent::Retry,
             Act::Clear => ChatEvent::Clear,
-            Act::NewChat | Act::OpenChat { .. } | Act::DeleteChat { .. } | Act::ChangeTask { .. } | Act::RunTask { .. } | Act::CancelReminder { .. } => {
+            Act::NewChat
+            | Act::OpenChat { .. }
+            | Act::DeleteChat { .. }
+            | Act::ChangeTask { .. }
+            | Act::RunTask { .. }
+            | Act::CancelReminder { .. }
+            | Act::CheckMail => {
                 return None;
             }
         })
@@ -132,6 +142,18 @@ impl PastChat {
     }
 }
 
+/// One email account on the server.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
+#[serde(default)]
+pub struct MailState {
+    pub name: String,
+    /// The last time that the server could read it.
+    pub last: Option<DateTime>,
+    /// Why the server can't read it, or empty.
+    pub problem: String,
+}
+
 /// Everything that the app shows about Thoughty.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "phone", derive(uniffi::Record))]
@@ -151,6 +173,7 @@ pub struct ServerState {
     pub running: usize,
     /// The server's latest commit. If the phone has another one, it's time to sync.
     pub commit: String,
+    pub mail: Vec<MailState>,
     /// Why the server can't reach the Git repository, or empty.
     pub problem: String,
 }
@@ -228,6 +251,13 @@ pub struct Plans {
     /// Reminders that the user hasn't had yet.
     pub coming: Vec<SentReminder>,
     pub last_review: Option<DateTime>,
+    /// What is done in each email account.
+    pub marks: BTreeMap<String, Mark>,
+    pub last_mail: Option<DateTime>,
+    /// The headers of recent emails, so that the user can talk about them.
+    pub known_mail: Vec<Email>,
+    #[serde(skip)]
+    pub accounts: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -235,12 +265,13 @@ pub struct Due {
     pub reminders: Vec<SentReminder>,
     pub tasks: Vec<ScheduledTask>,
     pub review: bool,
+    pub mail: bool,
 }
 
 impl Plans {
     pub fn setup(&self) -> Setup {
         let Phone { codes, items, reminders } = self.phone.clone();
-        Setup { codes, items, reminders, tasks: self.tasks.clone() }
+        Setup { codes, items, reminders, tasks: self.tasks.clone(), mail: self.known_mail.clone(), accounts: self.accounts.clone() }
     }
 
     /// Takes out what is due now, so that it runs once.
@@ -257,6 +288,10 @@ impl Plans {
         if review {
             self.last_review = Some(now);
         }
-        Due { reminders, tasks, review }
+        let mail = !self.accounts.is_empty() && settings.next_mail(self.last_mail, now).is_some_and(|at| at <= now);
+        if mail {
+            self.last_mail = Some(now);
+        }
+        Due { reminders, tasks, review, mail }
     }
 }

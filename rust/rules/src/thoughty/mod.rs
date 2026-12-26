@@ -5,6 +5,7 @@ mod change;
 mod effect;
 mod guide;
 mod ids;
+mod mail;
 mod preview;
 pub mod prose;
 mod tasks;
@@ -25,10 +26,11 @@ pub use change::{Change, ChangeKind, Done, Refused};
 pub use effect::{Effect, Reminding};
 pub use guide::{REMINDERS, SOUNDS, STOPS, Setup, TOPICS, help};
 pub use ids::{IdBook, KnownId, Shift, follow, refresh};
+pub use mail::{Draft, Email, Mark, Sorting, batches, remember};
 pub use preview::{Face, Preview, PropertyChange, TagChange};
 pub use tasks::{ScheduledTask, TaskChange, with};
 pub use turn::{Look, Step, Turn, step, turns};
-pub use wire::{Message, Reply, Role, ToolCall};
+pub use wire::{Message, Reply, Role, ToolCall, Tools};
 
 use crate::notebook::EntryRef;
 
@@ -54,6 +56,8 @@ pub struct Settings {
     /// Days between reviews. 0 turns reviews off.
     pub review_every_days: usize,
     pub review_hour: usize,
+    /// How often the server sorts new email. 0 turns it off.
+    pub mail_every_minutes: usize,
     /// How many times the model may look things up for one request.
     pub max_steps: usize,
     /// The most tokens that the model can hold: the instructions, the chat and its answer.
@@ -77,6 +81,7 @@ impl Default for Settings {
             reminders_per_day: 5,
             review_every_days: 0,
             review_hour: 18,
+            mail_every_minutes: 60,
             max_steps: 16,
             context_tokens: 32_768,
             turn_tokens: 16_384,
@@ -110,6 +115,7 @@ pub enum CardStatus {
 pub enum Asks {
     Edit(Change),
     Task(TaskChange),
+    Draft(Draft),
     Question { text: String, choices: Vec<String> },
 }
 
@@ -130,6 +136,9 @@ pub struct Card {
     /// Suggestions from one request share a number, so the user can approve them together.
     #[serde(default)]
     pub request: usize,
+    /// Why Thoughty suggests this, if nothing in the chat says so.
+    #[serde(default)]
+    pub why: String,
 }
 
 fn open() -> CardStatus {
@@ -148,6 +157,8 @@ mod saved_asks {
         #[serde(skip_serializing_if = "Option::is_none")]
         task: Option<TaskChange>,
         #[serde(skip_serializing_if = "Option::is_none")]
+        draft: Option<Draft>,
+        #[serde(skip_serializing_if = "Option::is_none")]
         question: Option<String>,
         #[serde(skip_serializing_if = "Vec::is_empty")]
         choices: Vec<String>,
@@ -157,6 +168,7 @@ mod saved_asks {
         let saved = match asks.clone() {
             Asks::Edit(change) => Saved { change: Some(change), ..Saved::default() },
             Asks::Task(task) => Saved { task: Some(task), ..Saved::default() },
+            Asks::Draft(draft) => Saved { draft: Some(draft), ..Saved::default() },
             Asks::Question { text, choices } => Saved { question: Some(text), choices, ..Saved::default() },
         };
         saved.serialize(to)
@@ -166,6 +178,7 @@ mod saved_asks {
         match Saved::deserialize(from)? {
             Saved { change: Some(change), .. } => Ok(Asks::Edit(change)),
             Saved { task: Some(task), .. } => Ok(Asks::Task(task)),
+            Saved { draft: Some(draft), .. } => Ok(Asks::Draft(draft)),
             Saved { question: Some(text), choices, .. } => Ok(Asks::Question { text, choices }),
             _ => Err(D::Error::custom("a card that asks nothing")),
         }
@@ -209,7 +222,7 @@ pub struct SentReminder {
     pub at: DateTime,
 }
 
-/// Who started a chat: the user, a regular review, a reminder that came due, or a scheduled task.
+/// Who started a chat: the user, a regular review, a reminder that came due, a scheduled task, or new email.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 #[cfg_attr(feature = "phone", derive(uniffi::Enum))]
@@ -218,6 +231,7 @@ pub enum ChatKind {
     Review,
     Scheduled,
     Task,
+    Mail,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -346,4 +360,6 @@ pub enum ChatEffect {
     Write(BTreeMap<String, Document>),
     Remind(SentReminder),
     Schedule(TaskChange),
+    /// Comes only after the user approves. If it fails, the card must stay open.
+    SaveDraft(Draft),
 }

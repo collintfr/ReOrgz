@@ -5,6 +5,7 @@ mod make;
 
 mod agenda;
 mod alarms;
+mod calendar;
 mod looks;
 mod recognition;
 mod sync;

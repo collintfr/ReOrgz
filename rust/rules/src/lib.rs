@@ -7,6 +7,7 @@
 
 pub mod agenda;
 pub mod alarms;
+pub mod calendar;
 pub mod colors;
 pub mod link;
 pub mod links;

@@ -76,6 +76,8 @@ pub struct Reply {
     pub calls: Vec<ToolCall>,
     pub reasoning: String,
     pub tokens: i32,
+    /// What the server did for the calls to [`super::tools::OUTSIDE`], by the id of the call.
+    pub outside: BTreeMap<String, String>,
 }
 
 /// The text of a value. A number or true also counts, because models mix them up with text.
@@ -92,9 +94,24 @@ pub(super) fn object(source: &str) -> Option<Map<String, Value>> {
     serde_json::from_str(source).ok()
 }
 
-/// `native_tools` is false for models that can't call tools. Those get the tool list in the
-/// instructions and answer with a JSON block. `count` asks a streaming server for the number of tokens.
-pub fn request(model: &str, system: &str, messages: &[Message], native_tools: bool, stream: bool, count: bool) -> String {
+/// How the model gets its tools.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tools {
+    Native,
+    /// For models that can't call tools. They get the list in the instructions, and answer with a JSON block.
+    Text,
+    None,
+}
+
+impl Tools {
+    pub fn of(native: bool) -> Tools {
+        if native { Tools::Native } else { Tools::Text }
+    }
+}
+
+/// `count` asks a streaming server for the number of tokens.
+pub fn request(model: &str, system: &str, messages: &[Message], tools: Tools, stream: bool, count: bool) -> String {
+    let native_tools = tools != Tools::Text;
     let mut body = Map::new();
     body.insert("model".to_owned(), model.into());
     if stream {
@@ -106,8 +123,8 @@ pub fn request(model: &str, system: &str, messages: &[Message], native_tools: bo
     let system = if native_tools { system.to_owned() } else { format!("{system}\n\n{}", text_tool_guide()) };
     let first = json!({ "role": "system", "content": system });
     body.insert("messages".to_owned(), std::iter::once(first).chain(messages.iter().map(|m| message(m, native_tools))).collect());
-    if native_tools {
-        let tool = |t: &tools::Tool| json!({ "type": "function", "function": { "name": t.name, "description": t.about, "parameters": t.schema() } });
+    if tools == Tools::Native {
+        let tool = |t: &super::tools::Tool| json!({ "type": "function", "function": { "name": t.name, "description": t.about, "parameters": t.schema() } });
         body.insert("tools".to_owned(), TOOLS.iter().map(tool).collect());
     }
     Value::Object(body).to_string()

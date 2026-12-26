@@ -1,9 +1,11 @@
 //! Runs Thoughty on your own server. It keeps a copy of your notes from Git, talks to the model, and
 //! commits only what you approve in the app.
 
+mod calendars;
 mod check;
 mod config;
 mod files;
+mod mail;
 mod model;
 mod notes;
 mod runner;

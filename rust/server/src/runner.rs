@@ -7,21 +7,33 @@ use std::sync::{Arc, Mutex as Shared, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow};
+use futures_util::StreamExt;
+use futures_util::future::join_all;
 use orgzly::{DateTime, Document};
 use rules::Notebook;
-use rules::link::{Act, Phone, Plans, ServerState};
+use rules::calendar::refresh;
+use rules::link::{Act, MailState, Phone, Plans, ServerState};
+use rules::thoughty::tools::OUTSIDE;
 use rules::thoughty::{
-    Chat, ChatEffect, ChatEvent, Message, Phase, ScheduledTask, SentReminder, Settings, Thoughty, reminder_chat, review_chat, task_chat, with,
+    Approval, Asks, CardStatus, Chat, ChatEffect, ChatEvent, Draft, Email, Message, Phase, ScheduledTask, SentReminder, Settings, Sorting, Thoughty, ToolCall,
+    Tools, batches, remember, reminder_chat, review_chat, task_chat, with,
 };
+use serde_json::Value;
 use tokio::sync::{Mutex, broadcast};
 use tokio::task::AbortHandle;
 
+use crate::calendars;
 use crate::config::Config;
 use crate::files::{self, Chats};
+use crate::mail::{Accounts, MOST_NEW};
 use crate::model::{Answer, Call, Model};
 use crate::notes::{Notes, Saved};
 
 const PUSH_TRIES: usize = 4;
+/// Mail servers allow only a few connections at once.
+const READS_AT_ONCE: usize = 4;
+/// How often the model may try to sort the same emails.
+const MAIL_TRIES: usize = 3;
 /// How often the server looks for work that is due.
 const TICK: Duration = Duration::from_secs(15);
 
@@ -35,6 +47,7 @@ pub enum News {
 pub struct Runner {
     settings: Settings,
     model: Model,
+    mail: Accounts,
     data: PathBuf,
     inner: Mutex<Inner>,
     typing: Shared<String>,
@@ -51,6 +64,9 @@ struct Inner {
     problem: String,
     /// How many tasks and reviews run right now.
     running: usize,
+    /// Why the server can't read an email account, by its name.
+    mail_problems: BTreeMap<String, String>,
+    is_sorting: bool,
 }
 
 fn now() -> DateTime {
@@ -71,7 +87,8 @@ impl Runner {
         if chat.phase == Phase::Thinking {
             chat.phase = Phase::Failed;
         }
-        let inner = Inner {
+        let mail = config.mail()?;
+        let mut inner = Inner {
             chat,
             chats: Chats::open(data.join("chats"))?,
             plans: files::read(&data.join("plans.json"))?.unwrap_or_default(),
@@ -80,8 +97,11 @@ impl Runner {
             commit: String::new(),
             problem: String::new(),
             running: 0,
+            mail_problems: BTreeMap::new(),
+            is_sorting: false,
         };
-        let runner = Runner { settings, model, data, inner: Mutex::new(inner), typing: Shared::default(), news: broadcast::channel(256).0 };
+        inner.plans.accounts = mail.names();
+        let runner = Runner { settings, model, mail, data, inner: Mutex::new(inner), typing: Shared::default(), news: broadcast::channel(256).0 };
         // Without the network, the server starts with the notes that it already has.
         runner.pull(&mut *runner.inner.lock().await).await;
         Ok(Arc::new(runner))
@@ -102,11 +122,17 @@ impl Runner {
             next_review: inner.plans.last_review.and_then(|last| self.settings.next_review(Some(last), now())),
             running: inner.running,
             commit: inner.commit.clone(),
+            mail: self.mail.names().into_iter().map(|name| self.mail_state(inner, name)).collect(),
             problem: inner.problem.clone(),
         });
         // Nobody may be listening, and that's fine.
         _ = self.news.send(News::State(state.clone()));
         state
+    }
+
+    fn mail_state(&self, inner: &Inner, name: String) -> MailState {
+        let last = inner.plans.marks.get(&name).and_then(|m| m.last);
+        MailState { last, problem: inner.mail_problems.get(&name).cloned().unwrap_or_default(), name }
     }
 
     /// Saves the open chat and the plans, and tells the app.
@@ -168,6 +194,10 @@ impl Runner {
                 let task = inner.plans.tasks.iter().find(|t| t.id == id).cloned().context("this task is gone")?;
                 self.run_task(&mut inner, task);
             }
+            Act::CheckMail => {
+                inner.plans.last_mail = Some(now());
+                self.sort_mail(&mut inner);
+            }
             Act::CancelReminder { reminder } => inner.plans.coming.retain(|r| *r != reminder),
             _ => {}
         }
@@ -212,14 +242,15 @@ impl Runner {
                 me.stop(&mut inner);
             }
             let effects = match &event {
-                ChatEvent::Approve { .. } | ChatEvent::ApproveMany { .. } => me.approve(&mut inner, event).await,
+                ChatEvent::Approve { .. } | ChatEvent::ApproveMany { .. } => me.approve_all(&mut inner, event).await,
                 _ => {
                     if matches!(event, ChatEvent::Said { .. } | ChatEvent::SayAgain(_) | ChatEvent::Retry | ChatEvent::Reject { .. }) {
                         me.pull(&mut inner).await;
                     }
                     let books = inner.notes.books().await?;
+                    let before = inner.chat.cards.len();
                     let (chat, effects) = me.step(&inner.chat, event, &books, &inner.plans);
-                    inner.chat = chat;
+                    inner.chat = me.save_drafts(chat, before).await;
                     Ok(effects)
                 }
             };
@@ -235,11 +266,54 @@ impl Runner {
                     ChatEffect::CallModel { system, messages, native_tools } => me.call(&mut inner, system, messages, native_tools),
                     ChatEffect::Remind(reminder) => inner.plans.coming.push(reminder),
                     ChatEffect::Schedule(change) => inner.plans.tasks = with(std::mem::take(&mut inner.plans.tasks), change),
-                    ChatEffect::Write(_) => {}
+                    // An approval did these already.
+                    ChatEffect::Write(_) | ChatEffect::SaveDraft(_) => {}
                 }
             }
             me.save(&inner)
         })
+    }
+
+    /// Saves each new draft in its mailbox. A draft can't do any harm until the user sends it, so nobody
+    /// has to approve it first. If one fails, its card stays open, and the user can try again.
+    async fn save_drafts(&self, mut chat: Chat, before: usize) -> Chat {
+        let new: Vec<_> = chat.cards.iter().skip(before).filter(|c| c.status == CardStatus::Open).map(|c| (c.id, c.asks.clone())).collect();
+        for (card, asks) in new {
+            let Asks::Draft(draft) = asks else { continue };
+            match self.save_draft(&draft).await {
+                Ok(()) => chat = self.step(&chat, ChatEvent::Approve { card, edited: None }, &[], &Plans::default()).0,
+                Err(e) => tracing::warn!("can't save a draft in {}: {e:#}", draft.account),
+            }
+        }
+        chat
+    }
+
+    async fn save_draft(&self, draft: &Draft) -> Result<()> {
+        self.mail.get(&draft.account)?.save_draft(draft).await
+    }
+
+    /// Saves the notes in one step, and then each draft. So a mailbox that doesn't work can't hold up
+    /// the notes, and trying again saves no draft twice.
+    async fn approve_all(&self, inner: &mut Inner, event: ChatEvent) -> Result<Vec<ChatEffect>> {
+        let ChatEvent::ApproveMany { approve, reject } = event else { return self.approve(inner, event).await };
+        let is_draft = |a: &Approval| inner.chat.open_cards().any(|c| c.id == a.card && matches!(c.asks, Asks::Draft(_)));
+        let (drafts, notes): (Vec<_>, Vec<_>) = approve.into_iter().partition(is_draft);
+        let mut effects = self.approve(inner, ChatEvent::ApproveMany { approve: notes, reject }).await?;
+        for Approval { card, edited } in drafts {
+            let books = inner.notes.books().await?;
+            let (chat, more) = self.step(&inner.chat, ChatEvent::Approve { card, edited }, &books, &inner.plans);
+            for effect in &more {
+                if let ChatEffect::SaveDraft(draft) = effect
+                    && let Err(e) = self.save_draft(draft).await
+                {
+                    self.save(inner)?;
+                    return Err(anyhow!("Your server couldn't save the draft, because {e:#}. Its card stays open. Everything else that you approved is done."));
+                }
+            }
+            inner.chat = chat;
+            effects.extend(more);
+        }
+        Ok(effects)
     }
 
     /// Commits and pushes what the user approved. The cards stay open if that doesn't work.
@@ -279,7 +353,7 @@ impl Runner {
                 me.typing().push_str(text);
                 _ = me.news.send(News::Typing(text.to_owned()));
             };
-            let event = me.ask(Call { system: &system, messages: &messages, native_tools, first_id }, on_text).await;
+            let event = me.ask(Call { system: &system, messages: &messages, tools: Tools::of(native_tools), first_id }, on_text).await;
             me.typing().clear();
             if let Err(e) = me.send(event).await {
                 tracing::error!("can't take in the model's answer: {e:#}");
@@ -290,10 +364,179 @@ impl Runner {
 
     async fn ask(&self, call: Call<'_>, on_text: impl Fn(&str)) -> ChatEvent {
         match self.model.ask(&call, on_text).await {
-            Answer::Good(reply) => ChatEvent::Replied(reply),
+            Answer::Good(mut reply) => {
+                // The rules can't use the network, so do this before they answer the model.
+                for call in reply.calls.iter().filter(|c| OUTSIDE.contains(&c.name.as_str())) {
+                    let answer = self.outside(call).await.unwrap_or_else(|e| format!("Error: {e:#}"));
+                    reply.outside.insert(call.id.clone(), answer);
+                }
+                ChatEvent::Replied(reply)
+            }
             Answer::NoTools => ChatEvent::NoToolSupport,
             Answer::Bad(problem) => ChatEvent::Failed(problem),
         }
+    }
+
+    /// Looks up what the model asks for outside of the notes. Nothing here changes a mailbox.
+    async fn outside(&self, call: &ToolCall) -> Result<String> {
+        let given: Value = serde_json::from_str(&call.arguments).context("the arguments aren't valid JSON")?;
+        let arg = |name: &str| given[name].as_str().unwrap_or_default().trim().trim_matches(['[', ']']);
+        match call.name.as_str() {
+            "sync_calendars" => self.sync_calendars().await.context("the calendars didn't sync"),
+            "find_mail" => {
+                let (found, problems) = self.mail.find(arg("query"), arg("account")).await?;
+                remember(&mut self.inner.lock().await.plans.known_mail, &found);
+                let lines = found.iter().map(Email::line).chain(problems.into_iter().map(|p| format!("Error: {p}")));
+                let text = lines.collect::<Vec<_>>().join("\n");
+                Ok(if text.is_empty() { "No email matches.".to_owned() } else { text })
+            }
+            "read_mail" => {
+                let known = self.inner.lock().await.plans.known_mail.iter().find(|e| e.handle() == arg("id")).cloned();
+                let email = known.context("no email has this id. Use find_mail to find it")?;
+                Ok(self.mail.get(&email.account)?.read(&email).await?.show())
+            }
+            _ => Err(anyhow!("there is no such tool")),
+        }
+    }
+
+    /// Looks for new mail in every account, and lets the model sort it. The results wait in one chat.
+    fn sort_mail(self: &Arc<Self>, inner: &mut Inner) {
+        if inner.is_sorting || self.mail.0.is_empty() {
+            return;
+        }
+        inner.is_sorting = true;
+        inner.running += 1;
+        let me = self.clone();
+        tokio::spawn(async move {
+            let done = match me.sort_new_mail().await {
+                Ok(Some(chat)) => Ok(Some(me.save_drafts(chat, 0).await)),
+                other => other,
+            };
+            let mut inner = me.inner.lock().await;
+            inner.is_sorting = false;
+            inner.running -= 1;
+            let saved = done.and_then(|chat| chat.map_or(Ok(()), |chat| inner.chats.save(&chat)));
+            if let Err(e) = saved.and_then(|()| me.save(&inner)) {
+                tracing::error!("can't sort the new email: {e:#}");
+                me.show(&inner);
+            }
+        });
+    }
+
+    async fn new_mail(&self) -> Vec<Email> {
+        let marks = self.inner.lock().await.plans.marks.clone();
+        let since = |name: &str| marks.get(name).cloned().unwrap_or_default().since(now());
+        let looks = join_all(self.mail.0.iter().map(|a| a.since(since(&a.name)))).await;
+        let mut inner = self.inner.lock().await;
+        let mut new = Vec::new();
+        for (account, look) in self.mail.0.iter().zip(looks) {
+            match look {
+                Ok(found) => {
+                    inner.mail_problems.remove(&account.name);
+                    new.extend(inner.plans.marks.entry(account.name.clone()).or_default().fresh(found, now()));
+                }
+                Err(e) => {
+                    tracing::warn!("can't read the email account {}: {e:#}", account.name);
+                    inner.mail_problems.insert(account.name.clone(), format!("{e:#}"));
+                }
+            }
+        }
+        drop(inner);
+        // The oldest come first, whatever their account.
+        new.sort_by_key(|e| e.date);
+        new.truncate(MOST_NEW);
+        let reads: Vec<_> = new.iter().map(|e| async move { self.mail.get(&e.account)?.read(e).await }).collect();
+        let texts: Vec<_> = futures_util::stream::iter(reads).buffered(READS_AT_ONCE).collect().await;
+        let with_text = new.into_iter().zip(texts).filter_map(|(email, read)| {
+            // One that can't be read now comes again at the next look.
+            read.inspect_err(|e| tracing::warn!("can't read an email in {}: {e:#}", email.account)).ok()
+        });
+        with_text.collect()
+    }
+
+    async fn sort_new_mail(&self) -> Result<Option<Chat>> {
+        let new = self.new_mail().await;
+        let mut sorted = Vec::new();
+        for batch in batches(new, &self.settings) {
+            let mut sorting = Sorting::new(batch);
+            for _ in 0..MAIL_TRIES {
+                let mut inner = self.inner.lock().await;
+                self.pull(&mut inner).await;
+                let (books, setup) = (inner.notes.books().await?, inner.plans.setup());
+                drop(inner);
+                let thoughty = Thoughty { notebooks: &books, settings: &self.settings, now: now(), setup: &setup };
+                let call = Call { system: &thoughty.mail_system(), messages: &sorting.messages, tools: Tools::None, first_id: 0 };
+                match self.model.ask(&call, |_| {}).await {
+                    Answer::Good(reply) if sorting.read(&reply.text, &thoughty) => break,
+                    Answer::Good(_) => {}
+                    // This mail stays new, so it comes again at the next look.
+                    Answer::NoTools => return Err(anyhow!("the model refused to sort email")),
+                    Answer::Bad(problem) => return self.sorted(&sorted).await.and_then(|chat| if chat.is_some() { Ok(chat) } else { Err(anyhow!(problem)) }),
+                }
+            }
+            sorted.push(sorting);
+        }
+        self.sorted(&sorted).await
+    }
+
+    /// Marks this mail as done, and makes the chat that shows the results.
+    async fn sorted(&self, sorted: &[Sorting]) -> Result<Option<Chat>> {
+        let mut inner = self.inner.lock().await;
+        for email in sorted.iter().flat_map(Sorting::emails) {
+            inner.plans.marks.entry(email.account.clone()).or_default().finish(email, now());
+            remember(&mut inner.plans.known_mail, std::slice::from_ref(email));
+        }
+        let books = inner.notes.books().await?;
+        let setup = inner.plans.setup();
+        Ok(Sorting::chat(sorted, &inner.chat, &Thoughty { notebooks: &books, settings: &self.settings, now: now(), setup: &setup }))
+    }
+
+    /// Gets every calendar that Thoughty may see, and saves the ones that changed. Returns a report for the model.
+    async fn sync_calendars(&self) -> Result<String> {
+        let calendars = |books: &[Notebook], plans: &Plans| -> Vec<Notebook> {
+            let visible = Thoughty { notebooks: books, settings: &self.settings, now: now(), setup: &plans.setup() }.visible();
+            visible.into_iter().filter(|n| n.calendar_link().is_some()).collect()
+        };
+        let mut inner = self.inner.lock().await;
+        self.pull(&mut inner).await;
+        let books = inner.notes.books().await?;
+        let found = calendars(&books, &inner.plans);
+        // Nobody waits for the lock while the calendars answer.
+        drop(inner);
+        if found.is_empty() {
+            return Ok("The user has no calendar links yet. They can add one in the app, under Settings, Calendars.".to_owned());
+        }
+        let got = join_all(found.iter().map(|n| calendars::get(n.calendar_link().unwrap_or_default()))).await;
+        let texts: BTreeMap<&str, Result<String>> = found.iter().map(|n| n.name.as_str()).zip(got).collect();
+        let zone = calendars::zone();
+        for _ in 0..PUSH_TRIES {
+            let mut inner = self.inner.lock().await;
+            if !self.pull(&mut inner).await {
+                return Err(anyhow!("{}", inner.problem));
+            }
+            let books = inner.notes.books().await?;
+            let (mut documents, mut problems) = (BTreeMap::new(), Vec::new());
+            for n in calendars(&books, &inner.plans) {
+                let new = match texts.get(n.name.as_str()) {
+                    None => continue,
+                    Some(Err(e)) => Err(format!("{e:#}")),
+                    Some(Ok(ics)) => refresh(&n.doc, ics, now().date, &zone).map_err(|e| e.to_string()),
+                };
+                match new {
+                    Ok(doc) if doc != n.doc => _ = documents.insert(n.name, doc),
+                    Ok(_) => {}
+                    Err(e) => problems.push(format!("{} still shows the old events, because {e}.", n.name)),
+                }
+            }
+            let saved = if documents.is_empty() { Saved::Done } else { inner.notes.save(&documents).await? };
+            inner.commit = inner.notes.commit().await;
+            if matches!(saved, Saved::Done) {
+                let names = documents.into_keys().collect::<Vec<_>>().join(", ");
+                let news = if names.is_empty() { "Nothing in the calendars changed.".to_owned() } else { format!("These have new events: {names}.") };
+                return Ok([vec![news], problems].concat().join("\n"));
+            }
+        }
+        Err(anyhow!("the Git repository keeps changing"))
     }
 
     fn run_task(self: &Arc<Self>, inner: &mut Inner, task: ScheduledTask) {
@@ -333,18 +576,23 @@ impl Runner {
         while let Some(next) = event.take() {
             let books = inner.notes.books().await?;
             let effects;
+            let before = chat.cards.len();
             (chat, effects) = self.step(&chat, next, &books, &inner.plans);
+            chat = self.save_drafts(chat, before).await;
             for effect in effects {
                 match effect {
                     ChatEffect::Remind(reminder) => inner.plans.coming.push(reminder),
                     ChatEffect::CallModel { system, messages, native_tools } => {
                         // Nobody waits for the lock while the model thinks.
                         drop(inner);
-                        event = Some(self.ask(Call { system: &system, messages: &messages, native_tools, first_id: chat.messages.len() }, |_| {}).await);
+                        event = Some(
+                            self.ask(Call { system: &system, messages: &messages, tools: Tools::of(native_tools), first_id: chat.messages.len() }, |_| {})
+                                .await,
+                        );
                         inner = self.inner.lock().await;
                     }
                     // Only an approval gives these, and nobody can approve in here.
-                    ChatEffect::Write(_) | ChatEffect::Schedule(_) => {}
+                    ChatEffect::Write(_) | ChatEffect::Schedule(_) | ChatEffect::SaveDraft(_) => {}
                 }
             }
         }
@@ -372,6 +620,9 @@ impl Runner {
         due.tasks.into_iter().for_each(|task| self.run_task(&mut inner, task));
         if due.review {
             self.alone(&mut inner, |open, thoughty| (review_chat(open, now()), thoughty.review()));
+        }
+        if due.mail {
+            self.sort_mail(&mut inner);
         }
         self.show(&inner);
         Ok(())

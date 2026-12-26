@@ -103,6 +103,7 @@ fun SettingsScreen() {
     ColumnPage(stringResource(R.string.settings)) {
         PhoneChecks()
         Link(R.string.sync, stringResource(R.string.sync_about)) { ui.go(Place.Sync) }
+        Link(R.string.calendars, stringResource(R.string.calendars_about)) { ui.go(Place.Calendars()) }
         Link(R.string.reminders_and_alarms, stringResource(R.string.reminders_about)) { ui.go(Place.ReminderSetup) }
         Link(R.string.stop_ways, stringResource(R.string.stop_ways_about)) { ui.go(Place.StopWays) }
         Link(R.string.thoughty, stringResource(R.string.thoughty_about)) { ui.go(Place.ThoughtySetup) }
@@ -271,6 +272,17 @@ fun ColumnScope.ThoughtyParts(all: Boolean) {
         Text(settings.server, style = MaterialTheme.typography.titleMedium)
         val words = problem?.let { ui.graph.explain(it) }
         if (words == null) Hint(R.string.server_connected) else Text(words, color = MaterialTheme.colorScheme.error)
+        val link by ui.graph.thoughty.data.collectAsState()
+        if (problem == null && link.state.mail.isNotEmpty()) {
+            Heading(R.string.mail_chats)
+            Hint(R.string.email_about)
+            link.state.mail.forEach { m ->
+                Text(m.name, style = MaterialTheme.typography.titleMedium)
+                m.last?.let { Hint(stringResource(R.string.email_checked, shortTime(it))) }
+                if (m.problem.isNotEmpty()) Text(stringResource(R.string.email_problem, m.problem), color = MaterialTheme.colorScheme.error)
+            }
+            OutlinedButton({ ui.act(Act.CheckMail); ui.say(R.string.email_checking) }) { Text(stringResource(R.string.check_email)) }
+        }
         OutlinedButton({ leaving = true }) { Text(stringResource(R.string.disconnect)) }
     } else {
         Hint(R.string.server_scan_hint)

@@ -9,6 +9,7 @@ that Emacs and other apps can open. Orgzly Revived is its main inspiration.
   suggestions.
 - **Dates:** repeats in plain words, a last date for repeats, and a preview of the next dates.
 - **Agenda and calendar:** month, week and day. Hold a task and drag it to another day.
+- **Calendar links:** add an `.ics` link from Outlook or Google, and its events show up as notes.
 - **Alarms in one place:** a list of the alarms in every notebook, with a switch for each.
 - **Scheduled tasks:** Thoughty runs a request at the times you choose, such as a plan each morning.
 - **Alarms:** add the `:alarm:` tag. Stop an alarm with a button, a QR code or barcode, an
@@ -16,6 +17,7 @@ that Emacs and other apps can open. Orgzly Revived is its main inspiration.
 - **Reminders:** five styles, with rules for each tag or notebook.
 - **Sync:** Syncthing, WebDAV and Git. ReOrgz merges changes note by note.
 - **Widgets:** agenda, calendar and quick note.
+- **Email:** your server sorts new email from Thunderbird or Proton Mail into tasks and drafts. You approve each task, and only you can send an email.
 - **Thoughty:** an agent that runs on [your own server](docs/SERVER.md), with the model you choose.
   It suggests changes, and you approve each one.
 - **Voice notes:** speak with your phone's voice typing, and Thoughty suggests notes.

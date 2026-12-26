@@ -53,6 +53,23 @@ Codes and items stay on the phone. The file holds only their names.
 
 ReOrgz adds them only when you pick a color or an icon.
 
+## Calendar links
+
+Each calendar link has a notebook of its own. This line at the top makes it one:
+
+    #+REORGZ_CALENDAR: https://outlook.example/calendar.ics
+
+ReOrgz writes all of its entries again when the calendar changes, so an edit there wouldn't last. The app and
+Thoughty refuse such edits. You can still change the notebook's name, color and icon.
+
+- An event is an entry with a date and no state. A class that meets often is one entry with many dates.
+- The dates are in your phone's time zone. They run from the start of last month to 13 months ahead.
+- `ID` and `LOCATION` are properties, and the description is the text.
+- The same calendar always gives the same text, so nothing changes in Git until the calendar does.
+
+**The link is a secret.** Anyone who has it can read the calendar. It is in your notes, so keep their Git
+repository private. Thoughty's model never sees the link.
+
 ## Repeats
 
 | Question in the app | Org text |

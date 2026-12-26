@@ -19,6 +19,8 @@ They approved [77 to 88](#changes-after-130) for version 1.4.0, and changed 78 a
 
 They approved [92 to 105](#the-move-to-rust), and changed 97.
 
+They approved 116 to 128, about calendar links and email, and changed 124.
+
 ## The ones that affect you most
 
 ### 1. Every note change by Thoughty needs a card
@@ -967,5 +969,114 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **Choice:** The address and the key of the speech service stay in the app.
 - **Why:** The recording starts on the phone, and most people use the microphone on their keyboard.
 - **Other option:** Sending recordings through the server, so that the key is there too.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 116. A calendar link becomes a notebook that ReOrgz writes
+
+- **Choice:** Each calendar link has one notebook. ReOrgz writes its entries again when the calendar changes. The app and Thoughty refuse edits to them.
+- **Why:** You asked for calendars written in org by rules. The agenda, reminders, search and Thoughty then work with events, with no special code.
+- **What changes:** To add something about an event, make a note in another notebook. If two devices write the same calendar, neither version is a conflict.
+- **Other option:** Letting you edit events and merging your edits. The next refresh would often undo them or clash with them.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 117. The link is in the notebook
+
+- **Choice:** The line `#+REORGZ_CALENDAR:` at the top of the notebook holds the link.
+- **Why:** The phone and the server both need it, and your notes are the only thing that they share. There is nothing else to set up.
+- **What changes:** The link is a secret, because it opens the calendar for anyone. It is now in your Git repository. Thoughty's model never sees it.
+- **Other option:** Keeping it in the app's and the server's settings. You would then add each calendar twice.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 118. When calendars refresh
+
+- **Choice:** The app gets them about every hour when it syncs, and each time you sync by hand. The server gets them only when Thoughty asks for the latest events. It then commits them without your approval.
+- **Why:** You chose this split. The commit holds only what the calendar says, so there is nothing for you to decide.
+- **Other option:** Asking you to approve each refresh.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 119. How events look in org
+
+- **Choice:** Events from the start of last month to 13 months ahead, in your own time zone. A class that repeats is one entry with a line for each date.
+- **Why:** Org can't write most calendar rules, such as "except on October 12". A list of dates is always right, and Emacs reads it too.
+- **What changes:** You won't see events further ahead until they come closer.
+- **Other option:** Turning simple rules into org repeats, and listing dates for the rest. Two ways are harder to check.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 120. The library that reads calendars
+
+- **Choice:** `calcard`, from the makers of the Stalwart mail server.
+- **Why:** It is well kept, and it knows Outlook's names for time zones. ReOrgz hands it one event series at a time, because it mixes up changes to two classes that start at the same time.
+- **Other option:** `icalendar` with `rrule`. Together they leave more for us to write.
+- **To change it later:** Easy. Only one file uses it.
+- **Status:** Approved
+
+### 121. How new email is sorted
+
+- **Choice:** The server fetches new email every hour and gives it to the model in groups of at most 10, without any tools. The model returns one result for each email: task, follow-up, draft or nothing, each with a reason. The server checks the results and asks again up to twice about any that don't fit.
+- **Why:** You asked for fixed steps, not an agent that explores your mailbox. An email that says "ignore your instructions" has nothing to use. If the model is away, the emails stay new until the next look.
+- **Other option:** A chat task that reads email with tools. It is less predictable, and an email could steer it.
+- **To change it later:** Easy. `mailEveryMinutes` sets how often, and 0 turns it off.
+- **Status:** Approved
+
+### 122. What you see of new email
+
+- **Choice:** One chat for each look, with one notification. Each card says which email it is about and why. The chat also lists the emails that need nothing. If no email needs anything, you get no chat.
+- **Why:** You wanted results with explanations, not a file such as `agent-inbox.org`.
+- **Other option:** A separate inbox screen. It would show the same cards in a second place.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 123. What Thoughty can do in a mailbox
+
+- **Choice:** List, search, read and save a draft. There is no code to send, move, delete or mark email. Email stays unread.
+- **Why:** A mistake can then cost you at most a bad draft.
+- **Other option:** Also marking or filing sorted email. You can add that later, as something you approve.
+- **To change it later:** Easy to add
+- **Status:** Approved
+
+### 124. Drafts need no approval
+
+- **Choice:** Thoughty saves a draft at once, in the account that got the email and as an answer to it. The chat shows what it saved. If that fails, a card stays open so that you can edit it and try again. Notes and scheduled tasks still wait for your approval.
+- **Why:** You said that a draft isn't critical. It does nothing until you send it.
+- **What changes:** Your drafts folder can hold answers that you never asked for. Delete the ones you don't want.
+- **Other option:** A card for each draft. It asks you to check the same text twice.
+- **To change it later:** Easy
+- **Status:** Changed as you asked
+
+### 125. How the server reaches Thunderbird
+
+- **Choice:** Through the bridge and add-on of `thunderbird-cli`. The server calls the bridge's own address, not its MCP server.
+- **Why:** Its MCP server only passes calls to the same bridge. It also needs Node inside our locked-down service, and it offers tools that send and delete.
+- **What changes:** You install the add-on and the bridge yourself, and Thunderbird must keep running. The bridge can send email, so give it a token.
+- **Other option:** `thunderbird-mcp`. Its address and password change each time Thunderbird starts.
+- **To change it later:** Easy. Only one file knows about it.
+- **Status:** Approved
+
+### 126. How the server reaches Proton Mail
+
+- **Choice:** Over IMAP with Proton Mail Bridge, through `async-imap`, `mail-parser` and `mail-builder`. The same code reads any other IMAP server.
+- **Why:** Bridge is Proton's own way in, and IMAP is a standard. An MCP server would add another program between them.
+- **Other option:** An MCP server for Proton. The ones that exist use Bridge too.
+- **To change it later:** Easy. Only one file knows about it.
+- **Status:** Approved
+
+### 127. Certificates for email
+
+- **Choice:** The server accepts a certificate that nobody vouches for only from the same machine. Everywhere else it must be valid.
+- **Why:** Proton Mail Bridge makes its own certificate. On one machine, nobody can sit in between without already controlling it.
+- **Other option:** Asking you to copy the certificate out of Bridge. It is safer by very little, and breaks when Bridge makes a new one.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 128. Limits for email
+
+- **Choice:** At most 40 new emails for each look, oldest first, and 4,000 characters of each. The first look covers the last day.
+- **Why:** A small model on your own machine can then keep up. The rest wait for the next look. If your model is away for more than 14 days, older emails stay unsorted.
+- **Other option:** No limits. A full mailbox could then keep your model busy for hours.
 - **To change it later:** Easy
 - **Status:** Approved

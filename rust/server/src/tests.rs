@@ -23,6 +23,8 @@ use crate::runner::Runner;
 use crate::setup::{self, Answers};
 use crate::web;
 
+mod mail;
+
 const TOKEN: &str = "a-token-that-is-long-enough";
 const NOTES: &str = "* Home\r\n** TODO Call Ana\n* Café\n";
 
@@ -54,6 +56,11 @@ struct World {
 
 impl World {
     async fn new() -> World {
+        World::with(|_| String::new()).await
+    }
+
+    /// `more` adds to the settings. It gets the folder where the settings may name files.
+    async fn with(more: impl Fn(&Path) -> String) -> World {
         let dir = tempfile::tempdir().unwrap();
         git(dir.path(), &["init", "--quiet", "--bare", "remote.git"]);
         git(dir.path(), &["clone", "--quiet", "remote.git", "phone"]);
@@ -65,7 +72,8 @@ impl World {
         let at = dir.path().display();
         std::fs::write(dir.path().join("token"), format!("{TOKEN}\n")).unwrap();
         let config = format!(
-            "data = '{at}/data'\ntokenFile = '{at}/token'\ngit.url = '{at}/remote.git'\nthoughty = {{ url = '{model}/v1/', model = 'test', maxSteps = 4 }}\n"
+            "data = '{at}/data'\ntokenFile = '{at}/token'\ngit.url = '{at}/remote.git'\nthoughty = {{ url = '{model}/v1/', model = 'test', maxSteps = 4 }}\n{}",
+            more(dir.path())
         );
         let (address, runner) = start(&config).await;
         let world = World { dir, replies, config, address, runner };
@@ -214,11 +222,13 @@ async fn a_setup_works_as_saved_and_a_check_finds_what_is_wrong() {
         model: "test".to_owned(),
         model_key: "secret-key".to_owned(),
         context_tokens: 65_536,
+        mail: toml::from_str("[School]\nkind = 'thunderbird'\naddress = 'me@school.example'").unwrap(),
     };
     let file = setup::save(answers(old.git.clone()), &folder).unwrap();
     let text = std::fs::read_to_string(&file).unwrap();
     let config = Config::read(&file).unwrap();
     let token = config.token().unwrap();
+    assert_eq!(vec!["School".to_owned()], config.mail().unwrap().names());
     assert!(!text.contains("secret-key") && !text.contains(&token), "secrets belong in their own files");
     assert_eq!(64, token.len());
     for secret in ["settings.toml", "token", "model-key"] {
@@ -368,4 +378,24 @@ async fn a_task_runs_at_its_time_in_its_own_chat() {
     assert_eq!(format!("{NOTES}* Rest\n").as_bytes(), world.remote("home.org"));
     assert!(state.chats.iter().any(|c| c.title == "Hi"));
     assert!(world.post(Act::OpenChat { id: "../plans".to_owned() }).await.1.contains("gone"));
+}
+
+#[tokio::test]
+async fn thoughty_gets_the_latest_events_and_leaves_them_alone() {
+    let world = World::new().await;
+    let event = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:a\r\nSUMMARY:Algebra\r\nDTSTART;VALUE=DATE:TODAY\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+    let today = chrono::Local::now().date_naive().format("%Y%m%d").to_string();
+    let calendar = serve(Router::new().route("/school.ics", axum::routing::get(event.replace("TODAY", &today)))).await;
+    let book = |link: &str| rules::calendar::new_notebook("School", link).text().into_bytes();
+    world.phone_saves("school.org", &book(&format!("{calendar}/school.ics")));
+    world.phone_saves("gone.org", &book(&format!("{calendar}/secret-key")));
+    world.model_calls(&[("sync_calendars", json!({}))]);
+    let state = world.say("Any classes today?").await;
+    let answer = &state.chat.messages.iter().find(|m| m.call_id.is_some()).unwrap().text;
+    assert!(answer.contains("new events: school.org") && answer.contains("gone.org still shows the old events") && !answer.contains("secret-key"), "{answer}");
+    assert!(String::from_utf8(world.remote("school.org")).unwrap().contains("* Algebra\n"));
+
+    world.model_calls(&[("create_entry", json!({ "notebook": "school.org", "title": "Homework" }))]);
+    let state = world.say("Add homework to school").await;
+    assert!(state.chat.cards.is_empty(), "Thoughty can't change a calendar");
 }

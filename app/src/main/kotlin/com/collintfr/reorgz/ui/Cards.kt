@@ -98,14 +98,14 @@ fun ClosedCard(c: Card) {
     val marks = LocalMarks.current
     val gray = MaterialTheme.colorScheme.onSurfaceVariant
     val (icon, color, word) = when (c.status) {
-        CardStatus.APPROVED -> Triple(Icons.Default.CheckCircle, marks.done, if (c.question != null) R.string.answered else R.string.approved)
+        CardStatus.APPROVED -> Triple(Icons.Default.CheckCircle, marks.done, if (c.question != null) R.string.answered else if (c.draft != null) R.string.draft_saved else R.string.approved)
         CardStatus.REJECTED -> Triple(Icons.Default.Cancel, gray, R.string.rejected)
         CardStatus.CANCELED -> Triple(Icons.Default.RemoveCircleOutline, gray, R.string.canceled)
         else -> Triple(Icons.Default.History, gray, R.string.expired)
     }
     Row(Modifier.padding(vertical = 2.dp), Arrangement.spacedBy(8.dp)) {
         Icon(icon, null, Modifier.size(18.dp), color)
-        Hint(stringResource(word) + ": " + (c.question ?: c.task?.task?.name ?: c.change?.let { titleOf(it) }.orEmpty()) + if (c.answer.isBlank()) "" else " (${c.answer})")
+        Hint(stringResource(word) + ": " + (c.question ?: c.task?.task?.name ?: c.draft?.let { stringResource(R.string.draft_to, it.to) } ?: c.change?.let { titleOf(it) }.orEmpty()) + if (c.answer.isBlank()) "" else " (${c.answer})")
     }
 }
 
@@ -149,15 +149,33 @@ fun BatchCard(cards: List<Card>, isNew: Boolean, send: (Act) -> Unit) = CardFram
         Hint(R.string.untick_hint)
     }
     cards.forEach { c ->
-        ChangePart(c, if (one) null else c.id !in off, { v -> off = if (v) off - c.id else off + c.id }, edits[c.id], { v -> if (v == null) edits.remove(c.id) else edits[c.id] = v }, { why -> send(Act.Reject(c.id, why)) })
+        val ticked = if (one) null else c.id !in off
+        val onTick = { v: Boolean -> off = if (v) off - c.id else off + c.id }
+        if (c.draft != null) DraftPart(c, ticked, onTick, edits[c.id] ?: c.draft!!.text) { edits[c.id] = it }
+        else ChangePart(c, ticked, onTick, edits[c.id], { v -> if (v == null) edits.remove(c.id) else edits[c.id] = v }, { why -> send(Act.Reject(c.id, why)) })
     }
-    val valid = on.all { c -> edits[c.id]?.let { t -> Document.parse(t).let { it.size() == 1 && it.preamble().isBlank() } } != false }
-    if (!valid) Text(stringResource(R.string.edit_not_a_note), color = MaterialTheme.colorScheme.error)
+    val valid = on.all { c -> edits[c.id]?.let { t -> if (c.draft != null) t.isNotBlank() else Document.parse(t).let { it.size() == 1 && it.preamble().isBlank() } } != false }
+    if (!valid) Text(stringResource(if (on.any { c -> c.draft != null && edits[c.id]?.isBlank() == true }) R.string.draft_empty else R.string.edit_not_a_note), color = MaterialTheme.colorScheme.error)
     Row2 {
         Button({ send(Act.Approve(on.map { Approval(it.id, edits[it.id]) }, off.filter { id -> cards.any { it.id == id } })) }, enabled = valid && on.isNotEmpty()) {
             Text(if (one) stringResource(R.string.approve) else pluralStringResource(R.plurals.approve_changes, on.size, on.size))
         }
         OutlinedButton({ if (one) send(Act.Reject(cards[0].id, "")) else send(Act.Approve(emptyList(), cards.map { it.id })) }) { Text(stringResource(if (one) R.string.reject else R.string.reject_all)) }
+    }
+}
+
+/** A draft that the server couldn't save. Approval tries again. Only the user can send it. */
+@Composable
+private fun DraftPart(card: Card, ticked: Boolean?, onTick: (Boolean) -> Unit, text: String, onText: (String) -> Unit) = Row(Modifier.fillMaxWidth()) {
+    val draft = card.draft!!
+    if (ticked != null) Checkbox(ticked, onTick, Modifier.semantics { contentDescription = draft.subject })
+    Column(Modifier.weight(1f).padding(top = if (ticked == null) 0.dp else 12.dp), Arrangement.spacedBy(6.dp)) {
+        Text(stringResource(R.string.draft_new), color = LocalMarks.current.thoughty, style = MaterialTheme.typography.titleSmall)
+        if (card.why.isNotBlank()) Hint(card.why)
+        Text(draft.subject, style = MaterialTheme.typography.titleMedium)
+        Hint(stringResource(R.string.draft_to, draft.to))
+        Field(R.string.draft_text, text, lines = 4, onChange = onText)
+        Hint(stringResource(R.string.draft_hint, draft.account))
     }
 }
 
@@ -201,6 +219,7 @@ private fun ChangePart(card: Card, ticked: Boolean?, onTick: (Boolean) -> Unit, 
                     }
                 }
             }
+            if (card.why.isNotBlank()) Hint(card.why)
             val preview = remember(change) { previewOf(change) }
             if (editing) Field(R.string.org_text, change.after, lines = 4, mono = true) { onEdit(it) }
             else if (preview != null) PreviewNote(preview, hideReminder = effect != null) { effect?.let { EffectText(it) } }

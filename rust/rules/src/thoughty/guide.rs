@@ -2,6 +2,7 @@
 
 use orgzly::text::trim;
 
+use super::mail::Email;
 use super::tasks::ScheduledTask;
 use super::tools::or_none;
 use crate::alarms::{ALARM, NAG, NOTIFY, NotifyRule, NotifyStyle, ReminderSettings, SILENT, TAGS};
@@ -14,6 +15,10 @@ pub struct Setup {
     pub items: Vec<String>,
     pub reminders: ReminderSettings,
     pub tasks: Vec<ScheduledTask>,
+    /// The headers of the emails that the model knows.
+    pub mail: Vec<Email>,
+    /// The user's email accounts.
+    pub accounts: Vec<String>,
 }
 
 impl Setup {
@@ -140,7 +145,7 @@ Tag names hold letters, numbers and _."
 Scheduled tasks now: {tasks}"
             )
         }
-        "app" => "Agenda shows tasks to come, late tasks, and each day. Calendar shows a month, a week or a day. Both hide finished tasks unless the user ticks \"Show done\". In a notebook, a swipe right deletes a note and a swipe left archives it. Notebooks lists the files, with colors and icons that the user picks. The Thoughty screen keeps past chats. ReOrgz syncs with Syncthing, WebDAV or Git, and has home screen widgets. The user changes settings, you can't."
+        "app" => "Agenda shows tasks to come, late tasks, and each day. Calendar shows a month, a week or a day. Both hide finished tasks unless the user ticks \"Show done\". In a notebook, a swipe right deletes a note and a swipe left archives it. Notebooks lists the files, with colors and icons that the user picks. A calendar link, such as an .ics address, becomes a notebook of its own: the user adds it under Settings, Calendars. The Thoughty screen keeps past chats. If the user's server has email accounts, it sorts new email, suggests tasks and follow-ups, and saves drafts in the mailbox. ReOrgz syncs with Syncthing, WebDAV or Git, and has home screen widgets. The user changes settings, you can't."
             .to_owned(),
         _ => return None,
     };

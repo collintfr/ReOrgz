@@ -19,6 +19,10 @@ one thing has the same name on every screen.
 | Alarm | Rings over the lock screen until you stop it |
 | Reminder | A notification |
 | Way to sync | Syncthing, WebDAV or Git |
+| Calendar link | An address that gives the events of a calendar. Others call it ICS, iCal or webcal. |
+| Email account | A mailbox that your server can read, with a name that you choose |
+| Draft | An email that waits in your drafts folder. Only you can send it. |
+| Follow-up | A task to check later that somebody answered |
 | Thoughty | The agent. Never "the AI" or "the assistant". |
 | Suggestion | A change that Thoughty wants to make. You approve or reject it. |
 | Review | A regular look over your notes by Thoughty |

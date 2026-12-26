@@ -1,5 +1,6 @@
 //! The settings file. It names the files that hold secrets, but never holds a secret itself.
 
+use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
@@ -7,6 +8,7 @@ use anyhow::{Context, Result, bail};
 use rules::thoughty::Settings;
 use serde::{Deserialize, Serialize};
 
+use crate::mail::{Account, Accounts, Mailbox};
 use crate::model::Model;
 
 /// A shorter one is too easy to guess.
@@ -26,6 +28,9 @@ pub struct Config {
     /// The key for the model's service, if it needs one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model_key_file: Option<PathBuf>,
+    /// The email accounts that Thoughty may read, each with a name.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub mail: BTreeMap<String, Mailbox>,
     /// Thoughty's settings. docs/SERVER.md lists them. Each one is optional.
     #[serde(default)]
     pub thoughty: toml::Table,
@@ -78,6 +83,11 @@ impl Config {
         let settings = self.thoughty()?;
         let key = self.model_key_file.as_deref().map(secret).transpose()?.unwrap_or_default();
         Model::new(&settings.url, &settings.model, key)
+    }
+
+    pub fn mail(&self) -> Result<Accounts> {
+        let account = |(name, mailbox): (&String, &Mailbox)| Account::new(name, mailbox).with_context(|| format!("can't use the email account {name}"));
+        Ok(Accounts(self.mail.iter().map(account).collect::<Result<_>>()?))
     }
 
     pub fn thoughty(&self) -> Result<Settings> {

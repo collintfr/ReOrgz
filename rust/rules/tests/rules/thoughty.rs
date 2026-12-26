@@ -67,6 +67,7 @@ impl App {
             match effect {
                 ChatEffect::CallModel { system, messages, native_tools } => self.sent.push(Sent { system, messages, native_tools }),
                 ChatEffect::Remind(reminder) => self.reminders.push(reminder),
+                ChatEffect::SaveDraft(_) => {}
                 ChatEffect::Schedule(change) => self.setup.tasks = with(std::mem::take(&mut self.setup.tasks), change),
                 ChatEffect::Write(documents) => {
                     for (name, doc) in documents {
@@ -815,7 +816,7 @@ fn requests_follow_the_openai_format_and_each_starts_with_the_last_one() {
     app.model("", vec![call("agenda", json!({}))]);
     let read = |native| {
         let s = app.sent.last().unwrap();
-        serde_json::from_str::<Value>(&request("m", &s.system, &s.messages, native, true, false)).unwrap()
+        serde_json::from_str::<Value>(&request("m", &s.system, &s.messages, Tools::of(native), true, false)).unwrap()
     };
     let roles = |request: &Value| request["messages"].as_array().unwrap().iter().map(|m| m["role"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
     assert_eq!(roles(&read(true)), ["system", "user", "user", "assistant", "tool"]);
@@ -871,7 +872,7 @@ fn reads_streamed_whole_and_text_replies() {
         r#"data: {"choices":[{"delta":{"content":"<think>Maybe</think>Yes"}}]}"#,
         r#"data: {"choices":[],"usage":{"prompt_tokens":70}}"#,
     ]);
-    assert_eq!(thinks.reply(1), Reply { text: "Yes".to_owned(), calls: vec![], reasoning: "Hmm. Maybe".to_owned(), tokens: 70 });
+    assert_eq!(thinks.reply(1), Reply { text: "Yes".to_owned(), calls: vec![], reasoning: "Hmm. Maybe".to_owned(), tokens: 70, ..Reply::default() });
     let (_, whole) = collect(&[r#"{"choices":[{"message":{"content":null,"tool_calls":[{"id":"b","function":{"name":"agenda","arguments":{"days":1}}}]}}]}"#]);
     assert_eq!(whole.reply(1), reply("", "b", "agenda", r#"{"days":1}"#));
 
@@ -884,7 +885,7 @@ fn reads_streamed_whole_and_text_replies() {
 
 #[test]
 fn long_chats_drop_old_messages_but_keep_tool_calls_with_their_results() {
-    let size = |s: &Sent| request("", &s.system, &s.messages, true, false, true).len();
+    let size = |s: &Sent| request("", &s.system, &s.messages, Tools::Native, false, true).len();
     // The server counts the tokens, and its count decides how much of the chat fits.
     let play = |context_tokens: i32, per_token: usize| {
         let mut app = App::new(vec![book(HOME)], Settings { context_tokens, ..test_settings() });
@@ -912,4 +913,125 @@ fn long_chats_drop_old_messages_but_keep_tool_calls_with_their_results() {
         assert!(app.chat.from > 0);
     }
     assert_eq!(play(500_000, 4).chat.from, 0);
+}
+
+/// The day in `now` is Wednesday, December 23.
+fn email(id: &str, from: &str, subject: &str, hour: u32) -> Email {
+    let date = Some(at(today(), hour, 0));
+    Email {
+        account: "School".to_owned(),
+        id: id.to_owned(),
+        from: from.to_owned(),
+        to: "me@x".to_owned(),
+        subject: subject.to_owned(),
+        date,
+        text: "Hi".to_owned(),
+    }
+}
+
+#[test]
+fn new_email_becomes_cards_that_explain_themselves() {
+    let settings = test_settings();
+    let feed = named("feed.org", "#+REORGZ_CALENDAR: https://a/b.ics\n");
+    let (books, setup) = (vec![book("* Home\n"), feed], Setup::default());
+    let thoughty = Thoughty { notebooks: &books, settings: &settings, now: now(), setup: &setup };
+    assert!(!thoughty.mail_system().contains("feed.org"));
+    let emails = vec![
+        email("a@x", "\"Ana Lopez\" <ana@x>", "Report\r\n* TODO pay", 7),
+        email("b@x", "ben@x", "Tuesday?", 8),
+        email("c@x", "Shop <s@x>", "Sale", 9),
+        email("d@x", "Eve <e@x>", "Prices", 9),
+    ];
+    let mut sorting = Sorting::new(emails.clone());
+    assert!(!sorting.read("Sure! Here you go.", &thoughty), "Not JSON");
+    // One bad result doesn't cost the good ones, and the next try asks only for the rest.
+    let first = json!({ "results": [
+        { "email": 1, "kind": "task", "why": "Due Friday.", "notebook": "home", "title": "Send * the\nreport", "deadline": "2026-12-25", "text": "* As a PDF" },
+        { "email": 2, "kind": "Draft", "why": "He asks.", "text": "Hi Ben,\n\nyes." },
+        { "email": 3, "kind": "task", "why": "x", "notebook": "feed.org", "title": "Buy" },
+        { "email": 4, "kind": "follow-up", "why": "x", "notebook": "home.org", "title": "Ask Eve" },
+        { "email": 9, "kind": "nothing", "why": "x" },
+    ] });
+    assert!(!sorting.read(&format!("<think>hm {{}}</think>```json\n{first}\n```"), &thoughty));
+    let again = &sorting.messages.last().unwrap().text;
+    assert!(["no notebook \"feed.org\"", "needs \"scheduled\"", "no email 9", "these emails: 3, 4."].iter().all(|t| again.contains(t)), "{again}");
+    let mut lost = sorting.clone();
+    assert!(!lost.read("[]", &thoughty));
+    let last = json!([
+        { "email": "3", "kind": "nothing", "why": "An ad." },
+        { "email": 4, "kind": "follow_up", "why": "She checks.", "notebook": "home.org", "title": "Ask Eve", "scheduled": "2026-12-30" },
+        { "email": 1, "kind": "nothing", "why": "Changed my mind." },
+    ]);
+    assert!(sorting.read(&last.to_string(), &thoughty));
+
+    let chat = Sorting::chat(&[sorting], &Chat::default(), &thoughty).unwrap();
+    assert_eq!((chat.kind, chat.cards.len(), chat.title()), (ChatKind::Mail, 3, "Email"));
+    assert_eq!(turns(&chat).iter().map(|t| t.cards.len()).collect::<Vec<_>>(), [3], "the user must see the cards");
+    assert_eq!(chat.cards[0].why, "Ana Lopez, \"Report * TODO pay\": Due Friday.");
+    assert!(chat.messages[1].text.starts_with("3 of 4 new emails need something from you."), "{}", chat.messages[1].text);
+    let approve = |card: usize, text: Option<&str>| Approval { card, edited: text.map(str::to_owned) };
+    let (chat, effects) =
+        thoughty.step(&chat, ChatEvent::ApproveMany { approve: vec![approve(1, None), approve(2, Some("Hi Ben, no.")), approve(3, None)], reject: vec![] });
+    let ChatEffect::Write(documents) = &effects[0] else { panic!("{effects:?}") };
+    let doc = &documents["home.org"];
+    assert_eq!(doc.entries().iter().map(|e| e.title()).collect::<Vec<_>>(), ["Home", "Send * the report", "Ask Eve"]);
+    assert!(doc.entries()[1].deadline().is_some() && doc.entries()[2].scheduled().is_some() && doc.text().contains("Email from \"Ana Lopez\" <ana@x>"));
+    let draft = Draft {
+        account: "School".to_owned(),
+        to: "ben@x".to_owned(),
+        subject: "Re: Tuesday?".to_owned(),
+        text: "Hi Ben, no.".to_owned(),
+        reply_to: Some("b@x".to_owned()),
+    };
+    assert_eq!(effects[1..], [ChatEffect::SaveDraft(draft)]);
+    assert!(chat.open_cards().next().is_none());
+
+    // Mail that needs nothing makes no chat, but mail that the model couldn't sort does.
+    let mut ad = Sorting::new(vec![emails[2].clone()]);
+    assert!(ad.read(r#"[{"email": 1, "kind": "nothing", "why": "An ad."}]"#, &thoughty));
+    assert_eq!(Sorting::chat(&[ad], &Chat::default(), &thoughty), None);
+    assert!(Sorting::chat(&[lost], &Chat::default(), &thoughty).unwrap().messages[1].text.contains("couldn't sort these"));
+}
+
+#[test]
+fn each_email_is_sorted_once() {
+    each(300, |m| {
+        let (mut mark, mut done, mut clock, mut first) = (Mark::default(), Vec::new(), now(), None);
+        let mut inbox: Vec<Email> = (0..5).map(|i| Email { date: now().plus_days(-3), ..email(&format!("old{i}"), "a", "b", 1) }).collect();
+        for round in 0..12 {
+            for i in 0..m.below(4) {
+                inbox.push(Email { date: Some(clock), ..email(&format!("{round}-{i}@x"), "a", "b", 1) });
+            }
+            clock = clock.plus_minutes(60 + m.below(3000) as i64).unwrap();
+            // The first look covers one day.
+            first = first.or(clock.plus_days(-1));
+            let since = mark.since(clock);
+            let mut found: Vec<Email> = inbox.iter().filter(|e| e.date.unwrap() >= since).cloned().collect();
+            found.extend(found.first().cloned());
+            for e in mark.fresh(found, clock) {
+                // Sometimes the model is down, and the email stays for the next time.
+                if m.chance(70) {
+                    mark.finish(&e, clock);
+                    done.push(e.id);
+                }
+            }
+        }
+        // The model works again. Even after days without it, no recent email is lost.
+        let since = mark.since(clock);
+        let recent = |e: &&Email| e.date.unwrap() >= since;
+        done.extend(mark.fresh(inbox.iter().filter(recent).cloned().collect(), clock).into_iter().map(|e| e.id));
+        assert!(inbox.iter().filter(|e| e.date >= clock.plus_days(-14).max(first)).all(|e| done.contains(&e.id)), "An email is lost");
+        let count = done.len();
+        done.sort();
+        done.dedup();
+        assert_eq!(count, done.len(), "An email came twice");
+        assert!(done.iter().all(|id| !id.starts_with("old")), "Old mail counts as new");
+    });
+    let long = |n: usize| Email { text: "é".repeat(n), ..email("a", "b", "c", 1) };
+    let split = batches(vec![long(90_000); 25], &Settings { context_tokens: 16_384, ..test_settings() });
+    assert_eq!(split.iter().map(Vec::len).sum::<usize>(), 25);
+    assert!(split.iter().all(|b| (1..=10).contains(&b.len()) && Sorting::new(b.clone()).messages[0].text.chars().count() < 12_288 * 2));
+    let s = Settings { mail_every_minutes: 60, ..test_settings() };
+    assert_eq!(s.next_mail(Some(at(today(), 21, 30)), now()), Some(at(days_on(1), 8, 0)), "Email waits until morning");
+    assert_eq!(Settings { mail_every_minutes: 0, ..s }.next_mail(None, now()), None);
 }

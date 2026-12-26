@@ -3,6 +3,7 @@ package com.collintfr.reorgz.alarm
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import com.collintfr.reorgz.app
 import com.collintfr.orgzly.*
 import com.collintfr.reorgz.core.*
@@ -50,6 +51,9 @@ class ActionReceiver : BroadcastReceiver() {
                 CoroutineScope(Dispatchers.Default).launch {
                     try {
                         if (ref != null) app.whenUnlocked { if (intent.action == DONE) it.actions.finish(ref) else it.actions.moveToTomorrow(ref) }
+                    } catch (e: LockedNotebook) {
+                        // An event from a calendar has nothing to finish.
+                        Log.i("ReOrgz", "Nothing to change", e)
                     } finally { pending.finish() }
                 }
             }
