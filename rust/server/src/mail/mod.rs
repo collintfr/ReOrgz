@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use self::imap::Imap;
 use self::thunderbird::Thunderbird;
+use crate::bridge::usual_socket;
 use crate::config::secret;
 
 const PATIENCE: Duration = Duration::from_secs(120);
@@ -26,14 +27,13 @@ pub const MOST_NEW: usize = 40;
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase", deny_unknown_fields)]
 pub enum Mailbox {
-    /// An account that is signed in to Thunderbird, through the thunderbird-cli add-on and bridge.
+    /// An account that is signed in to Thunderbird, through our add-on there.
     Thunderbird {
         /// The user's own address, which names the account in Thunderbird.
         address: String,
-        #[serde(default = "bridge")]
-        url: String,
+        /// The file where the add-on's program waits, if it isn't the usual one.
         #[serde(skip_serializing_if = "Option::is_none")]
-        password_file: Option<PathBuf>,
+        socket: Option<PathBuf>,
     },
     /// Any server that speaks IMAP, such as Proton Mail Bridge.
     Imap {
@@ -47,10 +47,6 @@ pub enum Mailbox {
         user: Option<String>,
         password_file: PathBuf,
     },
-}
-
-fn bridge() -> String {
-    "http://127.0.0.1:7700".to_owned()
 }
 
 fn here() -> String {
@@ -82,9 +78,7 @@ async fn in_time<T>(work: impl Future<Output = Result<T>>) -> Result<T> {
 impl Account {
     pub fn new(name: &str, mailbox: &Mailbox) -> Result<Account> {
         let reach = match mailbox.clone() {
-            Mailbox::Thunderbird { address, url, password_file } => {
-                Reach::Thunderbird(Thunderbird::new(&url, address, password_file.as_deref().map(secret).transpose()?)?)
-            }
+            Mailbox::Thunderbird { address, socket } => Reach::Thunderbird(Thunderbird { socket: socket.unwrap_or_else(usual_socket), address }),
             Mailbox::Imap { address, host, port, user, password_file } => {
                 Reach::Imap(Imap { user: user.unwrap_or_else(|| address.clone()), address, host, port, password: secret(&password_file)? })
             }

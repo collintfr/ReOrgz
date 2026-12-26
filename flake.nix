@@ -35,9 +35,13 @@
       in
       {
         packages.server = pkgs.callPackage ./nix/server.nix { rust = pkgs.rust-bin.stable.latest.minimal; };
+        # On a Linux without NixOS, install this add-on in your own Thunderbird.
+        packages.thunderbird-addon = self.legacyPackages.${system}.mail.addon;
+        legacyPackages.mail = pkgs.callPackage ./nix/thunderbird.nix { };
         checks.server = pkgs.testers.runNixOSTest (import ./nix/test.nix self.nixosModules.default);
+        checks.mail = pkgs.testers.runNixOSTest (import ./nix/test-mail.nix self.nixosModules.default);
       }) // {
-      nixosModules.default = import ./nix/module.nix self.packages;
+      nixosModules.default = import ./nix/module.nix self.packages self.legacyPackages;
     } // flake-utils.lib.eachSystem [ "x86_64-linux" "aarch64-darwin" "x86_64-darwin" ] (system:
       let
         pkgs = import nixpkgs { inherit system; overlays = [ rust-overlay.overlays.default ]; };

@@ -1055,7 +1055,7 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **What changes:** You install the add-on and the bridge yourself, and Thunderbird must keep running. The bridge can send email, so give it a token.
 - **Other option:** `thunderbird-mcp`. Its address and password change each time Thunderbird starts.
 - **To change it later:** Easy. Only one file knows about it.
-- **Status:** Approved
+- **Status:** Replaced by decision 129
 
 ### 126. How the server reaches Proton Mail
 
@@ -1080,3 +1080,39 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **Other option:** No limits. A full mailbox could then keep your model busy for hours.
 - **To change it later:** Easy
 - **Status:** Approved
+
+## Email programs on the server
+
+### 129. Our own bridge to Thunderbird
+
+- **Choice:** A small add-on of our own, and a bridge that is part of the Rust server. They replace `thunderbird-cli`. Thunderbird starts the bridge itself, and the server reaches it through a socket file.
+- **Why:** You asked for better security than a program from someone else. The old bridge opened two network ports, needed Node.js and could do far more than we use.
+- **What changes:** Nothing to install from others, no port and no token. The add-on is about 100 lines of JavaScript, because Thunderbird runs no other language. We now fix it ourselves when Thunderbird changes.
+- **Other option:** Keep `thunderbird-cli` with fewer permissions. It worked, but every new version needs a review.
+- **To change it later:** Easy. Only the bridge, the add-on and one file of the server know about it.
+- **Status:** Needs your approval
+
+### 130. What the add-on may do
+
+- **Choice:** It can list accounts, read email and save drafts. It doesn't ask Thunderbird for permission to send, move, delete or mark email. On NixOS, Thunderbird accepts no other add-on.
+- **Why:** Thunderbird then refuses these things, whatever our code or an email says.
+- **To change it later:** Easy
+- **Status:** Needs your approval
+
+### 131. Thunderbird on a server without a screen
+
+- **Choice:** The NixOS module runs Thunderbird on a hidden screen, as its own user. Only a group that you choose can open that screen, through SSH. You sign in there once.
+- **Why:** Thunderbird needs a screen even to write a draft, and a school sign-in needs a real window.
+- **What changes:** The module uses the long-term version of Thunderbird. While the screen is open to you, anyone in that group can read and send your email there.
+- **Other option:** Sign in on your laptop and copy the profile to the server. Two copies of one sign-in can end each other.
+- **To change it later:** Easy
+- **Status:** Needs your approval
+
+### 132. Proton Mail Bridge without a screen
+
+- **Choice:** The NixOS module can run it as a service. You sign in once with `sudo reorgz proton`. Bridge keeps its keys in a password store that has no password of its own.
+- **Why:** The service from NixOS starts only when someone signs in to a desktop. Nobody can type a password when a server starts.
+- **What changes:** Root on that machine, or a copy of its disk, can read your Proton email. Encrypt the disk to prevent the second.
+- **Other option:** Type the password after each restart. Email would then stop until you notice.
+- **To change it later:** Easy
+- **Status:** Needs your approval

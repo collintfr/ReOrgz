@@ -1,5 +1,5 @@
 # Runs Thoughty as a service on NixOS. See docs/SERVER.md.
-packages:
+packages: tools:
 { config, lib, pkgs, ... }:
 let
   cfg = config.services.reorgz;
@@ -36,7 +36,10 @@ let
   maybe = type: description: lib.mkOption { type = lib.types.nullOr type; default = null; inherit description; };
 in
 {
+  imports = [ (import ./mail.nix tools) ];
+
   options.services.reorgz = {
+    protonSignIn = lib.mkOption { type = lib.types.nullOr lib.types.path; default = null; internal = true; };
     enable = lib.mkEnableOption "Thoughty, the agent of ReOrgz";
     package = lib.mkOption {
       type = lib.types.package;
@@ -86,8 +89,8 @@ in
             example = "me@example.com";
             description = "Your own email address.";
           };
-          passwordFile = file "A file with the token of the Thunderbird bridge, or with the IMAP password. An IMAP account needs one.";
-          url = maybe lib.types.str "The address of the Thunderbird bridge. Without one, it is http://127.0.0.1:7700.";
+          passwordFile = file "A file with the IMAP password. An IMAP account needs one, and Thunderbird keeps its own.";
+          socket = maybe lib.types.str "The socket file of a Thunderbird that you run yourself. Without one, this module runs Thunderbird.";
           host = maybe lib.types.str "The IMAP server. Without one, it is this machine.";
           port = maybe lib.types.port "The port of the IMAP server. Without one, it is 1143, which Proton Mail Bridge uses.";
           user = maybe lib.types.str "The name to sign in with, if it isn't the address.";
@@ -125,15 +128,17 @@ in
         message = "services.reorgz.mail: the name \"${name}\" can hold only letters, digits, - and _.";
       }
       {
-        assertion = account.kind != "imap" || account.passwordFile != null;
-        message = "services.reorgz.mail.${name} needs a passwordFile.";
+        assertion = (account.kind == "imap") == (account.passwordFile != null);
+        message = "services.reorgz.mail.${name}: an IMAP account needs a passwordFile, and a Thunderbird account has none.";
       }
     ]) cfg.mail);
-    # `sudo reorgz check` tries the settings, and `sudo reorgz pair` connects the app.
+    # `sudo reorgz check` tries the settings, and `sudo reorgz pair` connects the app. `sudo reorgz proton` opens
+    # Proton Mail Bridge.
     environment.systemPackages = [
       (pkgs.writeShellScriptBin "reorgz" ''
         case "''${1-}" in
           check | pair) ;;
+          ${lib.optionalString (cfg.protonSignIn != null) "proton) exec ${cfg.protonSignIn} ;;"}
           *) echo "Use: sudo reorgz check, or: sudo reorgz pair" >&2; exit 2 ;;
         esac
         exec ${lib.getExe cfg.package} "$1" ${settings} "''${@:2}"

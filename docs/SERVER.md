@@ -106,24 +106,49 @@ Update the app and the server together before you add an account.
 
 Use this for an account that only Thunderbird can open, such as a school account.
 
-1. Install Thunderbird on the server's machine and sign in to the account there. It must keep running.
-2. Install [thunderbird-cli](https://github.com/vitalio-sh/thunderbird-cli): its add-on in Thunderbird, and its
-   bridge with `npm install -g thunderbird-cli-bridge`. Its
-   [setup guide](https://github.com/vitalio-sh/thunderbird-cli/blob/main/docs/SETUP.md) has the details.
-3. Start the bridge with a token. Without one, any program on that machine can use your mailbox, and the bridge
-   itself can send email:
+Thoughty reads it through a small add-on that is part of this project. Thunderbird itself stops the add-on from
+sending, moving, deleting or marking email. Nothing opens a network port.
 
-       TB_AUTH_TOKEN="$(sudo cat /var/secrets/thunderbird)" tb-bridge
+On NixOS, the module installs Thunderbird and the add-on, and runs them on a hidden screen. You sign in once:
 
-Thunderbird needs a screen. On a machine without one, a virtual screen such as Xvfb may work. We haven't tried it.
+1. Add the account to your configuration, as shown in "Add the accounts" below.
+2. Add yourself to the group that can open the hidden screen, and rebuild:
+
+       users.users.me.extraGroups = [ "reorgz-mail" ];
+
+3. On your own computer, connect to the screen. This command keeps running and prints nothing:
+
+       ssh -N -L 5977:/run/reorgz-mail/screen me@my-server
+
+4. Open `localhost:5977` in a screen viewer (VNC), such as TigerVNC.
+5. Sign in to the account in Thunderbird. Save the password if it asks. Then close the viewer, not Thunderbird.
+6. Run `sudo reorgz check` on the server.
+
+Thunderbird stays signed in, also after a restart. If the school asks you to sign in again, repeat steps 3 to 6.
+You can then leave the group again.
+
+On another Linux, use your own Thunderbird. It needs a screen and must keep running, as the same user as the server:
+
+1. Make the add-on with `nix build .#thunderbird-addon -o reorgz.xpi`, or zip the two files in
+   `rust/server/addon` into `reorgz.xpi`.
+2. In Thunderbird, open **Add-ons and Themes**. Choose **Install Add-on From File** from its menu, and pick the file.
+3. Run `reorgz-server setup` and choose Thunderbird. It tells Thunderbird which program the add-on may start.
+4. Restart Thunderbird.
+
+This doesn't work with Thunderbird from Flatpak or Snap, which can't start other programs.
 
 ### Proton Mail
 
 Use this with a paid Proton plan, which includes Proton Mail Bridge.
 
-1. Install Proton Mail Bridge on the server's machine. On NixOS, set `services.protonmail-bridge.enable = true`.
-2. Run `protonmail-bridge --cli`. Type `login` to sign in, and then `info` to see the password that the bridge made.
-3. Use that password below, not the one of your Proton account.
+On NixOS, the module runs Bridge without a screen. You sign in once:
+
+1. Set `services.reorgz.protonBridge.enable = true` and rebuild.
+2. Run `sudo reorgz proton`. Type `login` to sign in. Type `info` to see the password that Bridge made, and then `exit`.
+3. Put that password in a file, such as `/var/secrets/proton`. It isn't the password of your Proton account.
+
+On another Linux, install Proton Mail Bridge and run `protonmail-bridge --cli` for step 2. Then keep it running with
+`protonmail-bridge --noninteractive`.
 
 Any other IMAP server works too. Set its `host` and `port`. Port 993 starts with encryption, and every other port
 must offer it with STARTTLS. The server accepts a certificate that nobody vouches for only on the same machine.
@@ -136,7 +161,6 @@ On NixOS, choose a name for each account:
       School = {
         kind = "thunderbird";
         address = "me@school.example";
-        passwordFile = "/var/secrets/thunderbird";   # the token of the bridge
       };
       Proton = {
         kind = "imap";
@@ -150,8 +174,6 @@ On another Linux, `reorgz-server setup` asks for them. You can also add them to 
     [mail.School]
     kind = "thunderbird"
     address = "me@school.example"
-    # url = "http://127.0.0.1:7700"
-    passwordFile = "/etc/reorgz/thunderbird"
 
     [mail.Proton]
     kind = "imap"

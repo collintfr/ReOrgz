@@ -30,6 +30,7 @@ Run every command through it:
     nix run .#fuzz       # try the Rust code on many new random cases
     nix build .#server   # build the server
     nix build .#checks.x86_64-linux.server  # test the server on a NixOS machine
+    nix build .#checks.x86_64-linux.mail    # test Thunderbird and Proton Mail Bridge there
     nix run .#install    # install the app on a connected phone
     nix run .#setup-key  # make the signing key and give it to GitHub
 

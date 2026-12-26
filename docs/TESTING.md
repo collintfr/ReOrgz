@@ -6,8 +6,8 @@ Tests exist to find real problems. If a test never catches anything, delete it.
 |---|---|---|
 | `rust/orgzly` | Property tests, and a comparison with Emacs | 40 tests, 10 seconds |
 | `rust/rules` | Property tests, and examples for alarms, sync, calendars and email | 72 tests, 20 seconds |
-| `rust/server` | Real tasks with real Git repositories, a real IMAP server, a stand-in for the Thunderbird bridge and a made-up model | 12 tests, 10 seconds |
-| NixOS machine | The service, its secrets, and Git over SSH | 1 test, 3 minutes |
+| `rust/server` | Real tasks with real Git repositories, a real IMAP server, a stand-in for the Thunderbird add-on and a made-up model | 12 tests, 10 seconds |
+| NixOS machine | The service, its secrets, and Git over SSH. Also the real Thunderbird and Proton Mail Bridge without a screen. | 2 tests, 5 minutes each |
 | `:app` outer layer | Unit tests with real WebDAV, Git and Syncthing servers | 20 tests, 30 seconds |
 | `:app` scenarios | One real task from start to end. Thoughty runs on the real server with a made-up model. | 22 tests, 95 seconds |
 | Emulator, every push | The folder picker, a stand-in for your server, the keyboard, and an update | 3 tests, 2 minutes |

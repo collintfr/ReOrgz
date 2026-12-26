@@ -1,13 +1,11 @@
-//! Sorts real email from a real IMAP server, and from a stand-in for the Thunderbird bridge.
+//! Sorts real email from a real IMAP server, and from a stand-in for the add-on in Thunderbird.
 
 use std::os::unix::fs::MetadataExt;
+use std::path::PathBuf;
 use std::process::{Child, Stdio};
 
-use axum::extract::{Path as At, Request};
-use axum::response::IntoResponse;
-use reqwest::StatusCode;
-
 use super::*;
+use crate::bridge;
 
 /// A Dovecot server with one mailbox. Like Proton Mail Bridge, it makes its own certificate.
 struct Dovecot {
@@ -147,49 +145,66 @@ namespace inbox {{
     }
 }
 
-/// What the Thunderbird bridge got, and whether Thunderbird runs.
-#[derive(Default)]
-struct Thunder {
-    asked: Vec<(String, Value)>,
-    is_off: bool,
+/// A stand-in for Thunderbird with our add-on. The bridge between it and the server is the real one.
+struct Thunderbird {
+    socket: PathBuf,
+    asked: Arc<Mutex<Vec<Value>>>,
+    runs: Vec<tokio::task::JoinHandle<()>>,
 }
 
-type Bridge = Arc<Mutex<Thunder>>;
+fn addon(question: &Value) -> Result<Value, &'static str> {
+    if question["address"] != "me@school.example" {
+        return Err("Thunderbird has no account with this address");
+    }
+    let is_known = question["email"] == "essay@school.example";
+    match question["ask"].as_str().unwrap() {
+        "find" if question["words"].as_str().is_none_or(|w| w == "essay") => Ok(json!([{
+            "id": "essay@school.example", "date": chrono::Utc::now().to_rfc3339(), "from": "Prof. Kim <kim@school.example>", "subject": "Essay",
+            "to": "me@school.example",
+        }])),
+        "find" => Ok(json!([])),
+        "read" if is_known => Ok(json!([{ "kind": "text/plain", "text": " " }, { "kind": "text/html", "text": "<p>The essay is due on <b>Friday</b>.</p>" }])),
+        "reply" if is_known => Ok(true.into()),
+        _ => Err("Thunderbird can't find this email any more"),
+    }
+}
 
-/// Answers like version 1.3.0 of the bridge, with add-on 2.3.0.
-async fn thunderbird(Shared(bridge): Shared<Bridge>, At(path): At<String>, request: Request) -> impl IntoResponse {
-    if request.headers()["Authorization"] != "Bearer bridge-secret" {
-        return (StatusCode::UNAUTHORIZED, Json(json!({ "error": "Missing", "code": "AUTH_REQUIRED" })));
+impl Thunderbird {
+    fn new(dir: &Path) -> Thunderbird {
+        Thunderbird { socket: dir.join("thunderbird"), asked: Arc::default(), runs: Vec::new() }
     }
-    let body = axum::body::to_bytes(request.into_body(), 1 << 20).await.unwrap();
-    let body: Value = serde_json::from_slice(&body).unwrap_or_default();
-    let mut bridge = bridge.lock().unwrap();
-    if bridge.is_off {
-        return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({ "error": "Thunderbird extension not connected.", "code": "EXTENSION_DISCONNECTED" })));
+
+    async fn open(&mut self) {
+        let ((ours, theirs), (ours_out, mut theirs_out)) = (tokio::io::duplex(1 << 16), tokio::io::duplex(1 << 16));
+        let (socket, asked, mut theirs) = (self.socket.clone(), self.asked.clone(), theirs);
+        // The file of an earlier run is still there.
+        _ = std::fs::remove_file(&socket);
+        std::fs::write(&socket, "").unwrap();
+        self.runs = vec![
+            tokio::spawn(async move { bridge::run(&socket, ours, ours_out).await.unwrap() }),
+            tokio::spawn(async move {
+                while let Some(question) = bridge::next(&mut theirs_out).await.unwrap() {
+                    asked.lock().unwrap().push(question.clone());
+                    let answer = match addon(&question) {
+                        Ok(answer) => json!({ "id": question["id"], "answer": answer }),
+                        Err(problem) => json!({ "id": question["id"], "problem": problem }),
+                    };
+                    bridge::send(&mut theirs, &answer).await.unwrap();
+                }
+            }),
+        ];
+        while tokio::net::UnixStream::connect(&self.socket).await.is_err() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
     }
-    bridge.asked.push((path.clone(), body.clone()));
-    let email = json!({
-        "id": 7, "date": chrono::Utc::now().to_rfc3339(), "author": "Prof. Kim <kim@school.example>", "subject": "Essay",
-        "recipients": ["me@school.example"], "headerMessageId": "essay@school.example", "folder": { "accountId": "account2", "path": "/INBOX", "name": "Inbox" },
-    });
-    let answer = match path.as_str() {
-        "accounts" => json!([
-            { "id": "account1", "name": "Local Folders", "type": "none", "rootFolder": null },
-            { "id": "account2", "name": "School", "type": "imap", "identities": [{ "id": "id1", "email": "Me@school.example", "name": "Me" }] },
-        ]),
-        "accounts/account2/folders" => {
-            json!([{ "id": "account2://", "path": "/", "depth": 0 }, { "id": "account2://INBOX", "path": "/INBOX", "type": "inbox" }])
-        }
-        "messages/search" => {
-            let is_inbox = body["folderId"] == "account2://INBOX" && body["fromDate"].as_str().is_none_or(|d| d.contains('T'));
-            let is_known = body["accountId"] == "account2" && (body["headerMessageId"] == "essay@school.example" || body["query"] == "essay");
-            json!({ "messages": if is_inbox || is_known { vec![email] } else { vec![] }, "total": 1, "offset": 0, "hasMore": false })
-        }
-        "messages/7" => json!({ "id": 7, "parts": { "text": "The essay is due on Friday.", "attachments": [] } }),
-        "reply" | "compose" => json!({ "success": true, "action": "draft_saved" }),
-        _ => json!({ "error": format!("Not found: {path}") }),
-    };
-    (StatusCode::OK, Json(answer))
+
+    fn close(&mut self) {
+        self.runs.drain(..).for_each(|r| r.abort());
+    }
+
+    fn replies(&self) -> Vec<Value> {
+        self.asked.lock().unwrap().iter().filter(|q| q["ask"] == "reply").cloned().collect()
+    }
 }
 
 const ANA: &str = "From: =?utf-8?q?Ana_L=C3=B3pez?= <ana@example.com>
@@ -206,16 +221,17 @@ Content-Type: text/html; charset=utf-8
 async fn new_email_from_every_account_waits_for_you_in_one_chat() {
     let dovecot = Dovecot::start().await;
     dovecot.receive("1.a.host", ANA);
-    let bridge = Bridge::default();
-    let address = serve(Router::new().route("/{*path}", axum::routing::any(thunderbird)).with_state(bridge.clone())).await;
+    let folder = tempfile::tempdir().unwrap();
+    let mut thunderbird = Thunderbird::new(folder.path());
+    thunderbird.open().await;
     let world = World::with(|dir| {
         std::fs::write(dir.join("proton"), "secret word\n").unwrap();
-        std::fs::write(dir.join("bridge"), "bridge-secret\n").unwrap();
         let at = dir.display();
         format!(
             "[mail.Proton]\nkind = 'imap'\naddress = 'me@proton.example'\nport = {}\npasswordFile = '{at}/proton'\n
-[mail.School]\nkind = 'thunderbird'\naddress = 'me@school.example'\nurl = '{address}'\npasswordFile = '{at}/bridge'\n",
-            dovecot.port
+[mail.School]\nkind = 'thunderbird'\naddress = 'me@school.example'\nsocket = '{}'\n",
+            dovecot.port,
+            thunderbird.socket.display()
         )
     })
     .await;
@@ -276,13 +292,11 @@ async fn new_email_from_every_account_waits_for_you_in_one_chat() {
 
 #[tokio::test]
 async fn you_talk_about_an_email_and_a_failed_draft_waits() {
-    let bridge = Bridge::default();
-    let address = serve(Router::new().route("/{*path}", axum::routing::any(thunderbird)).with_state(bridge.clone())).await;
-    let world = World::with(|dir| {
-        std::fs::write(dir.join("bridge"), "bridge-secret").unwrap();
-        format!("[mail.School]\nkind = 'thunderbird'\naddress = 'me@school.example'\nurl = '{address}'\npasswordFile = '{}/bridge'\n", dir.display())
-    })
-    .await;
+    let folder = tempfile::tempdir().unwrap();
+    let mut thunderbird = Thunderbird::new(folder.path());
+    thunderbird.open().await;
+    let world =
+        World::with(|_| format!("[mail.School]\nkind = 'thunderbird'\naddress = 'me@school.example'\nsocket = '{}'\n", thunderbird.socket.display())).await;
     world.model_calls(&[("find_mail", json!({ "query": "essay" }))]);
     let state = world.say("Any news about the essay?").await;
     let found = &state.chat.messages.iter().find(|m| m.call_id.is_some()).unwrap().text;
@@ -296,10 +310,9 @@ async fn you_talk_about_an_email_and_a_failed_draft_waits() {
     // The model repeats itself, but the mailbox gets one draft at a time.
     let state = world.say("Tell Kim it's done, and add a rest").await;
     assert!(state.chat.messages.iter().any(|m| m.text.contains("The essay is due on Friday.")));
-    let count = || bridge.lock().unwrap().asked.iter().filter(|(path, _)| path == "reply").count();
-    assert_eq!((1, 1), (count(), state.chat.open_cards().count()), "the draft is saved, and the note waits");
+    assert_eq!((1, 1), (thunderbird.replies().len(), state.chat.open_cards().count()), "the draft is saved, and the note waits");
 
-    bridge.lock().unwrap().is_off = true;
+    thunderbird.close();
     world.model_calls(&[("draft_mail", json!({ "reply_to": id, "text": "Thanks." })), ("create_entry", json!({ "notebook": "home.org", "title": "Rest" }))]);
     let state = world.say("Thank Kim too").await;
     let cards: Vec<usize> = state.chat.open_cards().map(|c| c.id).collect();
@@ -313,12 +326,10 @@ async fn you_talk_about_an_email_and_a_failed_draft_waits() {
     let state = world.until("the look ends", |s| s.running == 0).await;
     assert!(state.mail[0].problem.contains("Thunderbird isn't running"));
 
-    bridge.lock().unwrap().is_off = false;
+    thunderbird.open().await;
     world.act(World::approve(&cards)).await;
-    let asked = &bridge.lock().unwrap().asked;
-    let replies: Vec<_> = asked.iter().filter(|(path, _)| path == "reply").collect();
+    let replies = thunderbird.replies();
     assert_eq!(2, replies.len());
-    assert_eq!(json!({ "messageId": 7, "body": "It's done.", "replyAll": false, "draft": true }), replies[0].1);
-    let safe = ["accounts", "accounts/account2/folders", "messages/search", "messages/7", "reply"];
-    assert!(asked.iter().all(|(path, body)| safe.contains(&path.as_str()) && body.get("send").is_none()));
+    let text = |r: &Value| [r["email"].clone(), r["text"].clone()];
+    assert_eq!([["essay@school.example", "It's done."], ["essay@school.example", "Thanks."]], [text(&replies[0]), text(&replies[1])]);
 }

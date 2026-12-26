@@ -9,26 +9,9 @@ let
     import json
 
 
-    ACCOUNTS = [{"id": "a", "identities": [{"email": "me@example.com"}]}]
-    # The paths of the Thunderbird bridge.
-    MAIL = {
-        "/accounts": ACCOUNTS,
-        "/accounts/a/folders": [{"id": "a://INBOX", "type": "inbox"}],
-        "/messages/search": {"messages": []},
-    }
-
-
     class Model(http.server.BaseHTTPRequestHandler):
-        def do_GET(self):
-            assert self.headers["Authorization"] == "Bearer bridge-secret"
-            self.send_response(200)
-            self.end_headers()
-            self.wfile.write(json.dumps(MAIL[self.path]).encode())
-
         def do_POST(self):
             body = self.rfile.read(int(self.headers["Content-Length"]))
-            if self.path in MAIL:
-                return self.do_GET()
             said = json.loads(body)["messages"][-1]
             assert self.headers["Authorization"] == "Bearer model-secret"
             text = {"notebook": "home.org", "title": "Buy paint"}
@@ -60,7 +43,6 @@ in
       tokenFile = "/var/secrets/token";
       modelKeyFile = "/var/secrets/model";
       git = { url = "git@localhost:notes.git"; sshKeyFile = "/var/secrets/ssh"; };
-      mail.School = { kind = "thunderbird"; address = "me@example.com"; url = "http://127.0.0.1:8000"; passwordFile = "/var/secrets/bridge"; };
       thoughty = { url = "http://127.0.0.1:8000/v1"; model = "test"; contextTokens = 65536; };
     };
     # The test makes the secrets first.
@@ -78,7 +60,7 @@ in
     machine.wait_for_unit("sshd.service")
     machine.wait_for_unit("model.service")
     machine.succeed(
-        "install -d -m 700 /var/secrets && printf ${token} > /var/secrets/token && printf model-secret > /var/secrets/model && printf bridge-secret > /var/secrets/bridge",
+        "install -d -m 700 /var/secrets && printf ${token} > /var/secrets/token && printf model-secret > /var/secrets/model",
         "ssh-keygen -q -t ed25519 -N ''' -f /var/secrets/ssh",
         "install -d -m 700 -o git -g git /srv/git/.ssh && install -m 600 -o git -g git /var/secrets/ssh.pub /srv/git/.ssh/authorized_keys",
         "git init -q /tmp/notes && printf '* Home\\n' > /tmp/notes/home.org && cd /tmp/notes && git add . && git -c user.name=a -c user.email=a@b commit -qm a",
@@ -88,7 +70,7 @@ in
     machine.wait_for_open_port(8630)
     machine.fail("curl -sf http://127.0.0.1:8630/v1/state")
 
-    assert "ok       Email, School" in machine.succeed("reorgz check | tee /dev/stderr")
+    machine.succeed("reorgz check >&2")
     assert "Token:   ${token}" in machine.succeed("reorgz pair --address http://100.64.0.1:8630")
     machine.fail("su -s /bin/sh git -c 'reorgz pair --address http://100.64.0.1:8630'")
 
