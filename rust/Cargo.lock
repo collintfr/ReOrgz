@@ -2300,6 +2300,7 @@ dependencies = [
  "anyhow",
  "async-imap",
  "axum",
+ "base64 0.22.1",
  "chrono",
  "clap",
  "dialoguer",

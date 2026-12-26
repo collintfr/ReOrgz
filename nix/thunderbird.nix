@@ -27,6 +27,8 @@ rec {
       lockPref("mail.rights.version", 1);
       lockPref("mail.shell.checkDefaultClient", false);
       lockPref("mailnews.start_page.enabled", false);
+      // Thunderbird checks only the inbox by itself. Thoughty also searches the other folders.
+      lockPref("mail.server.default.check_all_folders_for_new", true);
       // The server has no web browser, so Thunderbird must show the sign-in pages of Microsoft and Google itself.
       lockPref("mailnews.oauth.useExternalBrowser", false);
     '';

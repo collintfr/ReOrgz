@@ -736,6 +736,8 @@
     <string name="did_calendars">Synced your calendars</string>
     <string name="doing_mail">Searching your email for \"%1$s\"</string>
     <string name="did_mail">Searched your email for \"%1$s\"</string>
+    <string name="doing_folders">Looking at your email folders</string>
+    <string name="did_folders">Looked at your email folders</string>
     <string name="doing_inbox">Looking for new email</string>
     <string name="did_inbox">Looked for new email</string>
     <string name="doing_email">Reading an email</string>
@@ -763,11 +765,18 @@
     <string name="signing_out">Signing out. This can take a minute.</string>
     <string name="signed_out">Signed out</string>
     <string name="mail_chats">Email</string>
-    <string name="email_about">Your server looks for new email. Thoughty reads it, suggests notes, and saves drafts in your mailbox. Your notes don\'t change until you approve it, and only you can send an email.</string>
+    <string name="email_about">Your server looks for new email. Thoughty reads it, suggests notes, and saves drafts in your mailbox. In a chat, Thoughty can also suggest to mark or move emails. Your notes and folders don\'t change until you approve it, and only you can send or delete an email.</string>
     <string name="email_checked">Last check: %1$s</string>
     <string name="email_problem">Your server can\'t read this account: %1$s</string>
     <string name="email_checking">Your server looks for new email now</string>
     <string name="check_email">Check email now</string>
+    <string name="mail_change">Change in %1$s</string>
+    <plurals name="mail_read"><item quantity="one">Mark %1$d email as read</item><item quantity="other">Mark %1$d emails as read</item></plurals>
+    <plurals name="mail_unread"><item quantity="one">Mark %1$d email as unread</item><item quantity="other">Mark %1$d emails as unread</item></plurals>
+    <plurals name="mail_move"><item quantity="one">Move %1$d email to %2$s</item><item quantity="other">Move %1$d emails to %2$s</item></plurals>
+    <plurals name="mail_move_read"><item quantity="one">Move %1$d email to %2$s and mark it as read</item><item quantity="other">Move %1$d emails to %2$s and mark them as read</item></plurals>
+    <plurals name="mail_move_unread"><item quantity="one">Move %1$d email to %2$s and mark it as unread</item><item quantity="other">Move %1$d emails to %2$s and mark them as unread</item></plurals>
+    <string name="mail_show_all">Show all %1$d emails</string>
     <string name="draft_new">New draft</string>
     <string name="draft_to">To: %1$s</string>
     <string name="draft_text">Text</string>

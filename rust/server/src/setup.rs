@@ -189,7 +189,9 @@ async fn ask_model() -> Result<(String, String, String, i32)> {
 /// Asks for each email account, and tries it.
 async fn ask_mail(folder: &Path) -> Result<BTreeMap<String, Mailbox>> {
     let mut all = BTreeMap::new();
-    println!("\nYour email\nThoughty can sort new email and write drafts. It can't send, move or delete any. docs/SERVER.md says how to prepare each account.");
+    println!(
+        "\nYour email\nThoughty can sort new email and write drafts. It marks or moves email only when you approve it, and it can't send or delete any. docs/SERVER.md says how to prepare each account."
+    );
     while Confirm::new().with_prompt(if all.is_empty() { "Add an email account?" } else { "Add another one?" }).default(false).interact()? {
         let is_name = |name: &String| if name.chars().all(|c| c.is_ascii_alphanumeric()) { Ok(()) } else { Err("Use only letters and digits.") };
         let name = Input::<String>::new().with_prompt("A short name for it, such as School").validate_with(is_name).interact_text()?;
@@ -217,7 +219,7 @@ async fn ask_mail(folder: &Path) -> Result<BTreeMap<String, Mailbox>> {
                 Mailbox::Thunderbird { address: address.clone(), socket: None }
             };
             println!("Trying the account...");
-            let tried = Account::new(&name, &mailbox).context("this account has no address")?.find("", false).await;
+            let tried = Account::new(&name, &mailbox).context("this account has no address")?.newest().await;
             match tried {
                 Ok(_) => {
                     println!("It works.");

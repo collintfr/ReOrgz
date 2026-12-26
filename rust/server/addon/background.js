@@ -1,6 +1,6 @@
-// Answers five questions from the ReOrgz server: accounts, find, read, reply and write. The last two save a draft.
+// Answers questions from the ReOrgz server. `reply` and `write` save a draft, and `change` marks and moves email.
 // It talks only to the program that Thunderbird starts for it, and never to a network. The manifest gives it no
-// permission to send, move, delete or mark email, so Thunderbird refuses all of that.
+// permission to send or delete email, so Thunderbird refuses both. `change` never moves email to the trash.
 "use strict";
 
 const same = (a, b) => a.toLowerCase() === b.toLowerCase();
@@ -33,6 +33,48 @@ async function get(address, email) {
   return { message, identity };
 }
 
+/** Each folder of an account, with the name that the user sees, such as "Classes/History". */
+async function folders(account) {
+  const all = await messenger.folders.query({ accountId: account.id, isRoot: false, isVirtual: false });
+  const names = new Map();
+  const found = [];
+  // A folder comes after the one that holds it.
+  for (const folder of all.sort((a, b) => a.path.length - b.path.length)) {
+    const above = names.get(folder.path.slice(0, folder.path.lastIndexOf("/")));
+    const name = above ? `${above}/${folder.name}` : folder.name;
+    names.set(folder.path, name);
+    found.push({ id: folder.id, name, path: folder.path, isGoing: folder.specialUse.some((u) => u === "trash" || u === "junk") });
+  }
+  return found;
+}
+
+/** The folder with this name. Makes it, and the folders that hold it, if they aren't there. */
+async function target(account, wanted) {
+  let place = account.rootFolder.id;
+  let name = "";
+  for (const part of wanted.split("/")) {
+    name = name ? `${name}/${part}` : part;
+    const old = (await folders(account)).find((f) => same(f.name, name));
+    if (old?.isGoing) throw new Error("only you can delete email or call it junk");
+    place = old ? old.id : (await messenger.folders.create(place, part)).id;
+  }
+  return place;
+}
+
+/** Opens a folder on the screen until these emails show there. Thunderbird learns what is in a folder only then. */
+async function refresh(place, emails) {
+  const [tab] = await messenger.mailTabs.query({});
+  if (!tab) return;
+  const last = tab.displayedFolder;
+  await messenger.mailTabs.update(tab.id, { displayedFolder: place });
+  for (let i = 0; i < 40; i++) {
+    const known = new Set((await all({ folderId: place })).map((m) => m.headerMessageId));
+    if (emails.every((e) => known.has(e))) break;
+    await new Promise((done) => setTimeout(done, 500));
+  }
+  if (last) await messenger.mailTabs.update(tab.id, { displayedFolder: last.id });
+}
+
 /** Saves what a writing window holds as a draft, and closes the window. */
 async function save(tab, details) {
   try {
@@ -52,24 +94,26 @@ const answers = {
     return all.filter((a) => !other.includes(a.type) && a.identities.length).map((a) => a.identities[0].email);
   },
 
-  /** The newest emails: in the inbox, or with these words in the whole account. */
-  async find({ address, since, words, unread, most }) {
+  /** The newest emails that fit: in the inbox, or in the whole account. */
+  async find({ address, since, until, words, unread, everywhere, most }) {
     const { account } = await open(address);
     const query = { messagesPerPage: 500, ...(unread && { unread: true }) };
-    if (words) {
-      Object.assign(query, { accountId: account.id, fullText: words, junk: false });
+    if (since) query.fromDate = new Date(since);
+    if (until) query.toDate = new Date(new Date(until) - 1);
+    if (words || everywhere) {
+      Object.assign(query, { accountId: account.id, junk: false, ...(words && { fullText: words }) });
     } else {
       const [inbox] = await messenger.folders.query({ accountId: account.id, specialUse: ["inbox"] });
       if (!inbox) throw new Error("this account has no inbox in Thunderbird");
       query.folderId = inbox.id;
-      if (since) query.fromDate = new Date(since);
     }
     const found = await all(query);
     if (words) {
       // Thunderbird adds new email to its search index only after a while, so look at the latest by hand.
       const known = new Set(found.map((m) => m.id));
       const wanted = words.toLowerCase().split(/\s+/);
-      const latest = await all({ accountId: account.id, fromDate: new Date(Date.now() - 3 * 86400000), junk: false, messagesPerPage: 500, ...(unread && { unread: true }) });
+      const { fullText, ...rest } = query;
+      const latest = await all({ ...rest, fromDate: new Date(Math.max(Date.now() - 3 * 86400000, query.fromDate ?? 0)) });
       const fits = (m) => wanted.every((w) => `${m.subject} ${m.author}`.toLowerCase().includes(w));
       found.push(...latest.filter((m) => !known.has(m.id) && fits(m)));
     }
@@ -90,6 +134,36 @@ const answers = {
     const tab = await messenger.compose.beginReply(message.id, "replyToSender", { identityId: identity.id, isPlainText: true });
     const { plainTextBody } = await messenger.compose.getComposeDetails(tab.id);
     return save(tab, { plainTextBody: `${text}\n\n${plainTextBody.trimStart()}` });
+  },
+
+  /** The names of the folders that email can go to. */
+  async folders({ address }) {
+    const { account } = await open(address);
+    return (await folders(account)).filter((f) => !f.isGoing).map((f) => f.name);
+  },
+
+  /** Marks emails as read or unread, moves them to a folder, or both. */
+  async change({ address, emails, read, folder }) {
+    const { account } = await open(address);
+    const going = new Set((await folders(account)).filter((f) => f.isGoing).map((f) => f.id));
+    const place = folder ? await target(account, folder) : null;
+    const move = [];
+    let missing = 0;
+    for (const email of emails) {
+      const found = (await all({ accountId: account.id, headerMessageId: email })).filter((m) => !going.has(m.folder.id));
+      if (!found.length) missing++;
+      if (typeof read === "boolean") for (const m of found) await messenger.messages.update(m.id, { read });
+      // An email to yourself is in two folders. The one in the inbox moves.
+      if (place && found.length && !found.some((m) => m.folder.id === place)) {
+        move.push(found.find((m) => m.folder.specialUse.includes("inbox")) ?? found[0]);
+      }
+    }
+    if (move.length) {
+      await messenger.messages.move(move.map((m) => m.id), place);
+      await refresh(place, move.map((m) => m.headerMessageId));
+    }
+    if (missing) throw new Error(`Thunderbird can't find ${missing} of these emails any more. The others are done`);
+    return true;
   },
 
   async write({ address, to, subject, text }) {

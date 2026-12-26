@@ -117,7 +117,7 @@ in
       });
       default = { };
       example = { Proton = { kind = "proton"; address = "me@example.com"; }; };
-      description = "Your email accounts, each with a name. Thoughty can save drafts there, but it can't send, move or delete email. It also reads each account that you sign in to from the app.";
+      description = "Your email accounts, each with a name. Thoughty can save drafts there, and marks or moves email only when you approve it. It can't send or delete email. It also reads each account that you sign in to from the app.";
     };
     thoughty = lib.mkOption {
       type = lib.types.submodule {

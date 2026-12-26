@@ -299,7 +299,7 @@ private fun TurnView(turn: Turn, live: Boolean, typing: String, send: (Act) -> U
     if (texts.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { texts.forEach { Reply(it.text) } }
     if (typing.isNotBlank()) Reply(typing)
     turn.cards.filter { it.status != CardStatus.OPEN }.forEach { ClosedCard(it) }
-    turn.cards.filter { it.status == CardStatus.OPEN && (it.change != null || it.draft != null) }.let { open -> if (open.isNotEmpty()) BatchCard(open, send) }
+    turn.cards.filter { it.status == CardStatus.OPEN && (it.change != null || it.draft != null || it.mail != null) }.let { open -> if (open.isNotEmpty()) BatchCard(open, send) }
     turn.cards.filter { it.status == CardStatus.OPEN && it.task != null }.forEach { TaskCard(it, send) }
     turn.cards.filter { it.status == CardStatus.OPEN && it.question != null }.forEach { c -> QuestionCard(c) { send(Act.Answer(c.id, it)) } }
     // Both lines are equally high, so nothing moves when Thoughty is done.
@@ -426,6 +426,7 @@ private fun stepText(s: Step, done: Boolean): String = when (s.look) {
     Look.CALENDARS -> stringResource(if (done) R.string.did_calendars else R.string.doing_calendars)
     Look.MAIL -> stringResource(if (done) R.string.did_mail else R.string.doing_mail, s.what)
     Look.INBOX -> stringResource(if (done) R.string.did_inbox else R.string.doing_inbox)
+    Look.FOLDERS -> stringResource(if (done) R.string.did_folders else R.string.doing_folders)
     Look.EMAIL -> if (s.what.isBlank()) stringResource(if (done) R.string.did_email else R.string.doing_email) else stringResource(if (done) R.string.did_read else R.string.doing_read, s.what)
     Look.HELP -> stringResource(if (done) R.string.did_help else R.string.doing_help)
 }

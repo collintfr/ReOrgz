@@ -17,8 +17,8 @@ use rules::notebook::{new_brain, with_brain};
 use rules::programs::{Download, MailProgram, ProgramState};
 use rules::thoughty::tools::{LOOK, OUTSIDE};
 use rules::thoughty::{
-    Approval, Asks, CardStatus, Chat, ChatEffect, ChatEvent, Draft, Email, Message, Phase, Reply, ScheduledTask, SentReminder, Settings, Sorting, Thoughty,
-    ToolCall, Tools, batches, remember, reminder_chat, review_chat, task_chat, with,
+    Approval, Asks, CardStatus, Chat, ChatEffect, ChatEvent, Draft, Email, MailChange, Message, Phase, Reply, ScheduledTask, Search, SentReminder, Settings,
+    Sorting, Thoughty, ToolCall, Tools, batches, remember, reminder_chat, review_chat, task_chat, with,
 };
 use serde_json::Value;
 use tokio::sync::{Mutex, broadcast};
@@ -343,7 +343,7 @@ impl Runner {
                     ChatEffect::Remind(reminder) => inner.plans.coming.push(reminder),
                     ChatEffect::Schedule(change) => inner.plans.tasks = with(std::mem::take(&mut inner.plans.tasks), change),
                     // An approval did these already.
-                    ChatEffect::Write(_) | ChatEffect::SaveDraft(_) => {}
+                    ChatEffect::Write(_) | ChatEffect::SaveDraft(_) | ChatEffect::ChangeMail(_) => {}
                 }
             }
             me.save(&inner)
@@ -364,26 +364,33 @@ impl Runner {
         chat
     }
 
+    async fn change_mail(&self, change: &MailChange) -> Result<()> {
+        self.mail().get(&change.account)?.change(change).await
+    }
+
     async fn save_draft(&self, draft: &Draft) -> Result<()> {
         self.mail().get(&draft.account)?.save_draft(draft).await
     }
 
-    /// Saves the notes in one step, and then each draft. So a mailbox that doesn't work can't hold up
+    /// Saves the notes in one step, and then changes the mailboxes. So a mailbox that doesn't work can't hold up
     /// the notes, and trying again saves no draft twice.
     async fn approve_all(&self, inner: &mut Inner, event: ChatEvent) -> Result<Vec<ChatEffect>> {
         let ChatEvent::ApproveMany { approve, reject } = event else { return self.approve(inner, event).await };
-        let is_draft = |a: &Approval| inner.chat.open_cards().any(|c| c.id == a.card && matches!(c.asks, Asks::Draft(_)));
-        let (drafts, notes): (Vec<_>, Vec<_>) = approve.into_iter().partition(is_draft);
+        let is_mail = |a: &Approval| inner.chat.open_cards().any(|c| c.id == a.card && matches!(c.asks, Asks::Draft(_) | Asks::Mail(_)));
+        let (mail, notes): (Vec<_>, Vec<_>) = approve.into_iter().partition(is_mail);
         let mut effects = self.approve(inner, ChatEvent::ApproveMany { approve: notes, reject }).await?;
-        for Approval { card, edited } in drafts {
+        for Approval { card, edited } in mail {
             let books = with_brain(inner.notes.books().await?);
             let (chat, more) = self.step(&inner.chat, ChatEvent::Approve { card, edited }, &books, &inner.plans);
             for effect in &more {
-                if let ChatEffect::SaveDraft(draft) = effect
-                    && let Err(e) = self.save_draft(draft).await
-                {
+                let (what, done) = match effect {
+                    ChatEffect::SaveDraft(draft) => ("save the draft", self.save_draft(draft).await),
+                    ChatEffect::ChangeMail(change) => ("change your mailbox", self.change_mail(change).await),
+                    _ => continue,
+                };
+                if let Err(e) = done {
                     self.save(inner)?;
-                    return Err(anyhow!("Your server couldn't save the draft, because {e:#}. Its card stays open. Everything else that you approved is done."));
+                    return Err(anyhow!("Your server couldn't {what}, because {e:#}. The card stays open. Everything that you approved before it is done."));
                 }
             }
             inner.chat = chat;
@@ -463,17 +470,17 @@ impl Runner {
         match call.name.as_str() {
             "sync_calendars" => self.sync_calendars().await.context("the calendars didn't sync"),
             "find_mail" => {
-                let (found, problems) = self.mail().find(arg("query"), arg("account"), given["unread"] == true || arg("unread") == "true").await?;
+                let search = Search::read(&given).map_err(|e| anyhow!(e))?;
+                let (found, problems, more) = self.mail().find(&search).await?;
                 remember(&mut self.inner.lock().await.plans.known_mail, &found);
-                let lines = found.iter().map(Email::line).chain(problems.into_iter().map(|p| format!("Error: {p}")));
-                let text = lines.collect::<Vec<_>>().join("\n");
-                Ok(if text.is_empty() { "No email matches.".to_owned() } else { text })
+                Ok(search.answer(&found, &problems, more))
             }
             "read_mail" => {
                 let known = self.inner.lock().await.plans.known_mail.iter().find(|e| e.handle() == arg("id")).cloned();
                 let email = known.context("no email has this id. Use find_mail to find it")?;
                 Ok(self.mail().get(&email.account)?.read(&email).await?.show())
             }
+            "mail_folders" => self.mail().folders(arg("account")).await,
             _ => Err(anyhow!("there is no such tool")),
         }
     }
@@ -755,7 +762,7 @@ impl Runner {
                         inner = self.inner.lock().await;
                     }
                     // Only an approval gives these, and nobody can approve in here.
-                    ChatEffect::Write(_) | ChatEffect::Schedule(_) | ChatEffect::SaveDraft(_) => {}
+                    ChatEffect::Write(_) | ChatEffect::Schedule(_) | ChatEffect::SaveDraft(_) | ChatEffect::ChangeMail(_) => {}
                 }
             }
         }

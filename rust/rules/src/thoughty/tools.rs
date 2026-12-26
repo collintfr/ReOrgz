@@ -15,7 +15,7 @@ use serde_json::{Map, Value, json};
 use super::change::{Change, ChangeKind};
 use super::guide::{self, REMINDERS, SOUNDS, STOPS, Setup, TOPICS, reminder_names};
 use super::ids::{IdBook, hash};
-use super::mail::Draft;
+use super::mail::{Draft, Email, MailChange};
 use super::tasks::{ScheduledTask, TaskChange};
 use super::when;
 use super::wire::{ToolCall, object, text};
@@ -146,9 +146,11 @@ pub static TOOLS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
         ),
         tool(
             "find_mail",
-            "Find emails in the user's mailboxes, newest first. Each one says whether the user has read it.",
+            "Find emails in the user's mailboxes, newest first. Each one says whether the user has read it. For older email, give dates. You don't need words then.",
             vec![
-                param("query", "Words in the email, or a sender. Leave it out for the newest."),
+                param("query", "Words in the email, or a sender. Leave it out for all emails."),
+                param("from_date", "Only emails from this day on, such as 2026-03-01."),
+                param("to_date", "Only emails up to this day, and on it."),
                 param("account", "Only this account."),
                 param("unread", "true for only the emails that the user hasn't read.").of("boolean"),
             ],
@@ -163,6 +165,19 @@ pub static TOOLS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
                 param("to", "The address, for a new email."),
                 param("subject", "The subject, for a new email."),
                 param("account", "The account to write from, for a new email."),
+            ],
+        ),
+        tool("mail_folders", "List the folders in the user's mailboxes.", vec![param("account", "Only this account.")]),
+        tool(
+            "change_mail",
+            "Suggest to mark emails as read or unread, or to move them to a folder. The user approves or rejects it. Put emails with the same change in one call. You can't delete email.",
+            vec![
+                param("emails", "The ids of the emails, from find_mail.").required().of("array"),
+                param("read", "true to mark them as read, false for unread.").of("boolean"),
+                param(
+                    "folder",
+                    "The folder to move them to. Look at mail_folders first. A new name makes a new folder, and a slash puts it inside another one.",
+                ),
             ],
         ),
         tool("create_entry", "Suggest a new entry. The user approves or rejects it.", create),
@@ -217,6 +232,7 @@ pub(super) fn or_none(text: String) -> String {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ToolResult {
     Draft(Draft),
+    Mail(MailChange),
     /// Text for the model.
     Info(String),
     Propose(Change),
@@ -312,7 +328,7 @@ pub struct Context<'a> {
 }
 
 /// The tools that need the network. The server runs them first, and puts each answer in [`super::Reply::outside`].
-pub const OUTSIDE: [&str; 3] = ["sync_calendars", "find_mail", "read_mail"];
+pub const OUTSIDE: [&str; 4] = ["sync_calendars", "find_mail", "read_mail", "mail_folders"];
 
 /// The tools that Thoughty has while it sorts email. They only read.
 pub const LOOK: [&str; 7] = ["list_notebooks", "read_notebook", "read_entry", "search", "agenda", "find_mail", "read_mail"];
@@ -338,7 +354,8 @@ fn names<'n>(notebooks: impl Iterator<Item = &'n Notebook>) -> String {
 
 impl<'a> Context<'a> {
     fn run(&self, tool: &str, a: &Args, ids: &mut IdBook<'a>) -> Result<ToolResult, String> {
-        let missing = |p: &&Param| p.required && a.filled(p.name).is_none();
+        let is_blank = |p: &Param| if p.kind == "array" { a.list(p.name).is_empty() } else { a.filled(p.name).is_none() };
+        let missing = |p: &&Param| p.required && is_blank(p);
         if let Some(p) = TOOLS.iter().find(|t| t.name == tool).and_then(|t| t.params.iter().find(missing)) {
             return Err(format!("'{}' is missing.", p.name));
         }
@@ -367,6 +384,17 @@ impl<'a> Context<'a> {
                 ToolResult::Info(short(agenda_text(self.notebooks, from, days, self.now.date, ids)))
             }
             "draft_mail" => self.draft(a)?,
+            "change_mail" => {
+                let email = |id: &String| self.email(id);
+                let emails = a.list("emails").iter().map(email).collect::<Result<Vec<_>, _>>()?;
+                let read = match a.filled("read").map(|t| trim(&t).to_lowercase()).as_deref() {
+                    None => None,
+                    Some("true") => Some(true),
+                    Some("false") => Some(false),
+                    Some(_) => return Err("'read' must be true or false.".to_owned()),
+                };
+                ToolResult::Mail(MailChange::new(&emails, read, a.filled("folder").as_deref())?)
+            }
             "create_entry" => {
                 let n = self.notebook(a)?;
                 let parent = self.parent(a, n, ids)?;
@@ -438,12 +466,15 @@ impl<'a> Context<'a> {
         })
     }
 
+    fn email(&self, id: &str) -> Result<&'a Email, String> {
+        let id = trim(id).trim_matches(['[', ']']);
+        self.setup.mail.iter().find(|e| e.handle() == id).ok_or_else(|| format!("no email has the id {id}. Use find_mail to find it."))
+    }
+
     fn draft(&self, a: &Args) -> Result<ToolResult, String> {
         let text = a.filled("text").ok_or("'text' is missing.")?;
         if let Some(id) = a.filled("reply_to") {
-            let id = trim(&id).trim_matches(['[', ']']).to_owned();
-            let email = self.setup.mail.iter().find(|e| e.handle() == id).ok_or("no email has this id. Use find_mail to find it.")?;
-            return Ok(ToolResult::Draft(Draft::reply(email, &text)));
+            return Ok(ToolResult::Draft(Draft::reply(self.email(&id)?, &text)));
         }
         let accounts = &self.setup.accounts;
         let account = match a.filled("account") {

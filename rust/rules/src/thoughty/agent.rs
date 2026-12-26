@@ -85,6 +85,10 @@ impl Thoughty<'_> {
                     chat.close(card, CardStatus::Approved, "", format!("Draft {card} is in the user's mailbox."));
                     (chat, vec![ChatEffect::SaveDraft(mail::edited(&draft, edited))])
                 }
+                Some(Card { asks: Asks::Mail(change), .. }) => {
+                    chat.close(card, CardStatus::Approved, "", format!("The user approved suggestion {card}. The mailbox has the change."));
+                    (chat, vec![ChatEffect::ChangeMail(change)])
+                }
                 _ => (chat, Vec::new()),
             },
             ChatEvent::ApproveMany { approve, reject } => self.approve_many(chat, approve, reject),
@@ -316,6 +320,14 @@ impl Thoughty<'_> {
                 }
                 let id = self.add_card(chat, call, asks);
                 format!("Draft {id} goes to the user's mailbox now. If that fails, its card stays on the user's screen. Only the user can send it.")
+            }
+            ToolResult::Mail(change) => {
+                let asks = Asks::Mail(change);
+                if let Some(same) = chat.open_cards().find(|c| c.asks == asks) {
+                    return format!("This is already suggestion {}.", same.id);
+                }
+                let id = self.add_card(chat, call, asks);
+                format!("Suggestion {id} is on the user's screen. The mailbox doesn't change until the user approves it.")
             }
             ToolResult::Ask { question, choices } => {
                 self.add_card(chat, call, Asks::Question { text: question, choices });

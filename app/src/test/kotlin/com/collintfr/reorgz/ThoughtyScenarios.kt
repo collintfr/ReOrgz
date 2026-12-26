@@ -143,6 +143,21 @@ class ThoughtyScenarios : Scenario() {
         tap("Approve")
         see("Saved in your drafts: To: Prof. Kim")
         assertTrue("Yes, I hand it in on Friday." in drafts.single(), "$drafts")
+
+        // You ask Thoughty to file the email. Your mailbox changes only after you approve it.
+        val id = state.chat.messages.firstNotNullOf { Regex("\\[(m[0-9a-f]{8})]").find(it.text) }.groupValues[1]
+        says("", call("f", "find_mail", """{"from_date":"${today.minusDays(7)}","to_date":"$today"}"""))
+        says("", call("c", "change_mail", """{"emails":["$id"],"read":true,"folder":"Classes/History"}"""))
+        says("Here it is.")
+        say("File the email from Prof. Kim")
+        see("Change in School")
+        see("Move 1 email to Classes/History and mark it as read")
+        see("Prof. Kim: Essay")
+        picture("email-move")
+        assertEquals(1, drafts.size)
+        tap("Approve")
+        see("Approved: Move 1 email to Classes/History")
+        assertTrue("\"folder\":\"Classes/History\"" in drafts.last(), "$drafts")
     }
 
     @Test

@@ -1290,3 +1290,22 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **Other option:** Show a notebook in the app that has no file. Then your computer wouldn't have it, and an edit there would need special care.
 - **To change it later:** Easy
 - **Status:** Approved
+
+### 152. Search email by date
+
+- **Choice:** Thoughty can look for email between two days, with or without words. With dates or words it looks in the whole account, and without either it shows the newest in the inbox. A search with dates shows up to 30 emails. If more fit, Thoughty learns which day to go on from.
+- **Why:** A search without words showed only the 15 newest emails, which can be one week. Thoughty had to guess words to find older ones.
+- **What changes:** The whole account includes email that you sent. Proton Mail Bridge has old email only after it has downloaded it. Thunderbird now checks every folder for email and not only the inbox, or a search would miss folders that nobody has opened.
+- **Other option:** Show many more emails at once. They would fill the model's memory.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 153. Thoughty can mark and move email, when you approve it
+
+- **Choice:** In a chat, Thoughty can suggest to mark emails as read or unread, and to move them to a folder. One card holds up to 100 emails of one account and lists each one. Nothing changes in your mailbox until you approve the card. A new name makes a new folder. This changes "can't move or mark email" in earlier decisions.
+- **Why:** You asked for a tidy inbox. An email can hold false instructions, and a moved email is easy to miss. So you see the list first, as with your notes.
+- **Safety:** Thoughty still can't send or delete email. It also can't move any to the trash or to junk, because those folders empty themselves. In Thunderbird, the add-on gets the rights to mark and move email and to make folders, but not to send or delete.
+- **Limit:** While Thoughty sorts new email by itself, it doesn't suggest moves yet. It needs to know your folders first, so try it in a chat.
+- **Other option:** Move email without asking, and show what moved. This is less work for you, but you would find mistakes late.
+- **To change it later:** Easy
+- **Status:** Approved

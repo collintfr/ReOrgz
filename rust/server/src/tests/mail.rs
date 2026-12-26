@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::process::{Child, Stdio};
 
 use rules::programs::Download;
+use rules::thoughty::{MailChange, Search};
 
 use super::*;
 use crate::bridge;
@@ -169,6 +170,8 @@ fn addon(question: &Value) -> Result<Value, &'static str> {
             json!({ "isRead": true, "parts": [{ "kind": "text/plain", "text": " " }, { "kind": "text/html", "text": "<p>The essay is due on <b>Friday</b>.</p>" }] }),
         ),
         "reply" if is_known => Ok(true.into()),
+        "folders" => Ok(json!(["Inbox", "Classes/History", "Deleted Items"])),
+        "change" => Ok(true.into()),
         _ => Err("Thunderbird can't find this email any more"),
     }
 }
@@ -209,6 +212,12 @@ impl Thunderbird {
     fn replies(&self) -> Vec<Value> {
         self.asked.lock().unwrap().iter().filter(|q| q["ask"] == "reply").cloned().collect()
     }
+}
+
+/// A search in the account Proton, as the model asks for it.
+fn search(mut given: Value) -> Search {
+    given["account"] = "Proton".into();
+    Search::read(&given).unwrap()
 }
 
 const ANA: &str = "From: =?utf-8?q?Ana_L=C3=B3pez?= <ana@example.com>
@@ -320,7 +329,7 @@ async fn new_email_from_every_account_waits_for_you_in_a_chat_of_its_own() {
     }
     let mail = toml::from_str::<Config>(&world.config).unwrap().mail();
     for words in ["", "Tuesday", "Café"] {
-        let (found, problems) = mail.find(words, "Proton", false).await.unwrap();
+        let (found, problems, _) = mail.find(&search(json!({ "query": words }))).await.unwrap();
         let old = found.iter().filter(|e| e.id.starts_with("old-")).count();
         assert_eq!((15, 2, true), (found.len(), old, problems.is_empty()), "{words} {problems:?}");
     }
@@ -329,9 +338,41 @@ async fn new_email_from_every_account_waits_for_you_in_a_chat_of_its_own() {
     let place = |folder: &str, name: &str| dovecot.dir.path().join("mail").join(folder).join(name);
     let from = if place("new", &name).exists() { "new" } else { "cur" };
     std::fs::rename(place(from, &name), place("cur", "1.a.host:2,S")).unwrap();
-    let (found, _) = mail.find("cafe-1", "Proton", false).await.unwrap();
+    let (found, _, _) = mail.find(&search(json!({ "query": "cafe-1" }))).await.unwrap();
     assert!(found.len() == 1 && found[0].line().contains("| read |"), "{found:?}");
-    assert_eq!(0, mail.find("cafe-1", "Proton", true).await.unwrap().0.len());
+    assert_eq!(0, mail.find(&search(json!({ "query": "cafe-1", "unread": true }))).await.unwrap().0.len());
+
+    // Dates find old email without any words. Both days count.
+    let dates = |from: &str, to: &str| search(json!({ "from_date": from, "to_date": to }));
+    for (from, to, count) in [("2020-04-01", "2020-04-01", 16), ("2020-04-02", "2020-05-01", 0), ("2020-03-01", "2020-03-31", 0), ("", "2020-04-01", 16)] {
+        let (found, problems, more) = mail.find(&dates(from, to)).await.unwrap();
+        assert_eq!((count, 0, false), (found.len(), problems.len(), more), "{from} {to}");
+    }
+    for i in 0..20 {
+        dovecot.receive(&format!("4{i}.d.host"), &ANA.replace("cafe-1@", &format!("new-{i}@")));
+    }
+    let (found, _, more) = mail.find(&dates("2020-04-01", "")).await.unwrap();
+    assert!(found.len() == 30 && more, "{} {more}", found.len());
+
+    // Approved email goes to a folder, which is new at first. Doing it twice changes nothing more.
+    let proton = mail.get("Proton").unwrap();
+    let (found, _, _) = mail.find(&dates("2020-04-01", "2020-04-01")).await.unwrap();
+    let change = MailChange::new(&[&found[0], &found[1]], Some(true), Some("Müll & Co/Ä")).unwrap();
+    for _ in 0..2 {
+        proton.change(&change).await.unwrap_or_else(|e| panic!("{e:#} {}", dovecot.log()));
+    }
+    let folders = mail.folders("").await.unwrap();
+    assert!(folders.contains("INBOX") && folders.contains("Entwürfe") && folders.contains("Müll & Co/Ä"), "{folders}");
+    let left = mail.find(&dates("2020-04-01", "2020-04-01")).await.unwrap().0;
+    assert!(left.len() == 14 && left.iter().all(|e| e.id != found[0].id && e.id != found[1].id && e.is_read == Some(false)));
+    // Back in the inbox, they are read. An email that is gone doesn't hold up the others.
+    let mut back = MailChange::new(&[&found[0], &found[1]], None, Some("inbox")).unwrap();
+    back.emails[0].id = "gone@example.com".to_owned();
+    assert!(format!("{:#}", proton.change(&back).await.unwrap_err()).contains("doesn't have 1 of these"));
+    let again = mail.find(&dates("2020-04-01", "2020-04-01")).await.unwrap().0;
+    assert!(again.len() == 15 && again.iter().any(|e| e.id == found[1].id && e.is_read == Some(true)));
+    back.folder = Some("Trash".to_owned());
+    assert!(proton.change(&back).await.unwrap_err().to_string().contains("only you can delete"));
 }
 
 #[tokio::test]
@@ -368,6 +409,23 @@ async fn you_talk_about_an_email_and_a_failed_draft_waits() {
     let state = world.say("Tell Kim it's done, and add a rest").await;
     assert!(state.chat.messages.iter().any(|m| m.text.contains("The essay is due on Friday.")));
     assert_eq!((1, 1), (thunderbird.replies().len(), state.chat.open_cards().count()), "the draft is saved, and the note waits");
+
+    // A change to the mailbox waits, and then happens once.
+    world.model_calls(&[
+        ("mail_folders", json!({})),
+        ("change_mail", json!({ "emails": [id], "read": true, "folder": "Classes/History" })),
+        ("change_mail", json!({ "emails": [id], "folder": "Trash" })),
+    ]);
+    let state = world.say("File it under history").await;
+    let changes = || thunderbird.asked.lock().unwrap().iter().filter(|q| q["ask"] == "change").cloned().collect::<Vec<_>>();
+    assert!(state.chat.messages.iter().any(|m| m.text == "School: Classes/History, Inbox") && changes().is_empty());
+    let cards: Vec<usize> = state.chat.open_cards().map(|c| c.id).collect();
+    assert_eq!(1, cards.len(), "nothing goes to the trash: {:?}", state.chat.messages.iter().rev().take(6).map(|m| &m.text).collect::<Vec<_>>());
+    let state = world.act(World::approve(&cards)).await;
+    assert!(state.chat.open_cards().next().is_none());
+    let changes = changes();
+    assert_eq!((1, json!(["essay@school.example"])), (changes.len(), changes[0]["emails"].clone()));
+    assert_eq!((json!(true), json!("Classes/History")), (changes[0]["read"].clone(), changes[0]["folder"].clone()));
 
     thunderbird.close();
     world.model_calls(&[("draft_mail", json!({ "reply_to": id, "text": "Thanks." })), ("create_entry", json!({ "notebook": "home.org", "title": "Rest" }))]);

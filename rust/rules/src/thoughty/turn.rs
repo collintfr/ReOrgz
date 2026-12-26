@@ -4,7 +4,7 @@ use serde_json::Value;
 
 use super::ids::KnownId;
 use super::wire::{Message, Role, ToolCall, text};
-use super::{Card, Chat};
+use super::{Card, Chat, Search};
 use orgzly::text::is_blank;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,6 +22,7 @@ pub enum Look {
     /// The newest email in an account.
     Inbox,
     Email,
+    Folders,
 }
 
 /// Something that Thoughty looked at. `what` is a name, a title or a search.
@@ -115,8 +116,11 @@ pub fn step(call: &ToolCall, ids: &[KnownId]) -> Option<Step> {
         "find_alarm_stop" => (Look::Stops, arg("query")),
         "app_help" => (Look::Help, arg("topic")),
         "sync_calendars" => (Look::Calendars, String::new()),
-        "find_mail" if is_blank(&arg("query")) => (Look::Inbox, arg("account")),
-        "find_mail" => (Look::Mail, arg("query")),
+        "find_mail" => match Search::read(&arguments) {
+            Ok(search) if !search.is_inbox() => (Look::Mail, search.show()),
+            _ => (Look::Inbox, arg("account")),
+        },
+        "mail_folders" => (Look::Folders, String::new()),
         "read_mail" => (Look::Email, arg("subject")),
         _ => return None,
     };

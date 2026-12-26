@@ -142,8 +142,9 @@ Update the app and the server together before you add an account.
 
 Use this for an account that only Thunderbird can open, such as a school account.
 
-Thoughty reads it through a small add-on that is part of this project. Thunderbird itself stops the add-on from
-sending, moving, deleting or marking email. Nothing opens a network port.
+Thoughty reads it through a small add-on that is part of this project. The add-on can also mark and move email, which
+happens only when you approve it. Thunderbird itself stops the add-on from sending or deleting email. Nothing opens a
+network port.
 
 On NixOS, the module installs Thunderbird and the add-on, and runs them on a hidden screen. Turn it on as shown in
 "Add the accounts" below, and rebuild. Then sign in once from the app, as shown in "Sign in from the app".
@@ -154,7 +155,9 @@ On another Linux, use your own Thunderbird. It needs a screen and must keep runn
    `rust/server/addon` into `reorgz.xpi`.
 2. In Thunderbird, open **Add-ons and Themes**. Choose **Install Add-on From File** from its menu, and pick the file.
 3. Run `reorgz-server setup` and choose Thunderbird. It tells Thunderbird which program the add-on may start.
-4. Restart Thunderbird.
+4. In **Settings**, open the **Config Editor** and set `mail.server.default.check_all_folders_for_new` to `true`. Then
+   Thoughty also finds email in your other folders.
+5. Restart Thunderbird.
 
 This doesn't work with Thunderbird from Flatpak or Snap, which can't start other programs.
 
