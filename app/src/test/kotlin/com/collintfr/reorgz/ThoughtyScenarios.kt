@@ -1,6 +1,7 @@
 package com.collintfr.reorgz
 
 import android.app.NotificationManager
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -63,9 +64,11 @@ class ThoughtyScenarios : Scenario() {
         tapIcon("More")
         tap("Save settings")
         until("The server didn't save the settings") { state.settings?.let { it.hiddenNotebooks == listOf("home.org") && it.reviewEveryDays == 1 && it.model == "test" } == true }
+        // A change that you make before the app hears back stays.
+        tap("home")
+        until("The app still saves") { screen.onAllNodes(hasText("Save settings") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         assertTrue(state.nextReview != null)
         picture("thoughty-work")
-        tap("home")
         until("The message covers the button") { !sees("Settings saved") }
         tap("Save settings")
         until("The notebook is still hidden") { state.settings?.hiddenNotebooks?.isEmpty() == true }
