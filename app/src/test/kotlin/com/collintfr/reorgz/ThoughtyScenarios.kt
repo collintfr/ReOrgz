@@ -80,11 +80,11 @@ class ThoughtyScenarios : Scenario() {
     @Test
     fun `your server sorts your email, and you check its drafts and notes`() = atHome(hasMail = true) {
         val result = { kind: String, more: String -> """{"email":1,"kind":"$kind","why":"The professor asks for Friday.",$more}""" }
+        // The draft can't be saved at first, so it waits for you. A draft that works needs no approval.
+        savesDrafts = false
         says("""{"results":[${result("draft", "\"text\":\"Yes, on Friday.\"")}]}""")
         screen.runOnIdle { ui.root(Place.ThoughtySetup) }
         scrollTo("Check email now")
-        // The draft can't be saved at first, so it waits for you. A draft that works needs no approval.
-        savesDrafts = false
         tap("Check email now")
         until("No email chat") { state.chats.any { it.kind == ChatKind.MAIL && it.waiting == 1 } }
         see("Last check:")

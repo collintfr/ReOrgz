@@ -11,6 +11,7 @@ use std::process::Command;
 use anyhow::{Context, Result, anyhow, bail};
 use dialoguer::{Confirm, Input, Password, Select};
 
+use crate::bridge;
 use crate::check;
 use crate::config::{Config, Git};
 use crate::mail::{Account, Mailbox};
@@ -181,26 +182,28 @@ async fn ask_mail(folder: &Path) -> Result<BTreeMap<String, Mailbox>> {
     while Confirm::new().with_prompt(if all.is_empty() { "Add an email account?" } else { "Add another one?" }).default(false).interact()? {
         let is_name = |name: &String| if name.chars().all(|c| c.is_ascii_alphanumeric()) { Ok(()) } else { Err("Use only letters and digits.") };
         let name = Input::<String>::new().with_prompt("A short name for it, such as School").validate_with(is_name).interact_text()?;
-        let kinds = ["Thunderbird, through thunderbird-cli", "IMAP, such as Proton Mail Bridge"];
+        let kinds = ["Thunderbird, on this machine", "IMAP, such as Proton Mail Bridge"];
         let is_imap = Select::new().with_prompt("Where can the server read it?").items(kinds).default(0).interact()? == 1;
-        let (mut address, mut place) = (String::new(), if is_imap { "127.0.0.1:1143" } else { "http://127.0.0.1:7700" }.to_owned());
+        if !is_imap {
+            let home = std::env::home_dir().context("can't find your home folder")?;
+            bridge::register(&home, &std::env::current_exe()?)?;
+            println!("Sign in to the account in Thunderbird, and install the ReOrgz add-on there. docs/SERVER.md says how.");
+            println!("Restart Thunderbird, and keep it open.");
+        }
+        let (mut address, mut place) = (String::new(), "127.0.0.1:1143".to_owned());
         loop {
             address = ask("Your email address there", &address)?;
-            place = ask(if is_imap { "Address and port of the IMAP server" } else { "Address of the Thunderbird bridge" }, &place)?;
-            let words = if is_imap { "IMAP password" } else { "Token of the bridge (press Enter if it has none)" };
-            let password = Password::new().with_prompt(words).allow_empty_password(!is_imap).interact()?;
-            let file = folder.join(format!("mail-{name}"));
-            if !password.is_empty() {
-                replace(&file, &password)?;
-            }
             let mailbox = if is_imap {
+                place = ask("Address and port of the IMAP server", &place)?;
                 let Some((host, port)) = place.rsplit_once(':').and_then(|(host, port)| Some((host.to_owned(), port.parse().ok()?))) else {
                     println!("Write the address with a port, such as 127.0.0.1:1143.");
                     continue;
                 };
+                let file = folder.join(format!("mail-{name}"));
+                replace(&file, &Password::new().with_prompt("IMAP password").interact()?)?;
                 Mailbox::Imap { address: address.clone(), host, port, user: None, password_file: file }
             } else {
-                Mailbox::Thunderbird { address: address.clone(), url: place.clone(), password_file: if password.is_empty() { None } else { Some(file) } }
+                Mailbox::Thunderbird { address: address.clone(), socket: None }
             };
             println!("Trying the account...");
             let tried = async { Account::new(&name, &mailbox)?.find("").await }.await;

@@ -93,7 +93,16 @@ pub async fn all(config: &Config) -> bool {
     say("Model", answer.map(|tools| about(tools).to_owned()));
     for (name, mailbox) in &config.mail {
         let about = async { Ok(Account::new(name, mailbox)?.find("").await?.len()) };
-        say(&format!("Email, {name}"), about.await.map(|n| format!("can read the inbox. Emails in the first look: {n}")));
+        say(
+            &format!("Email, {name}"),
+            about.await.map(|n| {
+                if n == 0 {
+                    "answers, but shows no email. If the inbox isn't empty, sign in to this account again.".to_owned()
+                } else {
+                    format!("can read the inbox. Emails in the first look: {n}")
+                }
+            }),
+        );
     }
     let open = is_open(config.listen.ip());
     let about = if address(config).is_none() && !open {

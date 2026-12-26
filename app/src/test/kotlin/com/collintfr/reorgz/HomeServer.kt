@@ -5,11 +5,17 @@ import com.collintfr.reorgz.data.GitSettings
 import com.collintfr.reorgz.sync.Service
 import com.collintfr.reorgz.core.Trigger
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import java.io.File
 import java.net.ServerSocket
 import java.net.Socket
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.concurrent.thread
 
 /** The real server on this computer, with a real Git repository. Only its model is a stand-in. */
 class HomeServer(private val folder: File) : AutoCloseable {
@@ -22,21 +28,30 @@ class HomeServer(private val folder: File) : AutoCloseable {
     var hasMail = false
     @Volatile var savesDrafts = true
     val drafts = java.util.concurrent.LinkedBlockingQueue<String>()
-    /** Stands in for Thunderbird with one email in its inbox. */
-    private val thunderbird by lazy {
-        MockWebServer().apply {
-            dispatcher = object : mockwebserver3.Dispatcher() {
-                override fun dispatch(request: mockwebserver3.RecordedRequest): MockResponse = MockResponse.Builder().body(when (request.url.encodedPath.removePrefix("/")) {
-                    "accounts" -> """[{"id":"a1","identities":[{"email":"me@school.example"}]}]"""
-                    "accounts/a1/folders" -> """[{"id":"a1://INBOX","path":"/INBOX","type":"inbox"}]"""
-                    "messages/search" -> """{"messages":[{"id":7,"date":"${java.time.Instant.now()}","author":"Prof. Kim <kim@school.example>","subject":"Essay","recipients":["me@school.example"],"headerMessageId":"essay@school.example"}]}"""
-                    "messages/7" -> """{"id":7,"parts":{"text":"Can you hand in the essay on Friday?"}}"""
-                    "reply" -> if (!savesDrafts) """{"error":"The mailbox is full"}""" else { drafts += request.body!!.utf8(); """{"success":true,"action":"draft_saved"}""" }
-                    else -> """{"error":"Not found"}"""
-                }).build()
+    private var thunderbird: Process? = null
+
+    /** Starts the server's program as Thunderbird does, and answers like its add-on, with one email in the inbox. */
+    private fun openThunderbird(): Process {
+        val bridge = ProcessBuilder(System.getProperty("server"), "reorgz.json", "thoughty@reorgz").redirectError(File(folder, "bridge-log"))
+            .apply { environment()["REORGZ_THUNDERBIRD"] = "$folder/thunderbird" }.start()
+        thread(isDaemon = true) {
+            // Each message starts with its length, in the order of this computer.
+            fun size(bytes: ByteArray) = ByteBuffer.wrap(bytes).order(ByteOrder.nativeOrder())
+            while (true) {
+                val head = bridge.inputStream.readNBytes(4)
+                if (head.size < 4) break
+                val question = Json.parseToJsonElement(bridge.inputStream.readNBytes(size(head).int).decodeToString()).jsonObject
+                val answer = when (question.getValue("ask").jsonPrimitive.content) {
+                    "find" -> """"answer":[{"id":"essay@school.example","date":"${java.time.Instant.now()}","from":"Prof. Kim <kim@school.example>","subject":"Essay","to":"me@school.example"}]"""
+                    "read" -> """"answer":[{"kind":"text/plain","text":"Can you hand in the essay on Friday?"}]"""
+                    "reply" -> if (!savesDrafts) """"problem":"The mailbox is full"""" else { drafts += question.toString(); """"answer":true""" }
+                    else -> """"problem":"Not found""""
+                }
+                val text = """{"id":${question["id"]},$answer}""".toByteArray()
+                bridge.outputStream.run { write(size(ByteArray(4)).putInt(text.size).array()); write(text); flush() }
             }
-            start()
         }
+        return bridge
     }
     private var program: Process? = null
 
@@ -61,7 +76,8 @@ class HomeServer(private val folder: File) : AutoCloseable {
             [thoughty]
             url = "$address"
             model = "$name"
-        """.trimIndent() + if (hasMail) "\n[mail.School]\nkind = \"thunderbird\"\naddress = \"me@school.example\"\nurl = \"${thunderbird.url("/")}\"\n" else "")
+        """.trimIndent() + if (hasMail) "\n[mail.School]\nkind = \"thunderbird\"\naddress = \"me@school.example\"\nsocket = \"$folder/thunderbird\"\n" else "")
+        if (hasMail) thunderbird = openThunderbird()
         run()
     }
 
@@ -87,5 +103,5 @@ class HomeServer(private val folder: File) : AutoCloseable {
 
     fun heard(): String = checkNotNull(model.takeRequest(10, java.util.concurrent.TimeUnit.SECONDS)) { "The model got no message" }.body!!.utf8()
 
-    override fun close() { stop(); model.close(); if (hasMail) thunderbird.close() }
+    override fun close() { stop(); model.close(); thunderbird?.destroy() }
 }

@@ -1,6 +1,7 @@
 //! Runs Thoughty on your own server. It keeps a copy of your notes from Git, talks to the model, and
 //! commits only what you approve in the app.
 
+mod bridge;
 mod calendars;
 mod check;
 mod config;
@@ -56,6 +57,12 @@ fn file(given: Option<PathBuf>) -> Result<PathBuf> {
 
 #[tokio::main]
 async fn main() -> Result<ExitCode> {
+    // Thunderbird starts this program with the path of a file and the name of the add-on.
+    if std::env::args().nth(2).as_deref() == Some(bridge::ADDON) {
+        bridge::run(&bridge::usual_socket(), tokio::io::stdin(), tokio::io::stdout()).await?;
+        // A read from the closed input can still hold a thread, so don't wait for it.
+        std::process::exit(0);
+    }
     match Cli::parse().does {
         Does::Setup { settings } => setup::run(&file(settings)?).await?,
         Does::Check { settings } => {

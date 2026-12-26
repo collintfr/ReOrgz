@@ -1,0 +1,158 @@
+# Runs the real Thunderbird with its hidden screen and our add-on, against a real mailbox. It signs in
+# as you would, by typing on that screen. Then the server reads an email and saves a draft.
+module:
+{ pkgs, ... }:
+let
+  profile = pkgs.writeText "user.js" ''
+    user_pref("mail.accountmanager.accounts", "account1");
+    user_pref("mail.accountmanager.defaultaccount", "account1");
+    user_pref("mail.account.account1.identities", "id1");
+    user_pref("mail.account.account1.server", "server1");
+    user_pref("mail.identity.id1.fullName", "Me");
+    user_pref("mail.identity.id1.useremail", "me@example.com");
+    user_pref("mail.identity.id1.valid", true);
+    user_pref("mail.identity.id1.draft_folder", "imap://me@localhost/Drafts");
+    user_pref("mail.server.server1.hostname", "localhost");
+    user_pref("mail.server.server1.port", 143);
+    user_pref("mail.server.server1.type", "imap");
+    user_pref("mail.server.server1.userName", "me");
+    user_pref("mail.server.server1.name", "School");
+    user_pref("mail.server.server1.socketType", 0);
+    user_pref("mail.server.server1.authMethod", 3);
+    user_pref("mail.server.server1.login_at_startup", true);
+  '';
+  profiles = pkgs.writeText "profiles.ini" ''
+    [Profile0]
+    Name=p
+    IsRelative=1
+    Path=p
+    Default=1
+    [General]
+    StartWithLastProfile=1
+  '';
+  # Like Proton Mail Bridge, this mailbox vouches for itself.
+  certificate = pkgs.runCommand "certificate" { nativeBuildInputs = [ pkgs.openssl ]; } ''
+    mkdir $out && cd $out
+    openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 3650 -subj /CN=localhost
+  '';
+  dovecot = pkgs.writeText "dovecot.conf" ''
+    dovecot_config_version = 2.4.0
+    dovecot_storage_version = 2.4.0
+    base_dir = /run/dovecot-test
+    log_path = /dev/stderr
+    protocols = imap
+    default_internal_user = nobody
+    default_internal_group = nogroup
+    default_login_user = nobody
+    ssl = yes
+    ssl_server_cert_file = ${certificate}/cert.pem
+    ssl_server_key_file = ${certificate}/key.pem
+    auth_allow_cleartext = yes
+    mail_driver = maildir
+    mail_path = /srv/mail/box
+    first_valid_uid = 1
+    first_valid_gid = 1
+    passdb static {
+      password = secret
+    }
+    userdb static {
+      fields {
+        uid = nobody
+        gid = nogroup
+        home = /srv/mail
+      }
+    }
+    service imap-login {
+      chroot =
+    }
+    service anvil {
+      chroot =
+    }
+    namespace inbox {
+      inbox = yes
+      separator = /
+      mailbox Drafts {
+        auto = subscribe
+        special_use = \Drafts
+      }
+    }
+  '';
+in
+{
+  name = "reorgz-mail";
+  nodes.machine = {
+    imports = [ module ];
+    virtualisation = { memorySize = 3072; cores = 2; };
+    environment.systemPackages = [ pkgs.xdotool pkgs.socat pkgs.curl pkgs.jq ];
+    systemd.services.dovecot-test = { wantedBy = [ "multi-user.target" ]; serviceConfig.ExecStart = "${pkgs.dovecot}/bin/dovecot -F -c ${dovecot}"; };
+    systemd.tmpfiles.rules = [
+      "d /srv/mail 0755 nobody nogroup"
+      "d /srv/mail/box 0700 nobody nogroup"
+      "d /srv/mail/box/new 0700 nobody nogroup"
+      "d /srv/mail/box/cur 0700 nobody nogroup"
+      "d /srv/mail/box/tmp 0700 nobody nogroup"
+      "d /var/lib/reorgz-mail 0700 reorgz-mail reorgz-mail"
+      "d /var/lib/reorgz-mail/.thunderbird 0700 reorgz-mail reorgz-mail"
+      "d /var/lib/reorgz-mail/.thunderbird/p 0700 reorgz-mail reorgz-mail"
+      "C /var/lib/reorgz-mail/.thunderbird/profiles.ini 0600 reorgz-mail reorgz-mail - ${profiles}"
+      "C /var/lib/reorgz-mail/.thunderbird/p/user.js 0600 reorgz-mail reorgz-mail - ${profile}"
+    ];
+    services.reorgz = {
+      enable = true;
+      tokenFile = "/etc/reorgz-token";
+      git.url = "/srv/notes.git";
+      thoughty.model = "none";
+      mail.School = { kind = "thunderbird"; address = "me@example.com"; };
+      mail.Other = { kind = "imap"; address = "me@example.com"; port = 993; passwordFile = "/etc/mail-secret"; };
+      protonBridge.enable = true;
+    };
+    environment.etc.mail-secret.text = "secret";
+    environment.etc.reorgz-token.text = "a-token-that-is-long-enough";
+  };
+  testScript = ''
+    import json
+    import shlex
+
+    machine.wait_for_unit("dovecot-test.service")
+    machine.succeed(
+        "printf 'From: Kim <kim@example.com>\\r\\nTo: me@example.com\\r\\nSubject: Essay\\r\\nMessage-ID: <essay@example.com>\\r\\nDate: %s\\r\\n\\r\\nIs it done?\\r\\n' \"$(date -R)\" > /srv/mail/box/new/1.a.b && chown nobody:nogroup /srv/mail/box/new/1.a.b",
+    )
+    def ask(question):
+        text = json.dumps({"address": "me@example.com"} | question)
+        return json.loads(machine.succeed(f"echo {shlex.quote(text)} | timeout 110 socat -t 110 - UNIX-CONNECT:/run/reorgz-bridge/reorgz-thunderbird"))
+
+
+    machine.wait_for_file("/run/reorgz-bridge/reorgz-thunderbird", timeout=600)
+
+    # Only the group can open the screen.
+    machine.succeed("test \"$(stat -c '%a %U %G' /run/reorgz-mail/screen)\" = '660 reorgz-mail reorgz-mail'")
+    machine.fail("su -s /bin/sh nobody -c 'ls /run/reorgz-mail/screen'")
+    machine.fail("su -s /bin/sh nobody -c 'ls /run/reorgz-bridge/reorgz-thunderbird'")
+    machine.succeed("test \"$(stat -c '%a %U %G' /run/reorgz-bridge/reorgz-thunderbird)\" = '660 reorgz-mail reorgz-bridge'")
+
+    # Sign in on the hidden screen, from inside the service's own folders.
+    screen = "nsenter -t $(systemctl show -P MainPID reorgz-thunderbird) -m env DISPLAY=:77 XAUTHORITY=/tmp/xauthority xdotool"
+    essay = "grep -q '1.a.b:2,' <(ls /srv/mail/box/cur)"
+    machine.wait_until_succeeds(f"{screen} type secret && {screen} key Return && sleep 10 && {essay}", timeout=600)
+    # This machine has no notes and no model, so the check as a whole fails.
+    for name in ["School", "Other"]:
+        machine.wait_until_succeeds(f"(reorgz check || true) | grep 'Email, {name}: can read the inbox. Emails in the first look: 1'", timeout=60)
+
+    # The locked-down service reads both accounts too, and not only root.
+    api = "curl -sS -H 'Authorization: Bearer a-token-that-is-long-enough' -H 'Content-Type: application/json' http://127.0.0.1:8630/v1"
+    machine.succeed(f"{api}/act -d '{json.dumps({'do': 'checkMail'})}'")
+    machine.wait_until_succeeds(f"{api}/state | jq -e '[.mail[] | .last != null and .problem == \"\"] == [true, true]'", timeout=120)
+
+    assert ask({"ask": "find", "words": "essay", "most": 5})["answer"][0]["id"] == "essay@example.com"
+    assert "Is it done?" in ask({"ask": "read", "email": "essay@example.com"})["answer"][0]["text"]
+    assert ask({"ask": "reply", "email": "essay@example.com", "text": "Yes."})["answer"]
+    machine.wait_until_succeeds("grep -r 'In-Reply-To: <essay@example.com>' /srv/mail/box/.Drafts", timeout=60)
+    assert "problem" in ask({"ask": "delete", "email": "essay@example.com"})
+
+    # Proton Mail Bridge runs without a desktop, and keeps its key in its own password store.
+    machine.wait_until_succeeds("find /var/lib/reorgz-mail/pass -name '*.gpg' | grep .", timeout=120)
+    machine.succeed("systemctl is-active reorgz-proton.service")
+    assert "interactive shell" in machine.succeed("echo exit | timeout 120 reorgz proton 2>&1 | tee /dev/stderr")
+    machine.wait_for_unit("reorgz-proton.service")
+  '';
+}
