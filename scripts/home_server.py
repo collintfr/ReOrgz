@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import json
+import os
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -105,6 +106,10 @@ class Server(BaseHTTPRequestHandler):
         if signed_in and self.path == "/v1/live":
             return self.live()
         good = {"path": SIGN_IN} if self.path == "/v1/sign-in/proton" else state
+        if signed_in and self.path == "/v1/git":
+            # scripts/phone_test.sh starts the SSH server that reads this file.
+            Path(os.environ["PHONE_KEYS"]).write_text(body["key"] + "\n")
+            good = {"address": os.environ["NOTES_ADDRESS"], "branch": "main", "ready": True}
         self.send(200 if signed_in else 401, "application/json", json.dumps(good if signed_in else {"problem": "wrong token"}).encode())
 
     do_GET = do_POST = do_PUT = answer

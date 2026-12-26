@@ -1264,3 +1264,11 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **Other option:** The server looks up the people in each email by name. It misses anything that isn't a name.
 - **To change it later:** Easy
 - **Status:** Approved
+
+### 149. Two small classes that Android lacks
+
+- **Choice:** The app brings its own `javax.management.ReflectionException` and `MBeanException`. The SSH library looks for both each time it reports a failure.
+- **Why:** Android doesn't have them. So the report itself failed, and every problem with Git over SSH showed as "remote hung up unexpectedly". You couldn't see that the server's identity had changed, or what to do about it.
+- **Other option:** Use a newer SSH library. Its newest version looks for the same two classes.
+- **To change it later:** Easy
+- **Status:** Waits for your approval

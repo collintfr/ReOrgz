@@ -260,14 +260,21 @@ class Git(
     }
 
     private fun <T> guard(block: () -> T): T = try { block() } catch (e: TransportException) {
-        val text = generateSequence<Throwable>(e) { it.cause }.mapNotNull { it.message }.joinToString(" ")
+        val chain = generateSequence<Throwable>(e) { it.cause }.toList()
+        val text = chain.mapNotNull { it.message }.joinToString(" ")
         throw when {
-            generateSequence<Throwable>(e) { it.cause }.any { it is SyncFailure } -> generateSequence<Throwable>(e) { it.cause }.first { it is SyncFailure }
+            chain.any { it is SyncFailure } -> chain.first { it is SyncFailure }
             listOf("not authorized", "auth", "Permission denied", "no CredentialsProvider", "403").any { text.contains(it, true) } || e.cause is UnsupportedCredentialItem ->
                 SyncFailure(Failure.SIGN_IN, "The Git server refused your token or key.")
             listOf("not found", "no such", "does not appear to be a git").any { text.contains(it, true) } -> SyncFailure(Failure.SETUP, "The Git server has no repository at this address.")
-            else -> SyncFailure(Failure.UNREACHABLE, e.message.orEmpty())
+            else -> SyncFailure(Failure.UNREACHABLE, reason(chain))
         }
+    }
+
+    /** The first cause says the most. The name of an unexpected error tells more than its message. */
+    private fun reason(chain: List<Throwable>): String {
+        val first = chain.lastOrNull { !it.message.isNullOrBlank() || it is Error || it is RuntimeException } ?: chain.first()
+        return if (first is Error || first is RuntimeException) "${first.javaClass.simpleName}: ${first.message.orEmpty()}" else first.message.orEmpty()
     }
 
     private fun <C : TransportCommand<C, *>> C.signIn(s: GitSettings): C = apply {
