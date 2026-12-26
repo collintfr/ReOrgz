@@ -167,6 +167,21 @@ in
     machine.wait_until_succeeds("grep -r 'In-Reply-To: <essay@example.com>' /srv/mail/box/.Drafts", timeout=60)
     assert "problem" in ask({"ask": "delete", "email": "essay@example.com"})
 
+    # Dates find it without any words. Then it moves to a new folder inside another new one, and is read there.
+    days = lambda since, until: ask({"ask": "find", "everywhere": True, "words": "", "since": since, "until": until, "most": 5})["answer"]
+    assert "essay@example.com" in [m["id"] for m in days("2020-01-01T00:00:00Z", None)]
+    assert days("2020-01-01T00:00:00Z", "2021-01-01T00:00:00Z") == []
+    assert ask({"ask": "find", "words": "essay", "until": "2021-01-01T00:00:00Z", "everywhere": True, "most": 5})["answer"] == []
+    move = {"ask": "change", "emails": ["essay@example.com"], "read": True, "folder": "Classes/Müll & Co"}
+    for _ in range(2):
+        moved = ask(move)
+        assert moved.get("answer") is True, moved
+    folders = ask({"ask": "folders"})["answer"]
+    assert "Classes/Müll & Co" in folders and "Inbox" in folders, folders
+    machine.wait_until_succeeds("grep -rl 'Message-ID: <essay@example.com>' /srv/mail/box/.Classes.*/cur | grep ':2,.*S'", timeout=60)
+    machine.fail("grep -rl 'Message-ID: <essay@example.com>' /srv/mail/box/cur /srv/mail/box/new")
+    assert "problem" in ask(move | {"folder": "Trash"})
+
     # Proton Mail Bridge runs without a desktop, and keeps its key in its own password store.
     machine.wait_until_succeeds("find /var/lib/reorgz-mail/pass -name '*.gpg' | grep .", timeout=120)
     machine.succeed("systemctl is-active reorgz-proton.service")

@@ -4,13 +4,13 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 use mail_parser::decoders::html::html_to_text;
-use orgzly::DateTime;
-use rules::thoughty::{Draft, Email};
+use orgzly::{Date, DateTime, Time};
+use rules::thoughty::{Draft, Email, MailChange, Search};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
-use super::{MOST_FOUND, local, moment};
+use super::{local, moment};
 use crate::bridge;
 
 const MOST: usize = 200;
@@ -62,8 +62,24 @@ impl Thunderbird {
         self.emails(json!({ "ask": "find", "since": moment(at)?.to_utc().to_rfc3339(), "most": MOST })).await
     }
 
-    pub async fn find(&self, words: &str, unread: bool) -> Result<Vec<Email>> {
-        self.emails(json!({ "ask": "find", "words": words, "unread": unread, "most": MOST_FOUND })).await
+    pub async fn find(&self, search: &Search, most: usize) -> Result<Vec<Email>> {
+        let start = |day: Date| Ok::<_, anyhow::Error>(moment(day.at(Time::MIDNIGHT))?.to_utc().to_rfc3339());
+        let since = search.from.map(start).transpose()?;
+        let until = search.to.and_then(|d| d.plus_days(1)).map(start).transpose()?;
+        let everywhere = !search.is_inbox();
+        self.emails(json!({
+            "ask": "find", "words": search.words, "unread": search.unread, "since": since, "until": until, "everywhere": everywhere, "most": most,
+        }))
+        .await
+    }
+
+    pub async fn folders(&self) -> Result<Vec<String>> {
+        self.ask(json!({ "ask": "folders" })).await
+    }
+
+    pub async fn change(&self, change: &MailChange) -> Result<()> {
+        let emails: Vec<&str> = change.emails.iter().map(|e| e.id.as_str()).collect();
+        self.ask::<bool>(json!({ "ask": "change", "emails": emails, "read": change.read, "folder": change.folder })).await.map(drop)
     }
 
     /// The text, and whether the user has read it.

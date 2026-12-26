@@ -1,4 +1,5 @@
-//! One way to read every kind of mailbox, and to save drafts in it. Nothing here can send, delete or move mail.
+//! One way to read every kind of mailbox, to save drafts in it, and to
+//! mark and move email. Nothing here can send or delete email.
 
 mod imap;
 mod programs;
@@ -11,7 +12,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use futures_util::future::join_all;
 use orgzly::DateTime;
 use rules::programs::MailProgram;
-use rules::thoughty::{Draft, Email};
+use rules::thoughty::{Draft, Email, MailChange, Search, is_going};
 use serde::{Deserialize, Serialize};
 
 use self::imap::{Imap, Password};
@@ -22,6 +23,8 @@ use crate::bridge::usual_socket;
 const PATIENCE: Duration = Duration::from_secs(120);
 /// The most emails for one search.
 const MOST_FOUND: usize = 15;
+/// With dates, the user looks through a whole time and not only for one email.
+const MOST_IN_DATES: usize = 30;
 /// The most new emails at one look. The rest wait for the next one.
 pub const MOST_NEW: usize = 40;
 
@@ -121,17 +124,20 @@ impl Account {
         Ok(self.own(in_time(work).await?))
     }
 
-    /// Mail with these words, newest first. No words give the newest mail. `unread` leaves out what the user has read.
-    pub async fn find(&self, words: &str, unread: bool) -> Result<Vec<Email>> {
+    /// The newest mail in the inbox, to see that the account works.
+    pub async fn newest(&self) -> Result<Vec<Email>> {
+        self.find(&Search::default(), MOST_FOUND).await
+    }
+
+    /// Mail that fits, newest first. Without words or dates, it is the newest in the inbox.
+    async fn find(&self, search: &Search, most: usize) -> Result<Vec<Email>> {
         let work = async {
             match &self.reach {
-                Reach::Thunderbird(it) => it.find(words, unread).await,
-                Reach::Imap(it) => it.find(words, unread).await,
+                Reach::Thunderbird(it) => it.find(search, most).await,
+                Reach::Imap(it) => it.find(search, most).await,
             }
         };
-        let mut found = self.own(in_time(work).await?);
-        found.truncate(MOST_FOUND);
-        Ok(found)
+        Ok(self.own(in_time(work).await?))
     }
 
     /// The email with its text.
@@ -155,6 +161,34 @@ impl Account {
         };
         in_time(work).await
     }
+
+    /// The folders that email can go to.
+    async fn folders(&self) -> Result<Vec<String>> {
+        let work = async {
+            match &self.reach {
+                Reach::Thunderbird(it) => it.folders().await,
+                Reach::Imap(it) => it.folders().await,
+            }
+        };
+        let mut all = in_time(work).await?;
+        all.retain(|f| !is_going(f));
+        all.sort_by_key(|f| f.to_lowercase());
+        Ok(all)
+    }
+
+    /// Marks or moves email. Trying again after a part of it failed does no harm.
+    pub async fn change(&self, change: &MailChange) -> Result<()> {
+        if change.folder.as_deref().is_some_and(is_going) {
+            bail!("only you can delete email or call it junk");
+        }
+        let work = async {
+            match &self.reach {
+                Reach::Thunderbird(it) => it.change(change).await,
+                Reach::Imap(it) => it.change(change).await,
+            }
+        };
+        in_time(work).await
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -169,22 +203,40 @@ impl Accounts {
         self.0.iter().find(|a| a.name.eq_ignore_ascii_case(name)).with_context(|| format!("your server has no email account named {name}"))
     }
 
-    /// Looks in every account, or only in the one with this name. Returns what works and what doesn't.
-    pub async fn find(&self, words: &str, only: &str, unread: bool) -> Result<(Vec<Email>, Vec<String>)> {
-        let accounts = if only.is_empty() { self.0.iter().collect() } else { vec![self.get(only)?] };
+    /// Every account, or only the one with this name.
+    fn only(&self, name: &str) -> Result<Vec<&Account>> {
+        let accounts = if name.is_empty() { self.0.iter().collect() } else { vec![self.get(name)?] };
         if accounts.is_empty() {
             bail!("the user's server has no email accounts yet");
         }
+        Ok(accounts)
+    }
+
+    /// One line for each account, with its folders.
+    pub async fn folders(&self, only: &str) -> Result<String> {
+        let accounts = self.only(only)?;
+        let line = |(account, folders): (&&Account, Result<Vec<String>>)| match folders {
+            Ok(folders) => format!("{}: {}", account.name, folders.join(", ")),
+            Err(e) => format!("Error: {}: {e:#}", account.name),
+        };
+        Ok(accounts.iter().zip(join_all(accounts.iter().map(|a| a.folders())).await).map(line).collect::<Vec<_>>().join("\n"))
+    }
+
+    /// Returns what works and what doesn't, and whether older email fits too.
+    pub async fn find(&self, search: &Search) -> Result<(Vec<Email>, Vec<String>, bool)> {
+        let accounts = self.only(&search.account)?;
+        let most = if search.has_dates() { MOST_IN_DATES } else { MOST_FOUND };
         let (mut found, mut problems) = (Vec::new(), Vec::new());
-        for (account, result) in accounts.iter().zip(join_all(accounts.iter().map(|a| a.find(words, unread))).await) {
+        for (account, result) in accounts.iter().zip(join_all(accounts.iter().map(|a| a.find(search, most + 1))).await) {
             match result {
                 Ok(emails) => found.extend(emails),
                 Err(e) => problems.push(format!("{}: {e:#}", account.name)),
             }
         }
         found.sort_by_key(|e| std::cmp::Reverse(e.date));
-        found.truncate(MOST_FOUND);
-        Ok((found, problems))
+        let more = found.len() > most;
+        found.truncate(most);
+        Ok((found, problems, more))
     }
 }
 

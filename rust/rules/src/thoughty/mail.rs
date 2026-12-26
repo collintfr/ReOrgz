@@ -3,15 +3,16 @@
 
 use std::collections::BTreeMap;
 
-use orgzly::DateTime;
 use orgzly::text::{is_blank, trim};
+use orgzly::{Date, DateTime};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::agent::{Thoughty, review_chat, size, stamp};
 use super::ids::{IdBook, KnownId, hash};
 use super::tools::{self, Context, LOOK, ToolResult};
-use super::wire::{self, Message, Reply, Role, ToolCall, visible};
+use super::when;
+use super::wire::{self, Message, Reply, Role, ToolCall, text, visible};
 use super::{Asks, Chat, ChatKind, Settings};
 use crate::notebook::{BRAIN, Notebook};
 
@@ -90,6 +91,138 @@ impl Draft {
         let subject = if subject.to_lowercase().starts_with("re:") { subject } else { format!("Re: {subject}") };
         Draft { account: email.account.clone(), to: one_line(&email.from), subject, text: trim(text).to_owned(), reply_to: Some(email.id.clone()) }
     }
+}
+
+/// One email that a change is about. It has enough for the user to know it again.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
+pub struct MailName {
+    /// The Message-ID.
+    pub id: String,
+    pub from: String,
+    pub subject: String,
+}
+
+/// Emails to mark or to move, all in one account. The mailbox changes only after the user approves.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "phone", derive(uniffi::Record))]
+pub struct MailChange {
+    pub account: String,
+    pub emails: Vec<MailName>,
+    /// True marks them as read, and false as unread.
+    #[serde(default)]
+    pub read: Option<bool>,
+    /// The folder to move them to, such as "Classes/History".
+    #[serde(default)]
+    pub folder: Option<String>,
+}
+
+impl MailChange {
+    pub fn new(emails: &[&Email], read: Option<bool>, folder: Option<&str>) -> Result<MailChange, String> {
+        let account = &emails.first().ok_or("'emails' must name at least one email.")?.account;
+        if emails.len() > MOST_CHANGED {
+            return Err(format!("one suggestion can hold {MOST_CHANGED} emails. Make several."));
+        }
+        if emails.iter().any(|e| e.account != *account) {
+            return Err("these emails are in different accounts. Make one suggestion for each account.".to_owned());
+        }
+        let folder = folder.map(folder_name).transpose()?;
+        if read.is_none() && folder.is_none() {
+            return Err("give 'read', 'folder' or both.".to_owned());
+        }
+        let name = |e: &&Email| MailName { id: e.id.clone(), from: sender(&e.from), subject: one_line(&e.subject) };
+        Ok(MailChange { account: account.clone(), emails: emails.iter().map(name).collect(), read, folder })
+    }
+}
+
+/// More than this takes a mailbox too long, and is hard to check.
+const MOST_CHANGED: usize = 100;
+
+/// What to look for in the mailboxes.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Search {
+    /// Empty for every email.
+    pub words: String,
+    /// Empty for every account.
+    pub account: String,
+    pub unread: bool,
+    /// The first and the last day, both included.
+    pub from: Option<Date>,
+    pub to: Option<Date>,
+}
+
+impl Search {
+    /// Reads the arguments of a call to find_mail.
+    pub fn read(given: &Value) -> Result<Search, String> {
+        let arg = |name: &str| text(&given[name]).map(|t| trim(&t).to_owned()).unwrap_or_default();
+        let day = |name: &str| match arg(name) {
+            day if day.is_empty() => Ok(None),
+            day => when::parse(&day, None).map(|t| Some(t.date)).ok_or_else(|| format!("'{name}' isn't a date. Write it like 2026-03-01.")),
+        };
+        let (from, to) = (day("from_date")?, day("to_date")?);
+        if from.zip(to).is_some_and(|(from, to)| from > to) {
+            return Err("'from_date' is after 'to_date'.".to_owned());
+        }
+        Ok(Search { words: arg("query"), account: arg("account"), unread: arg("unread").eq_ignore_ascii_case("true"), from, to })
+    }
+
+    /// Without words or dates, the user wants to know what is new.
+    pub fn is_inbox(&self) -> bool {
+        self.words.is_empty() && !self.has_dates()
+    }
+
+    pub fn has_dates(&self) -> bool {
+        self.from.is_some() || self.to.is_some()
+    }
+
+    pub fn fits(&self, day: Date) -> bool {
+        self.from.is_none_or(|from| from <= day) && self.to.is_none_or(|to| day <= to)
+    }
+
+    /// The search in a few words, for the user.
+    pub fn show(&self) -> String {
+        let dates = match (self.from, self.to) {
+            (Some(from), Some(to)) if from == to => from.to_string(),
+            (Some(from), Some(to)) => format!("{from} to {to}"),
+            (Some(from), None) => format!("from {from}"),
+            (None, Some(to)) => format!("up to {to}"),
+            (None, None) => String::new(),
+        };
+        [self.words.clone(), dates].into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(", ")
+    }
+
+    /// The answer for the model. `more` means that older emails fit too.
+    pub fn answer(&self, found: &[Email], problems: &[String], more: bool) -> String {
+        let mut lines: Vec<String> = found.iter().map(Email::line).chain(problems.iter().map(|p| format!("Error: {p}"))).collect();
+        if let Some(oldest) = found.last().and_then(|e| e.date).filter(|_| more) {
+            let is_one_day = found.iter().all(|e| e.date.is_some_and(|d| d.date == oldest.date));
+            let next = if is_one_day { "add words to the query".to_owned() } else { format!("search again with to_date {}", oldest.date) };
+            lines.push(format!("Older ones fit too. To see them, {next}."));
+        }
+        if lines.is_empty() { "No email matches.".to_owned() } else { lines.join("\n") }
+    }
+}
+
+/// Email in these folders goes away by itself, so moving it there is the same as deleting it.
+const GOING: [&str; 9] = ["trash", "bin", "deleted", "deleted items", "deleted messages", "junk", "junk email", "junk e-mail", "spam"];
+
+/// Whether an email in this folder is on its way out.
+pub fn is_going(folder: &str) -> bool {
+    folder.split('/').any(|part| GOING.contains(&trim(part).to_lowercase().as_str()))
+}
+
+fn folder_name(folder: &str) -> Result<String, String> {
+    let parts: Vec<String> = folder.split('/').map(one_line).filter(|p| !p.is_empty()).collect();
+    let name = parts.join("/");
+    if name.is_empty() || name.chars().any(|c| c.is_control() || "*%\\\"".contains(c)) {
+        return Err("'folder' must be the name of a folder, without * % \\ or quotes.".to_owned());
+    }
+    if is_going(&name) {
+        return Err("only the user can delete email or call it junk.".to_owned());
+    }
+    Ok(name)
 }
 
 fn one_line(text: &str) -> String {

@@ -6,13 +6,15 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::{Context, Result, anyhow, bail};
-use async_imap::types::{Fetch, Flag, NameAttribute};
+use async_imap::types::{Fetch, Flag, Name, NameAttribute};
 use async_imap::{Client, Session};
+use base64::Engine;
+use base64::engine::{GeneralPurpose, general_purpose::NO_PAD};
 use futures_util::TryStreamExt;
 use mail_builder::MessageBuilder;
 use mail_parser::{Address, Message, MessageParser};
-use orgzly::DateTime;
-use rules::thoughty::{Draft, Email};
+use orgzly::{Date, DateTime, Time};
+use rules::thoughty::{Draft, Email, MailChange, Search, is_going};
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
 use tokio_rustls::client::TlsStream;
@@ -24,7 +26,7 @@ use tokio_rustls::rustls::{DigitallySignedStruct, Error, SignatureScheme};
 
 use crate::config::secret;
 
-use super::{MOST_FOUND, local, moment};
+use super::{local, moment};
 
 const MOST: usize = 200;
 /// This is enough for the text, which comes before attachments.
@@ -96,6 +98,11 @@ impl ServerCertVerifier for Own {
 const RECENT: [i64; 2] = [30, 365];
 const UTF8: &str = "CHARSET UTF-8 ";
 
+/// A part of a search, such as "SINCE 01-Mar-2026 ".
+fn named(word: &str, day: Date) -> Result<String> {
+    Ok(format!("{word} {} ", moment(day.at(Time::new(12, 0).context("no noon")?))?.format("%d-%b-%Y")))
+}
+
 fn set(numbers: &[u32]) -> String {
     numbers.iter().map(u32::to_string).collect::<Vec<_>>().join(",")
 }
@@ -104,6 +111,77 @@ fn set(numbers: &[u32]) -> String {
 fn quoted(text: &str) -> String {
     let safe: String = text.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
     format!("\"{}\"", safe.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+/// IMAP writes the names of folders in a kind of UTF-7, as in "Entw&APw-rfe".
+const UTF7: GeneralPurpose = GeneralPurpose::new(&base64::alphabet::IMAP_MUTF7, NO_PAD);
+
+fn decoded(name: &str) -> String {
+    let (mut out, mut rest) = (String::new(), name);
+    while let Some((before, after)) = rest.split_once('&') {
+        out += before;
+        let part = after.split_once('-').and_then(|(code, next)| {
+            let bytes = UTF7.decode(code).ok()?;
+            let units: Vec<u16> = bytes.as_chunks().0.iter().map(|b| u16::from_be_bytes(*b)).collect();
+            Some((if code.is_empty() { "&".to_owned() } else { String::from_utf16(&units).ok()? }, next))
+        });
+        // Some servers don't keep to the rule. Then the name means what it says.
+        let (text, next) = part.unwrap_or_else(|| ("&".to_owned(), after));
+        out += &text;
+        rest = next;
+    }
+    out + rest
+}
+
+fn encoded(name: &str) -> String {
+    let (mut out, mut other) = (String::new(), Vec::new());
+    for c in name.chars().map(Some).chain([None]) {
+        let is_plain = c.is_none_or(|c| (' '..='~').contains(&c));
+        if is_plain && !other.is_empty() {
+            out += &format!("&{}-", UTF7.encode(&other));
+            other.clear();
+        }
+        match c {
+            Some('&') => out += "&-",
+            Some(c) if is_plain => out.push(c),
+            Some(c) => other.extend(c.encode_utf16(&mut [0; 2]).iter().flat_map(|u| u.to_be_bytes())),
+            None => {}
+        }
+    }
+    out
+}
+
+/// A folder in the mailbox.
+struct Folder {
+    /// The name with a slash between its parts, as the user sees it.
+    name: String,
+    /// What the mail server calls it.
+    raw: String,
+    /// False for a folder that only holds others.
+    has_mail: bool,
+    /// Shows email that is really in other folders.
+    is_view: bool,
+    is_going: bool,
+    /// What the mail server puts between the parts of a name.
+    between: String,
+}
+
+impl Folder {
+    fn new(found: &Name) -> Folder {
+        let between = found.delimiter().unwrap_or("/").to_owned();
+        let name = decoded(found.name()).replace(&between, "/");
+        let is = |wanted: &NameAttribute| found.attributes().contains(wanted);
+        // Proton Mail Bridge shows its labels as folders. An email there is also somewhere else.
+        let is_view = is(&NameAttribute::All) || is(&NameAttribute::Flagged) || ["All Mail", "Starred"].contains(&name.as_str()) || name.starts_with("Labels/");
+        Folder {
+            raw: found.name().to_owned(),
+            has_mail: !is(&NameAttribute::NoSelect),
+            is_view,
+            is_going: is(&NameAttribute::Trash) || is(&NameAttribute::Junk) || is_going(&name),
+            between,
+            name,
+        }
+    }
 }
 
 fn addresses(all: Option<&Address>) -> String {
@@ -162,25 +240,32 @@ impl Imap {
         client.login(&self.user, &password).await.map_err(|(e, _)| anyhow!("can't sign in as {}: {e}", self.user))
     }
 
-    /// The headers of the mail that a search finds, newest first.
-    async fn headers(session: &mut Open, search: &str, most: usize) -> Result<Vec<Email>> {
+    /// The headers of the mail that a search finds, newest first. `days` holds the first and the last day.
+    async fn headers(session: &mut Open, search: &str, days: (Option<Date>, Option<Date>), most: usize) -> Result<Vec<Email>> {
         // A higher number doesn't mean a newer email. Proton Mail Bridge gets the newest ones first, so its oldest
         // email has the highest number. Only the date tells. Look at recent email first, to compare fewer dates.
+        let wanted = Search { from: days.0, to: days.1, ..Search::default() };
+        // The mail server can count days in another time zone, so ask for a day more on each side.
+        let until = days.1.and_then(|d| d.plus_days(2));
+        let before = until.map(|d| named("BEFORE", d)).transpose()?.unwrap_or_default();
+        let last = days.1.unwrap_or(DateTime::parse(&chrono::Local::now().format("%Y-%m-%dT%H:%M:%S").to_string()).context("no clock")?.date);
         let mut numbers: Vec<u32> = Vec::new();
-        for days in RECENT.map(Some).into_iter().chain([None]) {
-            let since = days.map(|d| (chrono::Local::now() - chrono::TimeDelta::days(d)).format("SINCE %d-%b-%Y ").to_string());
+        for back in RECENT.map(Some).into_iter().chain([None]) {
+            let start = back.and_then(|d| last.plus_days(-d)).max(days.0.and_then(|d| d.plus_days(-1)));
+            let since = start.map(|d| named("SINCE", d)).transpose()?.unwrap_or_default();
             // The character set has to come first.
             let (charset, rest) = search.strip_prefix(UTF8).map_or(("", search), |rest| (UTF8, rest));
-            numbers = session.uid_search(format!("{charset}{}{rest}", since.unwrap_or_default())).await?.into_iter().collect();
+            numbers = session.uid_search(format!("{charset}{since}{before}{rest}")).await?.into_iter().collect();
+            if numbers.len() > most || wanted.has_dates() && !numbers.is_empty() {
+                let dates: Vec<Fetch> = session.uid_fetch(set(&numbers), "(UID INTERNALDATE)").await?.try_collect().await?;
+                let mut dated: Vec<_> = dates.iter().filter_map(|f| Some((f.internal_date()?, f.uid?))).collect();
+                dated.retain(|(at, _)| !wanted.has_dates() || local(at.to_utc()).is_some_and(|at| wanted.fits(at.date)));
+                dated.sort_unstable_by(|a, b| b.cmp(a));
+                numbers = dated.into_iter().take(most).map(|(_, number)| number).collect();
+            }
             if numbers.len() >= most {
                 break;
             }
-        }
-        if numbers.len() > most {
-            let dates: Vec<Fetch> = session.uid_fetch(set(&numbers), "(UID INTERNALDATE)").await?.try_collect().await?;
-            let mut dated: Vec<_> = dates.iter().filter_map(|f| Some((f.internal_date()?, f.uid?))).collect();
-            dated.sort_unstable_by(|a, b| b.cmp(a));
-            numbers = dated.into_iter().take(most).map(|(_, number)| number).collect();
         }
         if numbers.is_empty() {
             return Ok(Vec::new());
@@ -189,6 +274,11 @@ impl Imap {
         let mut found: Vec<Email> = fetched.iter().filter_map(email).collect();
         found.sort_by_key(|e| std::cmp::Reverse(e.date));
         Ok(found)
+    }
+
+    async fn all_folders(session: &mut Open) -> Result<Vec<Folder>> {
+        let all: Vec<_> = session.list(Some(""), Some("*")).await?.try_collect().await?;
+        Ok(all.iter().map(Folder::new).collect())
     }
 
     /// The folder with this use, such as Drafts.
@@ -210,23 +300,22 @@ impl Imap {
         let mut session = self.open().await?;
         session.examine("INBOX").await?;
         let day = moment(at)?.format("%d-%b-%Y");
-        let found = Imap::headers(&mut session, &format!("SINCE {day}"), MOST).await?;
+        let found = Imap::headers(&mut session, &format!("SINCE {day}"), (None, None), MOST).await?;
         _ = session.logout().await;
         Ok(found)
     }
 
-    pub async fn find(&self, words: &str, unread: bool) -> Result<Vec<Email>> {
+    pub async fn find(&self, search: &Search, most: usize) -> Result<Vec<Email>> {
         let mut session = self.open().await?;
-        let state = if unread { "UNSEEN " } else { "" };
-        let search = if words.is_empty() {
+        if search.is_inbox() {
             session.examine("INBOX").await?;
-            format!("{state}ALL")
         } else {
             Imap::look_everywhere(&mut session).await?;
-            let charset = if words.is_ascii() { "" } else { UTF8 };
-            format!("{charset}{state}TEXT {}", quoted(words))
-        };
-        let found = Imap::headers(&mut session, &search, MOST_FOUND).await?;
+        }
+        let (words, state) = (&search.words, if search.unread { "UNSEEN " } else { "" });
+        let charset = if words.is_ascii() { "" } else { UTF8 };
+        let text = if words.is_empty() { "ALL".to_owned() } else { format!("TEXT {}", quoted(words)) };
+        let found = Imap::headers(&mut session, &format!("{charset}{state}{text}"), (search.from, search.to), most).await?;
         _ = session.logout().await;
         Ok(found)
     }
@@ -248,6 +337,85 @@ impl Imap {
         let is_read = fetched.iter().any(is_read);
         _ = session.logout().await;
         Ok((text, is_read))
+    }
+
+    pub async fn folders(&self) -> Result<Vec<String>> {
+        let mut session = self.open().await?;
+        let all = Imap::all_folders(&mut session).await?;
+        _ = session.logout().await;
+        Ok(all.into_iter().filter(|f| f.has_mail && !f.is_going && (!f.is_view || f.name.starts_with("Labels/"))).map(|f| f.name).collect())
+    }
+
+    /// The folder with this name. Makes it if it isn't there.
+    async fn target(session: &mut Open, all: &[Folder], wanted: &str) -> Result<String> {
+        // Proton Mail Bridge keeps the user's own folders inside this one, and allows no others beside it.
+        let own = all.iter().find(|f| !f.has_mail && f.name == "Folders");
+        let inside = own.filter(|_| !["Folders/", "Labels/"].iter().any(|start| wanted.starts_with(start))).map(|f| format!("{}/{wanted}", f.name));
+        let same = |name: &str| all.iter().find(|f| f.has_mail && f.name.to_lowercase() == name.to_lowercase());
+        if let Some(found) = same(wanted).or_else(|| same(inside.as_ref()?)) {
+            if found.is_going {
+                bail!("only you can delete email or call it junk");
+            }
+            return Ok(found.raw.clone());
+        }
+        let between = all.first().map_or("/", |f| f.between.as_str());
+        let raw = encoded(&inside.unwrap_or_else(|| wanted.to_owned()).replace('/', between));
+        session.create(&raw).await.with_context(|| format!("the mailbox can't make the folder {wanted}"))?;
+        // Some email programs show only the folders that the user follows.
+        _ = session.subscribe(&raw).await;
+        Ok(raw)
+    }
+
+    pub async fn change(&self, change: &MailChange) -> Result<()> {
+        let mut session = self.open().await?;
+        let all = Imap::all_folders(&mut session).await?;
+        let target = match &change.folder {
+            // Without this command, a move is a copy and a deletion. Nothing here deletes email.
+            Some(_) if !session.capabilities().await?.has_str("MOVE") => bail!("this mail server can't move email"),
+            Some(folder) => Some(Imap::target(&mut session, &all, folder).await?),
+            None => None,
+        };
+        // What is in the right folder already needs no move. Most of the rest is in the inbox.
+        let others = all.iter().filter(|f| f.has_mail && !f.is_view && !f.is_going).map(|f| f.raw.as_str());
+        let mut places: Vec<&str> = target.as_deref().into_iter().chain(["INBOX"]).collect();
+        for place in others {
+            if !places.iter().any(|p| p.eq_ignore_ascii_case(place)) {
+                places.push(place);
+            }
+        }
+        let mut left: Vec<&str> = change.emails.iter().map(|e| e.id.as_str()).collect();
+        for place in places {
+            if left.is_empty() {
+                break;
+            }
+            session.select(place).await?;
+            let mut numbers: Vec<u32> = Vec::new();
+            let mut missing = Vec::new();
+            for id in left {
+                // The brackets keep out an email whose id only ends like this one.
+                let found = session.uid_search(format!("HEADER Message-ID {}", quoted(&format!("<{id}>")))).await?;
+                if found.is_empty() {
+                    missing.push(id);
+                }
+                numbers.extend(found);
+            }
+            left = missing;
+            if numbers.is_empty() {
+                continue;
+            }
+            if let Some(read) = change.read {
+                let how = if read { "+FLAGS.SILENT (\\Seen)" } else { "-FLAGS.SILENT (\\Seen)" };
+                let _: Vec<Fetch> = session.uid_store(set(&numbers), how).await?.try_collect().await?;
+            }
+            if let Some(target) = target.as_deref().filter(|t| *t != place) {
+                session.uid_mv(set(&numbers), target).await.context("the mailbox refused to move the email")?;
+            }
+        }
+        _ = session.logout().await;
+        if !left.is_empty() {
+            bail!("the mailbox doesn't have {} of these emails any more. The others are done", left.len());
+        }
+        Ok(())
     }
 
     pub async fn save_draft(&self, draft: &Draft) -> Result<()> {

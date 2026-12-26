@@ -67,7 +67,7 @@ impl App {
             match effect {
                 ChatEffect::CallModel { system, messages, native_tools } => self.sent.push(Sent { system, messages, native_tools }),
                 ChatEffect::Remind(reminder) => self.reminders.push(reminder),
-                ChatEffect::SaveDraft(_) => {}
+                ChatEffect::SaveDraft(_) | ChatEffect::ChangeMail(_) => {}
                 ChatEffect::Schedule(change) => self.setup.tasks = with(std::mem::take(&mut self.setup.tasks), change),
                 ChatEffect::Write(documents) => {
                     for (name, doc) in documents {
@@ -1066,6 +1066,40 @@ fn new_email_becomes_cards_that_explain_themselves() {
     };
     assert_eq!(effects[1..], [ChatEffect::SaveDraft(draft)]);
     assert!(chat.open_cards().next().is_none());
+
+    // You ask to tidy up. Only emails in one account go together, and never to the trash.
+    let known: Vec<Email> = emails.iter().cloned().chain([Email { account: "Home".to_owned(), ..emails[0].clone() }]).collect();
+    let setup = Setup { mail: known.clone(), ..setup.clone() };
+    let tidy = |given: Value| {
+        let (asked, _) =
+            Thoughty { setup: &setup, ..thoughty }.step(&Chat::default(), ChatEvent::Said { text: "Tidy up".to_owned(), note: String::new(), review: false });
+        let reply = Reply { calls: vec![call("change_mail", given)], ..Reply::default() };
+        Thoughty { setup: &setup, ..thoughty }.step(&asked, ChatEvent::Replied(reply)).0
+    };
+    let ids: Vec<String> = known.iter().map(Email::handle).collect();
+    for (given, problem) in [
+        (json!({ "emails": [ids[0], ids[known.len() - 1]], "read": true }), "different accounts"),
+        (json!({ "emails": [ids[0]], "folder": "Old/Deleted Items" }), "only the user can delete"),
+        (json!({ "emails": [ids[0]] }), "'read', 'folder' or both"),
+        (json!({ "emails": ["m0"], "read": true }), "no email has the id m0"),
+        (json!({ "emails": [], "read": true }), "'emails' is missing"),
+    ] {
+        let chat = tidy(given);
+        assert!(chat.cards.is_empty() && chat.messages.iter().any(|m| m.text.contains(problem)), "{problem}: {:?}", chat.messages.last());
+    }
+    let tidied = tidy(json!({ "emails": [ids[0], ids[1]], "read": "true", "folder": " Classes / History" }));
+    let saved: Chat = serde_json::from_str(&serde_json::to_string(&tidied).unwrap()).unwrap();
+    let (_, effects) = thoughty.step(&saved, ChatEvent::Approve { card: 1, edited: None });
+    let [ChatEffect::ChangeMail(change)] = &effects[..] else { panic!("{effects:?}") };
+    assert_eq!((2, Some(true), Some("Classes/History")), (change.emails.len(), change.read, change.folder.as_deref()));
+
+    // A search needs real dates. If older emails fit too, the model learns where to go on.
+    assert!(Search::read(&json!({ "from_date": "soon" })).is_err() && Search::read(&json!({ "from_date": "2026-03-02", "to_date": "2026-03-01" })).is_err());
+    let search = Search::read(&json!({ "query": "essay", "from_date": "2026-03-01", "to_date": "2026-03-31" })).unwrap();
+    assert_eq!("essay, 2026-03-01 to 2026-03-31", search.show());
+    let on = |day: &str| Email { date: DateTime::parse(&format!("{day}T10:00:00")), ..emails[0].clone() };
+    assert!(search.answer(&[on("2026-03-20"), on("2026-03-10")], &[], true).ends_with("search again with to_date 2026-03-10."));
+    assert!(search.answer(&[on("2026-03-10")], &[], true).ends_with("add words to the query."));
 
     // Mail that needs nothing makes no chat, but mail that the model couldn't sort does.
     let mut ad = Sorting::new(vec![emails[2].clone()]);

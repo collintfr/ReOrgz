@@ -22,6 +22,7 @@ one thing has the same name on every screen.
 | Calendar link | An address that gives the events of a calendar. Others call it ICS, iCal or webcal. |
 | Email account | A mailbox that your server can read, with a name that you choose |
 | Service | Something that your server is connected to, such as email |
+| Folder | A place for email in your mailbox, such as Classes/History. |
 | Draft | An email that waits in your drafts folder. Only you can send it. |
 | Follow-up | A task to check later that somebody answered |
 | Thoughty | The agent. Never "the AI" or "the assistant". |

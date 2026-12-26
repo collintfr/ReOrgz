@@ -91,7 +91,7 @@ fun ClosedCard(c: Card) {
     }
     Row(Modifier.padding(vertical = 2.dp), Arrangement.spacedBy(8.dp)) {
         Icon(icon, null, Modifier.size(18.dp), color)
-        Hint(stringResource(word) + ": " + (c.question ?: c.task?.task?.name ?: c.draft?.let { stringResource(R.string.draft_to, it.to) } ?: c.change?.let { titleOf(it) }.orEmpty()) + if (c.answer.isBlank()) "" else " (${c.answer})")
+        Hint(stringResource(word) + ": " + (c.question ?: c.task?.task?.name ?: c.draft?.let { stringResource(R.string.draft_to, it.to) } ?: c.mail?.let { mailTitle(it) } ?: c.change?.let { titleOf(it) }.orEmpty()) + if (c.answer.isBlank()) "" else " (${c.answer})")
     }
 }
 
@@ -138,6 +138,7 @@ fun BatchCard(cards: List<Card>, send: (Act) -> Unit) = CardFrame {
         val ticked = if (one) null else c.id !in off
         val onTick = { v: Boolean -> off = if (v) off - c.id else off + c.id }
         if (c.draft != null) DraftPart(c, ticked, onTick, edits[c.id] ?: c.draft!!.text) { edits[c.id] = it }
+        else if (c.mail != null) MailPart(c, ticked, onTick)
         else ChangePart(c, ticked, onTick, edits[c.id], { v -> if (v == null) edits.remove(c.id) else edits[c.id] = v }, { why -> send(Act.Reject(c.id, why)) })
     }
     val valid = on.all { c -> edits[c.id]?.let { t -> if (c.draft != null) t.isNotBlank() else Document.parse(t).let { it.size() == 1 && it.preamble().isBlank() } } != false }
@@ -149,6 +150,37 @@ fun BatchCard(cards: List<Card>, send: (Act) -> Unit) = CardFrame {
         OutlinedButton({ if (one) send(Act.Reject(cards[0].id, "")) else send(Act.Approve(emptyList(), cards.map { it.id })) }) { Text(stringResource(if (one) R.string.reject else R.string.reject_all)) }
     }
 }
+
+/** What a change does to a mailbox, such as "Move 3 emails to Classes/History and mark them as read". */
+@Composable
+private fun mailTitle(change: MailChange): String {
+    val (count, folder) = change.emails.size to change.folder
+    val move = when (change.read) {
+        true -> R.plurals.mail_move_read
+        false -> R.plurals.mail_move_unread
+        null -> R.plurals.mail_move
+    }
+    if (folder != null) return pluralStringResource(move, count, count, folder)
+    return pluralStringResource(if (change.read == true) R.plurals.mail_read else R.plurals.mail_unread, count, count)
+}
+
+/** Emails to mark or to move. The mailbox changes only after the user approves it. */
+@Composable
+private fun MailPart(card: Card, ticked: Boolean?, onTick: (Boolean) -> Unit) = Row(Modifier.fillMaxWidth()) {
+    val change = card.mail!!
+    val title = mailTitle(change)
+    var all by rememberSaveable(card.id) { mutableStateOf(false) }
+    if (ticked != null) Checkbox(ticked, onTick, Modifier.semantics { contentDescription = title })
+    Column(Modifier.weight(1f).padding(top = if (ticked == null) 0.dp else 12.dp), Arrangement.spacedBy(6.dp)) {
+        Text(stringResource(R.string.mail_change, change.account), color = LocalMarks.current.thoughty, style = MaterialTheme.typography.titleSmall)
+        if (card.why.isNotBlank()) Hint(card.why)
+        Text(title, style = MaterialTheme.typography.titleMedium)
+        change.emails.take(if (all) change.emails.size else FEW_EMAILS).forEach { Text("${it.from}: ${it.subject}", style = MaterialTheme.typography.bodyMedium) }
+        if (!all && change.emails.size > FEW_EMAILS) TextButton({ all = true }) { Text(stringResource(R.string.mail_show_all, change.emails.size)) }
+    }
+}
+
+private const val FEW_EMAILS = 5
 
 /** A draft that the server couldn't save. Approval tries again. Only the user can send it. */
 @Composable

@@ -26,7 +26,7 @@ pub use change::{Change, ChangeKind, Done, Refused};
 pub use effect::{Effect, Reminding};
 pub use guide::{REMINDERS, SOUNDS, STOPS, Setup, TOPICS, help};
 pub use ids::{IdBook, KnownId, Shift, follow, refresh};
-pub use mail::{Draft, Email, Mark, Sorting, batches, remember};
+pub use mail::{Draft, Email, MailChange, MailName, Mark, Search, Sorting, batches, is_going, remember};
 pub use preview::{Face, Preview, PropertyChange, TagChange};
 pub use tasks::{ScheduledTask, TaskChange, with};
 pub use turn::{Look, Step, Turn, step, turns};
@@ -116,6 +116,7 @@ pub enum Asks {
     Edit(Change),
     Task(TaskChange),
     Draft(Draft),
+    Mail(MailChange),
     Question { text: String, choices: Vec<String> },
 }
 
@@ -159,6 +160,8 @@ mod saved_asks {
         #[serde(skip_serializing_if = "Option::is_none")]
         draft: Option<Draft>,
         #[serde(skip_serializing_if = "Option::is_none")]
+        mail: Option<MailChange>,
+        #[serde(skip_serializing_if = "Option::is_none")]
         question: Option<String>,
         #[serde(skip_serializing_if = "Vec::is_empty")]
         choices: Vec<String>,
@@ -169,6 +172,7 @@ mod saved_asks {
             Asks::Edit(change) => Saved { change: Some(change), ..Saved::default() },
             Asks::Task(task) => Saved { task: Some(task), ..Saved::default() },
             Asks::Draft(draft) => Saved { draft: Some(draft), ..Saved::default() },
+            Asks::Mail(mail) => Saved { mail: Some(mail), ..Saved::default() },
             Asks::Question { text, choices } => Saved { question: Some(text), choices, ..Saved::default() },
         };
         saved.serialize(to)
@@ -179,6 +183,7 @@ mod saved_asks {
             Saved { change: Some(change), .. } => Ok(Asks::Edit(change)),
             Saved { task: Some(task), .. } => Ok(Asks::Task(task)),
             Saved { draft: Some(draft), .. } => Ok(Asks::Draft(draft)),
+            Saved { mail: Some(mail), .. } => Ok(Asks::Mail(mail)),
             Saved { question: Some(text), choices, .. } => Ok(Asks::Question { text, choices }),
             _ => Err(D::Error::custom("a card that asks nothing")),
         }
@@ -362,4 +367,6 @@ pub enum ChatEffect {
     Schedule(TaskChange),
     /// Comes only after the user approves. If it fails, the card must stay open.
     SaveDraft(Draft),
+    /// Comes only after the user approves. If it fails, the card must stay open.
+    ChangeMail(MailChange),
 }
