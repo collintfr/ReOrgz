@@ -1188,7 +1188,7 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **If the repository is elsewhere:** The app fills in the address, and you add the phone's key there yourself.
 - **Other option:** Sync the notes through the server itself, without SSH. That needs no port 22, but it is a second way to sync that we would have to write and test.
 - **To change it later:** Easy
-- **Status:** Open
+- **Status:** Approved
 
 ### 141. The server's file sets up the model, and the app sets the rest
 
@@ -1197,4 +1197,4 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **What changes:** The server's file can still give starting values. A value that you change in the app wins, one setting at a time.
 - **Other option:** Refuse these settings in the server's file. Then there is one place for each, but settings that work today would stop the server.
 - **To change it later:** Easy
-- **Status:** Open
+- **Status:** Approved
