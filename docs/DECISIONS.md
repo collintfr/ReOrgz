@@ -1178,4 +1178,4 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **What changes:** The firewall alone then keeps other networks out. With the Tailscale address in `listen`, the server itself does that too, and this still works.
 - **Other option:** Ask the `tailscale` program. It works only where that program is installed and may answer.
 - **To change it later:** Easy
-- **Status:** Needs your approval
+- **Status:** Approved
