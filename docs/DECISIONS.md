@@ -1206,4 +1206,4 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **What changes:** Nothing else that you see. Thunderbird worked like this for years. But Google may refuse to show its page inside another program, and a school can do the same.
 - **Other option:** Install a web browser on the hidden screen. That is a second large program to keep safe and up to date.
 - **To change it later:** Easy
-- **Status:** Proposed
+- **Status:** Approved
