@@ -3,7 +3,6 @@
 module:
 { pkgs, ... }:
 let
-  token = "a-token-that-is-long-enough";
   model = pkgs.writers.writePython3 "model" { } ''
     import http.server
     import json
@@ -40,12 +39,11 @@ in
     systemd.services.model = { wantedBy = [ "multi-user.target" ]; serviceConfig.ExecStart = model; };
     services.reorgz = {
       enable = true;
-      tokenFile = "/var/secrets/token";
       modelKeyFile = "/var/secrets/model";
-      git = { url = "git@localhost:notes.git"; sshKeyFile = "/var/secrets/ssh"; };
+      git.url = "git@localhost:notes.git";
       thoughty = { url = "http://127.0.0.1:8000/v1"; model = "test"; contextTokens = 65536; };
     };
-    # The test makes the secrets first.
+    # The test makes the model's key first. The server makes its own token and Git key.
     systemd.services.reorgz.wantedBy = pkgs.lib.mkForce [ ];
   };
   testScript = ''
@@ -53,16 +51,15 @@ in
 
 
     def act(do):
-        signed = "curl -sS --fail-with-body -H 'Authorization: Bearer ${token}' -H 'Content-Type: application/json'"
+        signed = "curl -sS --fail-with-body -H 'Authorization: Bearer {token}' -H 'Content-Type: application/json'"
         return json.loads(machine.succeed(f"{signed} -d '{json.dumps(do)}' http://127.0.0.1:8630/v1/act"))
 
 
     machine.wait_for_unit("sshd.service")
     machine.wait_for_unit("model.service")
     machine.succeed(
-        "install -d -m 700 /var/secrets && printf ${token} > /var/secrets/token && printf model-secret > /var/secrets/model",
-        "ssh-keygen -q -t ed25519 -N ''' -f /var/secrets/ssh",
-        "install -d -m 700 -o git -g git /srv/git/.ssh && install -m 600 -o git -g git /var/secrets/ssh.pub /srv/git/.ssh/authorized_keys",
+        "install -d -m 700 /var/secrets && printf model-secret > /var/secrets/model",
+        "install -d -m 700 -o git -g git /srv/git/.ssh",
         "git init -q /tmp/notes && printf '* Home\\n' > /tmp/notes/home.org && cd /tmp/notes && git add . && git -c user.name=a -c user.email=a@b commit -qm a",
         "git clone -q --bare /tmp/notes /srv/git/notes.git && chown -R git:git /srv/git",
         "systemctl start reorgz.service",
@@ -70,19 +67,27 @@ in
     machine.wait_for_open_port(8630)
     machine.fail("curl -sf http://127.0.0.1:8630/v1/state")
 
+    # The first check shows the key, and works after the Git server knows it.
+    checked = machine.fail("reorgz check")
+    key = next(line for line in checked.splitlines() if line.startswith("ssh-ed25519 "))
+    assert "problem  Git" in checked, checked
+    machine.succeed(f"echo '{key}' | install -m 600 -o git -g git /dev/stdin /srv/git/.ssh/authorized_keys")
     machine.succeed("reorgz check >&2")
-    assert "Token:   ${token}" in machine.succeed("reorgz pair --address http://100.64.0.1:8630")
+    paired = machine.succeed("reorgz pair --address http://100.64.0.1:8630")
+    token = paired.split("Token:")[1].split()[0]
+    assert len(token) == 64
+    machine.fail("su -s /bin/sh git -c 'cat /var/lib/reorgz-secrets/token'")
     machine.fail("su -s /bin/sh git -c 'reorgz pair --address http://100.64.0.1:8630'")
 
     act({"do": "say", "text": "Buy paint"})
-    state = "curl -s -H 'Authorization: Bearer ${token}' http://127.0.0.1:8630/v1/state"
+    state = f"curl -s -H 'Authorization: Bearer {token}' http://127.0.0.1:8630/v1/state"
     machine.wait_until_succeeds(f"{state} | jq -e '.chat.phase == \"READY\" and .problem == \"\"'", timeout=60)
     act({"do": "approve", "approve": [{"card": 1}]})
     notes = "git --git-dir /srv/git/notes.git show main:home.org"
     assert machine.succeed(notes) == "* Home\n* Buy paint\n"
 
-    # The chat is still there after a restart, and nobody else can read it.
-    machine.succeed("systemctl restart reorgz.service")
+    # The chat and the token are still there after a restart, and nobody else can read it.
+    machine.succeed("systemctl restart reorgz-secrets.service reorgz.service")
     machine.wait_for_open_port(8630)
     machine.succeed(f"{state} | jq -e '.chat.cards[0].status == \"APPROVED\"'")
     machine.fail("sudo -u git ls /var/lib/reorgz/ 2>/dev/null || su -s /bin/sh git -c 'cat /var/lib/reorgz/chat.json'")

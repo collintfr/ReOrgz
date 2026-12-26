@@ -15,14 +15,7 @@ You need:
 
 ## Set it up on NixOS
 
-1. Make the secrets on the server. Keep them outside your NixOS settings:
-
-       sudo install -d -m 700 /var/secrets
-       openssl rand -hex 32 | sudo tee /var/secrets/reorgz-token > /dev/null
-       sudo ssh-keygen -t ed25519 -N "" -f /var/secrets/reorgz-ssh
-
-2. Add `/var/secrets/reorgz-ssh.pub` to your Git server as a key that can write.
-3. Add this flake and the service to your system:
+1. Add this flake and the service to your system:
 
        # flake.nix
        inputs.reorgz.url = "github:collintfr/ReOrgz";
@@ -34,11 +27,7 @@ You need:
        services.reorgz = {
          enable = true;
          listen = "100.64.0.1:8630";   # the server's address in your private network
-         tokenFile = "/var/secrets/reorgz-token";
-         git = {
-           url = "git@example.com:me/notes.git";
-           sshKeyFile = "/var/secrets/reorgz-ssh";
-         };
+         git.url = "git@example.com:me/notes.git";
          thoughty = {
            url = "http://127.0.0.1:11434/v1";
            model = "qwen3:32b";
@@ -46,18 +35,41 @@ You need:
          };
        };
 
-4. Open the port only for your private network:
+2. Open the port only for your private network:
 
        networking.firewall.interfaces.tailscale0.allowedTCPPorts = [ 8630 ];
 
-5. Rebuild your system. Then try the settings, and connect the app:
+3. Rebuild your system. Then try the settings:
 
        sudo reorgz check
+
+   This first shows your server's key. Add the key to your Git server, with write access. Then run the command
+   again. It tries the Git repository and the model, and says what to fix.
+4. Connect the app. This shows a QR code to scan:
+
        sudo reorgz pair
 
-   `check` tries the Git repository and the model, and says what to fix. `pair` shows a QR code for the app.
-
 To see what the server does, run `journalctl -u reorgz`. It never writes your notes or messages there.
+
+### The server's secrets
+
+The server makes two secrets the first time it starts. It keeps them in `/var/lib/reorgz-secrets`, where only root
+can read them:
+
+- **Token:** the app shows it to the server, so nobody else can use Thoughty. The QR code holds it.
+- **Git key:** the server uses it to read and change your repository.
+
+If you install the server again without this folder, it makes new ones. Add the new key to your Git server, and scan
+the new code. To replace one on purpose, delete its file and run `sudo systemctl restart reorgz-secrets reorgz`.
+
+You can also manage them yourself, for example with sops-nix. Name a file, and the server doesn't make that secret:
+
+    services.reorgz.tokenFile = config.sops.secrets.reorgz-token.path;
+    services.reorgz.git.sshKeyFile = config.sops.secrets.reorgz-ssh.path;
+
+If your model's service needs a key, put it in a file and set `modelKeyFile`. For a repository whose address starts with
+`https`, set `git.user` and `git.passwordFile`. Keep these files outside the Nix store, which everyone on the machine
+can read.
 
 ## Set it up on another Linux
 

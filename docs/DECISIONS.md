@@ -1152,3 +1152,12 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **What changes:** The module keeps a copy that only the email programs, the server and root can read. An account with `kind = "imap"` and your own password file still works.
 - **To change it later:** Easy
 - **Status:** Approved
+
+### 137. The server makes its own secrets
+
+- **Choice:** On NixOS, the server makes its token and its Git key the first time it starts. `sudo reorgz check` shows the public part of the key. You can still name your own files, for example from sops-nix.
+- **Why:** You had to run three commands by hand before, and nobody needs to choose or see these secrets.
+- **What changes:** They are plain files that only root can read. If you install the server again without them, you add the new key to your Git server and scan the new code.
+- **Other option:** Require sops. It keeps secrets safely in your settings, but you still have to make them, and a key for sops too.
+- **To change it later:** Easy
+- **Status:** Needs your approval
