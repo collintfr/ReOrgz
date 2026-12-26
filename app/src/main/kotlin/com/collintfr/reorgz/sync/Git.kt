@@ -9,6 +9,7 @@ import com.collintfr.reorgz.data.Store
 import com.collintfr.reorgz.data.writeSafely
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.apache.sshd.common.config.keys.PublicKeyEntry
 import org.apache.sshd.common.util.OsUtils
 import org.eclipse.jgit.api.Git as JGit
 import org.eclipse.jgit.api.ResetCommand
@@ -260,14 +261,21 @@ class Git(
     }
 
     private fun <T> guard(block: () -> T): T = try { block() } catch (e: TransportException) {
-        val text = generateSequence<Throwable>(e) { it.cause }.mapNotNull { it.message }.joinToString(" ")
+        val chain = generateSequence<Throwable>(e) { it.cause }.toList()
+        val text = chain.mapNotNull { it.message }.joinToString(" ")
         throw when {
-            generateSequence<Throwable>(e) { it.cause }.any { it is SyncFailure } -> generateSequence<Throwable>(e) { it.cause }.first { it is SyncFailure }
+            chain.any { it is SyncFailure } -> chain.first { it is SyncFailure }
             listOf("not authorized", "auth", "Permission denied", "no CredentialsProvider", "403").any { text.contains(it, true) } || e.cause is UnsupportedCredentialItem ->
                 SyncFailure(Failure.SIGN_IN, "The Git server refused your token or key.")
             listOf("not found", "no such", "does not appear to be a git").any { text.contains(it, true) } -> SyncFailure(Failure.SETUP, "The Git server has no repository at this address.")
-            else -> SyncFailure(Failure.UNREACHABLE, e.message.orEmpty())
+            else -> SyncFailure(Failure.UNREACHABLE, reason(chain))
         }
+    }
+
+    /** The first cause says the most. The name of an unexpected error tells more than its message. */
+    private fun reason(chain: List<Throwable>): String {
+        val first = chain.lastOrNull { !it.message.isNullOrBlank() || it is Error || it is RuntimeException } ?: chain.first()
+        return if (first is Error || first is RuntimeException) "${first.javaClass.simpleName}: ${first.message.orEmpty()}" else first.message.orEmpty()
     }
 
     private fun <C : TransportCommand<C, *>> C.signIn(s: GitSettings): C = apply {
@@ -286,12 +294,16 @@ class Git(
 
     /** Trusts a server the first time, and refuses it if its key changes later. */
     private class HostKeys(private val known: Map<String, String>, private val trust: (String, String) -> Unit) : ServerKeyDatabase {
-        override fun lookup(address: String, remote: InetSocketAddress, config: ServerKeyDatabase.Configuration): List<PublicKey> = emptyList()
+        /** A server can have several keys. The library asks for the kind of key that this returns. */
+        override fun lookup(address: String, remote: InetSocketAddress, config: ServerKeyDatabase.Configuration): List<PublicKey> = listOfNotNull(known[address]?.let(::hostKey))
+
         override fun accept(address: String, remote: InetSocketAddress, key: PublicKey, config: ServerKeyDatabase.Configuration, provider: CredentialsProvider?): Boolean {
-            val print = Base64.getEncoder().encodeToString(java.security.MessageDigest.getInstance("SHA-256").digest(key.encoded))
+            val line = PublicKeyEntry.toString(key)
             val old = known[address]
-            if (old == null) trust(address, print)
-            if (old != null && old != print) throw SyncFailure(Failure.SETUP, "The server's identity changed. If you expected this, forget the server in Git settings.")
+            // Older versions kept only a hash.
+            val isKnown = old == line || old == Base64.getEncoder().encodeToString(java.security.MessageDigest.getInstance("SHA-256").digest(key.encoded))
+            if (old == null || isKnown && old != line) trust(address, line)
+            if (old != null && !isKnown) throw SyncFailure(Failure.SETUP, "The server's identity changed. If you expected this, forget the server in Git settings.")
             return true
         }
     }
@@ -352,6 +364,9 @@ class Git(
             })
             FS.DETECTED.setUserHome(home)
         }
+
+        /** Reads a server's key, or returns null for the hash that older versions kept. */
+        fun hostKey(line: String): PublicKey? = runCatching { PublicKeyEntry.parsePublicKeyEntry(line).resolvePublicKey(null, emptyMap(), null) }.getOrNull()
 
         /** Makes a key pair as text: the private part, a space, and the public part. */
         fun newKey(): String {

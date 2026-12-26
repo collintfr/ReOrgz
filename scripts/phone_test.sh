@@ -22,9 +22,16 @@ run youPickAFolder || { adb exec-out screencap -p > build/phone/pick-a-folder.pn
 adb shell cat $folder/home.org | grep "DONE Buy milk"
 adb shell "cat '$folder/sub/made here.org'" | grep "From the app"
 if [ "$part" != alarm ]; then
-  python3 scripts/home_server.py & server=$!
-  trap 'kill $server' EXIT
+  # A Git server that lets in only the key from pairing, like the user's own.
+  home=$(mktemp -d)
+  git init -q --bare -b main "$home/notes.git"
+  ssh-keygen -q -t ed25519 -N '' -f "$home/host"
+  printf '%s\n' "Port 2222" "HostKey $home/host" "AuthorizedKeysFile $home/keys" "StrictModes no" "PasswordAuthentication no" "UsePAM no" "PidFile none" > "$home/config"
+  "$(PATH=$PATH:/usr/sbin command -v sshd)" -D -e -f "$home/config" 2> build/phone/ssh.log & ssh=$!
+  PHONE_KEYS="$home/keys" NOTES_ADDRESS="ssh://$(id -un)@10.0.2.2:2222$home/notes.git" python3 scripts/home_server.py & server=$!
+  trap 'kill $server $ssh' EXIT
   run yourServerAnswers || { adb exec-out screencap -p > build/phone/chat.png; exit 1; }
+  git --git-dir "$home/notes.git" show main:home.org | grep "Buy milk"
   # An install over the old app stops the test, so compare the install times instead.
   installed() { adb shell dumpsys package $app | grep -m1 lastUpdateTime; }
   adb shell appops set $app REQUEST_INSTALL_PACKAGES allow

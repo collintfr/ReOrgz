@@ -10,7 +10,7 @@ Tests exist to find real problems. If a test never catches anything, delete it.
 | NixOS machine | The service, its secrets, and Git over SSH. Also the real Thunderbird and Proton Mail Bridge without a screen, and the way to their sign-in. | 2 tests, 5 minutes each |
 | `:app` outer layer | Unit tests with real WebDAV, Git and Syncthing servers, and pictures from a camera | 21 tests, 30 seconds |
 | `:app` scenarios | One real task from start to end. Thoughty runs on the real server with a made-up model. | 22 tests, 95 seconds |
-| Emulator, every push | The folder picker, a stand-in for your server, the keyboard, and an update | 3 tests, 2 minutes |
+| Emulator, every push | The folder picker, a stand-in for your server, Git over SSH, the keyboard, and an update | 3 tests, 2 minutes |
 | Emulator, once a week | An alarm, a restart, and another alarm | 2 tests, 8 minutes |
 
 Every push skips Android's code check (lint) and the slow alarm tests. Run them before you change how

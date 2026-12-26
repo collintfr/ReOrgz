@@ -122,7 +122,9 @@ in
     machine.succeed("install -m 600 ${phone.snakeOilPrivateKey} /tmp/phone")
     ssh = "ssh -i /tmp/phone -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new"
     machine.succeed(f"cd /tmp/notes && GIT_SSH_COMMAND='{ssh}' git push -q git@home:notes.git main")
-    assert "Notebooks found: 1" in home.fail("reorgz check")
+    checked = home.fail("reorgz check")
+    # It can be 2 already, with Thoughty's Brain.
+    assert "Notebooks found: 1" in checked or "Notebooks found: 2" in checked, checked
     # The key opens nothing but Git, and other keys open nothing.
     machine.fail(f"{ssh} git@home id")
     machine.fail(f"{ssh} git@home")
@@ -140,7 +142,9 @@ in
     # Another start keeps the notes.
     home.succeed("systemctl restart reorgz-git.service reorgz-secrets.service reorgz-keys.service reorgz.service")
     machine.succeed(f"GIT_SSH_COMMAND='{paired}' git ls-remote {place['address']} | grep main")
-    assert "Notebooks found: 1" in home.fail("reorgz check")
+    # The server adds Thoughty's Brain to the notes by itself, soon after it starts.
+    home.wait_until_succeeds("git -c safe.directory=* --git-dir /srv/git/notes.git show main:thoughtys-brain.org", timeout=60)
+    assert "Notebooks found: 2" in home.fail("reorgz check")
     print(machine.succeed("systemd-analyze security reorgz.service --no-pager | tail -1"))
   '';
 }

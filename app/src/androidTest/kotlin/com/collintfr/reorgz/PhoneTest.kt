@@ -17,7 +17,10 @@ import com.collintfr.reorgz.data.title
 import com.collintfr.reorgz.core.Proof
 import com.collintfr.reorgz.core.findUpdate
 import com.collintfr.reorgz.core.Act
+import com.collintfr.reorgz.core.Failure
 import com.collintfr.reorgz.core.Pairing
+import com.collintfr.reorgz.core.Trigger
+import com.collintfr.reorgz.sync.Service
 import com.collintfr.reorgz.ui.MainActivity
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
@@ -78,8 +81,26 @@ class PhoneTest {
         runBlocking { graph.thoughty.connect(Pairing("http://10.0.2.2:8099", "a token")) }
         runBlocking { graph.thoughty.act(Act.Say("Which notebooks do I have?")) }
         until("Thoughty didn't answer: ${graph.thoughty.state.chat}", 20) { graph.thoughty.state.chat.messages.lastOrNull()?.text == "You have one notebook." }
+        pairingAlsoSyncsWithGit()
         theTextBoxSitsOnTheKeyboard()
         youSignInToEmail()
+    }
+
+    /** Android lacks some classes that the SSH library uses, so the fast tests can't show how a failure looks here. */
+    private fun pairingAlsoSyncsWithGit() {
+        fun health() = graph.syncData.value.health[Service.GIT]
+        fun sync() = runBlocking { graph.syncer.run(Trigger.YOU, Service.GIT) }
+        until("The notes didn't reach the server: ${health()}", 60) { health()?.lastSuccess != null }
+        sync()
+        assertEquals(null, health()?.lastFailure, "The second sync failed: ${health()?.detail}")
+        // The server's identity is no longer the one that the app knows.
+        graph.settings.update { it.copy(git = it.git.copy(knownHosts = it.git.knownHosts.mapValues { "another" })) }
+        sync()
+        assertEquals(Failure.SETUP, health()?.lastFailure, "The reason is lost: ${health()?.detail}")
+        assertTrue("identity changed" in health()?.detail.orEmpty(), "The reason is lost: ${health()?.detail}")
+        graph.settings.update { it.copy(git = it.git.copy(knownHosts = emptyMap())) }
+        sync()
+        assertEquals(null, health()?.lastFailure, "The sync failed after you forgot the server: ${health()?.detail}")
     }
 
     /** Only a phone has a real browser for the server's page. */
@@ -91,6 +112,8 @@ class PhoneTest {
         until("The app can't reach the server: ${graph.thoughty.problem.value}", 30) { graph.thoughty.problem.value == null }
         tap("Add account")
         val title = phone.wait(Until.findObject(By.text("Sign in to Proton")), 30_000)
+        // The page asks the server for the address after it shows the form.
+        phone.wait(Until.hasObject(By.text("me@proton.example")), 10_000)
         val fields = phone.wait(Until.findObjects(By.clazz("android.widget.EditText")), 30_000).orEmpty()
         assertTrue(title != null && fields.size == 2, "The page didn't show the form: ${title != null}, ${fields.size}")
         // A page without a height still has its text, but you can't see it.

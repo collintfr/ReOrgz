@@ -326,7 +326,10 @@ class PlanningScenarios : Scenario() {
         val at = LocalDateTime.now().minusMinutes(1).withSecond(0).withNano(0)
         open("home.org" to "* TODO Wake up :alarm:\nDEADLINE: ${stamp(at.toLocalDate(), " %02d:%02d".format(at.hour, at.minute))}\n")
         val book = graph.notes.notebooks.value
-        graph.alarms.send(AlarmEvent.Changed(alarmPlan(book, at.minusMinutes(1), graph.settings.value.reminders).map { it.copy(at = graph.alarms.data.state.handled.plusNanos(1)) }))
+        // The app also plans by itself. It must not do so between the two halves of this.
+        synchronized(graph.alarms) {
+            graph.alarms.send(AlarmEvent.Changed(alarmPlan(book, at.minusMinutes(1), graph.settings.value.reminders).map { it.copy(at = graph.alarms.data.state.handled.plusNanos(1)) }))
+        }
         val ring = assertNotNull(graph.alarms.data.state.ringing)
         assertEquals("Wake up", ring.ref.title)
         assertTrue(ring.hasTask)
