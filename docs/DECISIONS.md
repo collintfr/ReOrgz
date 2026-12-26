@@ -1169,4 +1169,4 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **What changes:** You must turn on SSH yourself, because that can open a port on other networks. The service adds a user named `git`, whose keys open only Git. It is off unless you ask for it.
 - **Other option:** A full Git service such as Forgejo. It adds web pages and accounts that your notes don't need.
 - **To change it later:** Easy. It is a normal Git repository, so you can move it anywhere.
-- **Status:** Needs your approval
+- **Status:** Approved
