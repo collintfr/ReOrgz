@@ -1,8 +1,10 @@
 # Starts a NixOS machine with the server, a Git repository behind SSH and a made-up model. Then it
-# approves a change, and checks that the change reaches the repository.
+# approves a change, and checks that the change reaches the repository. A second machine keeps the repository itself.
 module:
 { pkgs, ... }:
 let
+  # A key for tests only, which everyone knows.
+  phone = import "${pkgs.path}/nixos/tests/ssh-keys.nix" pkgs;
   model = pkgs.writers.writePython3 "model" { } ''
     import http.server
     import json
@@ -45,6 +47,16 @@ in
     };
     # The test makes the model's key first. The server makes its own token and Git key.
     systemd.services.reorgz.wantedBy = pkgs.lib.mkForce [ ];
+  };
+  nodes.home = {
+    imports = [ module ];
+    environment.systemPackages = [ pkgs.git ];
+    services.openssh.enable = true;
+    services.reorgz = {
+      enable = true;
+      git = { host = true; phoneKeys = [ phone.snakeOilPublicKey ]; };
+      thoughty = { url = "http://127.0.0.1:1/v1"; model = "none"; };
+    };
   };
   testScript = ''
     import json
@@ -91,6 +103,25 @@ in
     machine.wait_for_open_port(8630)
     machine.succeed(f"{state} | jq -e '.chat.cards[0].status == \"APPROVED\"'")
     machine.fail("sudo -u git ls /var/lib/reorgz/ 2>/dev/null || su -s /bin/sh git -c 'cat /var/lib/reorgz/chat.json'")
+
+    # The other machine makes the repository, and lets its own server in. It has no model, so the check as a whole fails.
+    home.wait_for_unit("reorgz.service")
+    home.wait_for_unit("sshd.service")
+    checked = home.fail("reorgz check")
+    assert "git@home:notes.git" in checked and "ok       Git: can read and write. Notebooks found: 0" in checked, checked
+
+    # A phone brings the notes over the network with its own key, and the server sees them.
+    machine.succeed("install -m 600 ${phone.snakeOilPrivateKey} /tmp/phone")
+    ssh = "ssh -i /tmp/phone -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new"
+    machine.succeed(f"cd /tmp/notes && GIT_SSH_COMMAND='{ssh}' git push -q git@home:notes.git main")
+    assert "Notebooks found: 1" in home.fail("reorgz check")
+    # The key opens nothing but Git, and other keys open nothing.
+    machine.fail(f"{ssh} git@home id")
+    machine.fail(f"{ssh} git@home")
+    machine.fail("ssh -i /var/lib/reorgz-secrets/ssh-key -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new git@home git-upload-pack notes.git")
+    # Another start keeps the notes.
+    home.succeed("systemctl restart reorgz-git.service reorgz-secrets.service reorgz.service")
+    assert "Notebooks found: 1" in home.fail("reorgz check")
     print(machine.succeed("systemd-analyze security reorgz.service --no-pager | tail -1"))
   '';
 }

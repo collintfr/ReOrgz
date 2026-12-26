@@ -6,9 +6,9 @@ server commits and pushes at once.
 
 You need:
 
-- a Git repository with your notes, which the app already syncs with
+- a Git repository for your notes. The NixOS service can keep one on the same machine.
 - a model with an OpenAI-compatible address, such as Ollama or llama.cpp
-- **Git** turned on in the app, under Sync, with that same repository
+- **Git** turned on in the app, under Sync, with that same repository. If the NixOS service makes it, you do this later.
 - a private network between your phone and the server, such as Tailscale
 
 **Keep the server off the open internet.** It doesn't encrypt its traffic, because your private network does.
@@ -18,10 +18,13 @@ You need:
 1. Add this flake and the service to your system:
 
        # flake.nix
-       inputs.reorgz.url = "github:collintfr/ReOrgz";
+       inputs = {
+         reorgz.url = "github:collintfr/ReOrgz";
+         # ... your other inputs
+       };
 
-       # in the modules of your system
-       reorgz.nixosModules.default
+       # in the modules of your system. This needs "@ inputs" in the line that starts with "outputs".
+       inputs.reorgz.nixosModules.default
 
        # configuration.nix
        services.reorgz = {
@@ -50,6 +53,29 @@ You need:
        sudo reorgz pair
 
 To see what the server does, run `journalctl -u reorgz`. It never writes your notes or messages there.
+
+### Keep your notes on the same machine
+
+If you have no Git server, let this machine be one. Use this in place of `git.url`:
+
+    services.openssh.enable = true;
+    services.reorgz.git = {
+      host = true;
+      phoneKeys = [
+        # The app makes this key under Settings > Sync > Git, after you type the address below.
+        "ssh-ed25519 AAAA... phone"
+      ];
+    };
+
+The service makes the repository in `/srv/git/notes.git`, and lets the server in by itself. In the app, use the address
+that `sudo reorgz check` shows, such as `git@my-server:notes.git`. Choose **Create key** and then **Copy public key**. Add
+that key to the settings, rebuild, and sync. The first sync brings your notes to the server.
+
+- The phone's key opens only Git. It gives no terminal on the machine.
+- `services.openssh.enable` opens SSH on every network. If you don't want that, set
+  `services.openssh.openFirewall = false` and open port 22 only for your private network, as for port 8630 above.
+- If your SSH settings use `AllowUsers`, add `git` to it.
+- Your notes are then on the phone and on this machine. Back up `/srv/git` if you want a third copy.
 
 ### The server's secrets
 

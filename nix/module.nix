@@ -48,7 +48,7 @@ let
   maybe = type: description: lib.mkOption { type = lib.types.nullOr type; default = null; inherit description; };
 in
 {
-  imports = [ (import ./mail.nix tools) ];
+  imports = [ (import ./mail.nix tools) ./git.nix ];
 
   options.services.reorgz = {
     enable = lib.mkEnableOption "Thoughty, the agent of ReOrgz";
@@ -147,7 +147,13 @@ in
           check | pair) ;;
           *) echo "Use: sudo reorgz check, or: sudo reorgz pair" >&2; exit 2 ;;
         esac
-        ${lib.optionalString makesKey ''
+        ${lib.optionalString cfg.git.host ''
+          if [ "$1" = check ]; then
+            echo "The address for Git in the app: git@${config.networking.hostName}:notes.git"
+            echo
+          fi
+        ''}
+        ${lib.optionalString (makesKey && !cfg.git.host) ''
           if [ "$1" = check ] && [ -r ${own}/ssh-key.pub ]; then
             echo "Your server's key. Add it to your Git server, with write access:"
             echo
@@ -176,10 +182,14 @@ in
           mv new.pub ssh-key.pub
           mv new ssh-key
         fi
+      '' + lib.optionalString (makesKey && cfg.git.host) ''
+        (echo -n "restrict "; cat ssh-key.pub) > /run/reorgz-keys/git
+        chmod 644 /run/reorgz-keys/git
       '';
       serviceConfig = {
         Type = "oneshot";
         RemainAfterExit = true;
+        RuntimeDirectory = lib.optional cfg.git.host "reorgz-keys";
         StateDirectory = "reorgz-secrets";
         StateDirectoryMode = "0700";
         UMask = "0077";
