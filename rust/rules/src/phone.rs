@@ -5,7 +5,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Mutex;
 
-use orgzly::query::Target;
 use orgzly::{Date, DateTime, Document, Entry, Query, Timestamp};
 
 use crate::agenda::{self, AgendaDay, AgendaPage, Scope};
@@ -83,7 +82,7 @@ pub fn org_names() -> OrgNames {
 impl Notebook {
     /// The reference of every entry. One call is much faster than one for each entry.
     pub fn refs(&self) -> Vec<EntryRef> {
-        (0..self.doc.entries().len()).map(|i| self.entry_ref(i)).collect()
+        self.places().map(|f| f.entry_ref()).collect()
     }
 }
 
@@ -102,7 +101,7 @@ pub fn find_entry(notebooks: &[Notebook], wanted: &EntryRef) -> Option<Place> {
 
 #[uniffi::export]
 pub fn find_handle(notebooks: &[Notebook], handle: &str) -> Option<EntryRef> {
-    notebook::find_handle(notebooks, handle).map(|f| f.notebook.entry_ref(f.index))
+    notebook::find_handle(notebooks, handle).map(|f| f.entry_ref())
 }
 
 #[uniffi::export]
@@ -132,17 +131,9 @@ pub struct Hit {
 /// Searches every notebook. It looks in archives only if the search names a notebook.
 #[uniffi::export]
 pub fn search_notes(notebooks: &[Notebook], text: &str, today: Date) -> Vec<Hit> {
-    let query = Query::parse(text);
-    let looks_in = |n: &&Notebook| !n.is_archive() || text.contains("b.");
-    let targets = |n: &'_ Notebook| (0..n.doc.entries().len()).collect::<Vec<_>>();
-    let all = notebooks.iter().filter(looks_in).flat_map(|n| targets(n).into_iter().map(move |index| (n, index)));
-    let target = |n: &'_ Notebook, index: usize| -> bool { query.matches(&Target { doc: &n.doc, index, notebook: &n.name, today }) };
-    let mut found: Vec<(&Notebook, usize)> = all.filter(|(n, i)| target(n, *i)).collect();
-    found.sort_by(|a, b| {
-        let [a, b] = [a, b].map(|(n, index)| Target { doc: &n.doc, index: *index, notebook: &n.name, today });
-        query.compare(&a, &b)
-    });
-    found.into_iter().map(|(n, i)| Hit { notebook: n.clone(), entry_ref: n.entry_ref(i), entry: n.doc.entries()[i].clone() }).collect()
+    let looks_in = notebooks.iter().filter(|n| !n.is_archive() || text.contains("b."));
+    let found = notebook::search(looks_in, &Query::parse(text), today);
+    found.into_iter().map(|f| Hit { notebook: f.notebook.clone(), entry_ref: f.entry_ref(), entry: f.entry().clone() }).collect()
 }
 
 // Tags
@@ -395,23 +386,11 @@ pub fn conflict_of(name: &str) -> Option<String> {
 }
 
 /// The app can't read something. The text says why, for a developer.
-#[derive(Debug, uniffi::Error)]
+#[derive(Debug, thiserror::Error, uniffi::Error)]
 #[uniffi(flat_error)]
 pub enum Unreadable {
-    Json(serde_json::Error),
-}
-
-impl std::fmt::Display for Unreadable {
-    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        let Unreadable::Json(e) = self;
-        e.fmt(f)
-    }
-}
-
-impl From<serde_json::Error> for Unreadable {
-    fn from(e: serde_json::Error) -> Unreadable {
-        Unreadable::Json(e)
-    }
+    #[error(transparent)]
+    Json(#[from] serde_json::Error),
 }
 
 /// Reads GitHub's answer. Returns null if there is no newer version.

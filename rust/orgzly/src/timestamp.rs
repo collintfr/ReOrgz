@@ -2,61 +2,40 @@
 
 use std::fmt;
 use std::ops::Range;
-use std::sync::LazyLock;
-
-use regex::Regex;
 
 use crate::text::{pattern, trim};
 use crate::time::{Date, DateTime, Time};
 
 const DAY_NAMES: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, strum::Display, strum::EnumString)]
 #[cfg_attr(feature = "phone", derive(uniffi::Enum))]
 pub enum TimeUnit {
+    #[strum(serialize = "h")]
     Hour,
+    #[strum(serialize = "d")]
     Day,
+    #[strum(serialize = "w")]
     Week,
+    #[strum(serialize = "m")]
     Month,
+    #[strum(serialize = "y")]
     Year,
 }
 
-impl TimeUnit {
-    pub fn letter(self) -> char {
-        match self {
-            TimeUnit::Hour => 'h',
-            TimeUnit::Day => 'd',
-            TimeUnit::Week => 'w',
-            TimeUnit::Month => 'm',
-            TimeUnit::Year => 'y',
-        }
-    }
-
-    pub fn of(letter: &str) -> Option<TimeUnit> {
-        [TimeUnit::Hour, TimeUnit::Day, TimeUnit::Week, TimeUnit::Month, TimeUnit::Year].into_iter().find(|u| letter.starts_with(u.letter()))
-    }
-}
-
 /// What happens to a repeating date when you finish the task.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, strum::Display, strum::EnumString)]
 #[cfg_attr(feature = "phone", derive(uniffi::Enum))]
 pub enum RepeatKind {
-    /// "+": move the date by one step, even if the result is in the past.
+    /// Move the date by one step, even if the result is in the past.
+    #[strum(serialize = "+")]
     FromDate,
-    /// "++": move the date by whole steps until it is after today.
+    /// Move the date by whole steps until it is after today.
+    #[strum(serialize = "++")]
     NextFuture,
-    /// ".+": count one step from the day you finish.
+    /// Count one step from the day you finish.
+    #[strum(serialize = ".+")]
     FromDone,
-}
-
-impl RepeatKind {
-    pub fn mark(self) -> &'static str {
-        match self {
-            RepeatKind::FromDate => "+",
-            RepeatKind::NextFuture => "++",
-            RepeatKind::FromDone => ".+",
-        }
-    }
 }
 
 /// `habit_limit` keeps the "/3d" part of a habit such as ".+2d/3d".
@@ -71,7 +50,7 @@ pub struct Repeater {
 
 impl fmt::Display for Repeater {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}{}{}", self.kind.mark(), self.value, self.unit.letter())?;
+        write!(f, "{}{}{}", self.kind, self.value, self.unit)?;
         self.habit_limit.as_ref().map_or(Ok(()), |l| write!(f, "/{l}"))
     }
 }
@@ -87,7 +66,7 @@ pub struct Delay {
 
 impl fmt::Display for Delay {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}{}{}", if self.first_only { "--" } else { "-" }, self.value, self.unit.letter())
+        write!(f, "{}{}{}", if self.first_only { "--" } else { "-" }, self.value, self.unit)
     }
 }
 
@@ -115,9 +94,9 @@ pub(crate) fn any_date() -> String {
     dated(r"<INNER>|\[INNER\]").replace("([0-9]", "(?:[0-9]").replace("((?:", "(?:(?:")
 }
 
-pub(crate) static PATTERN: LazyLock<Regex> = LazyLock::new(|| crate::text::compile(&any_date()));
-static ACTIVE: LazyLock<Regex> = LazyLock::new(|| crate::text::compile(&dated("<INNER>")));
-static PARTS: LazyLock<Regex> = LazyLock::new(|| crate::text::compile(&dated(r"\A[<\[]INNER[>\]]\z")));
+pattern!(pub(crate) PATTERN, &any_date());
+pattern!(ACTIVE, &dated("<INNER>"));
+pattern!(PARTS, &dated(r"\A[<\[]INNER[>\]]\z"));
 pattern!(COOKIE, r"(\.\+|\+\+|\+|--|-)([0-9]+)([hdwmy])(?:/([0-9]+[hdwmy]))?");
 
 impl Timestamp {
@@ -148,23 +127,13 @@ impl Timestamp {
         let mut repeater = None;
         let mut delay = None;
         for c in COOKIE.captures_iter(get(8).unwrap_or_default()) {
-            let (value, unit) = (c[2].parse(), TimeUnit::of(&c[3])?);
-            match &c[1] {
-                mark @ ("-" | "--") => {
-                    if delay.is_none() {
-                        delay = Some(Delay { first_only: mark == "--", value: value.ok()?, unit });
-                    }
+            let (value, unit) = (c[2].parse(), c[3].parse().ok()?);
+            match c[1].parse() {
+                Ok(kind) if repeater.is_none() => {
+                    repeater = Some(Repeater { kind, value: value.ok()?, unit, habit_limit: c.get(4).map(|l| l.as_str().to_owned()) });
                 }
-                mark => {
-                    if repeater.is_none() {
-                        let kind = match mark {
-                            "+" => RepeatKind::FromDate,
-                            "++" => RepeatKind::NextFuture,
-                            _ => RepeatKind::FromDone,
-                        };
-                        repeater = Some(Repeater { kind, value: value.ok()?, unit, habit_limit: c.get(4).map(|l| l.as_str().to_owned()) });
-                    }
-                }
+                Err(_) if delay.is_none() => delay = Some(Delay { first_only: &c[1] == "--", value: value.ok()?, unit }),
+                _ => {}
             }
         }
         Some(Timestamp {
@@ -194,6 +163,11 @@ impl Timestamp {
     fn try_shift(&self, steps: i64) -> Option<Timestamp> {
         let r = self.repeater.as_ref()?;
         Some(self.move_to(add(self.start(), i64::from(r.value).checked_mul(steps)?, r.unit)?))
+    }
+
+    /// This date and the ones after it, for as long as each one is later than the one before.
+    pub fn onward(self) -> impl Iterator<Item = Timestamp> {
+        std::iter::successors(Some(self), |s| Some(s.shift(1)).filter(|next| next.start() > s.start()))
     }
 
     /// The timestamp after you finish the task at `now`. Follows Emacs' org-auto-repeat-task.

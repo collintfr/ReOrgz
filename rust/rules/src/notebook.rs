@@ -1,9 +1,10 @@
 //! Notebooks, and names for entries that stay the same when other entries move.
 
-use std::collections::HashMap;
-
+use itertools::Itertools;
+use orgzly::document::stem;
+use orgzly::query::Target;
 use orgzly::text::trim_end;
-use orgzly::{Document, Entry};
+use orgzly::{Date, Document, Entry, Query};
 use serde::{Deserialize, Serialize};
 
 use crate::colors::NOTEBOOKS;
@@ -18,15 +19,12 @@ pub const BRAIN: &str = "thoughtys-brain.org";
 
 /// Thoughty's own notebook, if there is no such file yet. It's a real file from the start, so that the user can always check it.
 pub fn new_brain(notebooks: &[Notebook]) -> Option<Notebook> {
-    let is_there = notebooks.iter().any(|n| n.name == BRAIN);
-    (!is_there).then(|| Notebook { name: BRAIN.to_owned(), doc: Document::parse("#+title: Thoughty's Brain\n\n") })
+    named(notebooks, BRAIN).is_none().then(|| Notebook { name: BRAIN.to_owned(), doc: Document::parse("#+title: Thoughty's Brain\n\n") })
 }
 
 /// Adds Thoughty's own notebook while there is no such file, for example in a new repository.
 pub fn with_brain(mut notebooks: Vec<Notebook>) -> Vec<Notebook> {
-    if let Some(brain) = new_brain(&notebooks) {
-        notebooks.push(brain);
-    }
+    notebooks.extend(new_brain(&notebooks));
     notebooks
 }
 
@@ -89,7 +87,7 @@ impl Notebook {
 
     /// The name that the user sees.
     pub fn label(&self) -> String {
-        self.doc.title().unwrap_or(self.name.strip_suffix(".org").unwrap_or(&self.name)).to_owned()
+        self.doc.title().unwrap_or(self.stem()).to_owned()
     }
 
     pub fn entry_ref(&self, index: usize) -> EntryRef {
@@ -103,6 +101,17 @@ impl Notebook {
             return None;
         }
         (0..self.doc.entries().len()).filter(|&i| self.is_at(i, &wanted.path)).nth(wanted.copy)
+    }
+}
+
+impl Notebook {
+    /// The file name without ".org".
+    pub fn stem(&self) -> &str {
+        stem(&self.name)
+    }
+
+    pub fn places(&self) -> impl Iterator<Item = Found<'_>> {
+        (0..self.doc.entries().len()).map(|index| Found { notebook: self, index })
     }
 
     /// Looks at the title first, because a whole path takes longer.
@@ -125,33 +134,54 @@ impl<'a> Found<'a> {
     pub fn entry(&self) -> &'a Entry {
         &self.notebook.doc.entries()[self.index]
     }
+
+    pub fn entry_ref(&self) -> EntryRef {
+        self.notebook.entry_ref(self.index)
+    }
+
+    /// The entry's own tags and the ones that it gets from its parents and its file.
+    pub fn all_tags(&self) -> Vec<String> {
+        self.notebook.doc.all_tags(self.index)
+    }
+
+    pub fn target(&self, today: Date) -> Target<'a> {
+        Target { doc: &self.notebook.doc, index: self.index, notebook: &self.notebook.name, today }
+    }
+}
+
+pub fn named<'a>(notebooks: &'a [Notebook], name: &str) -> Option<&'a Notebook> {
+    notebooks.iter().find(|n| n.name == name)
+}
+
+/// Every notebook that isn't an archive.
+pub fn current(notebooks: &[Notebook]) -> impl Iterator<Item = &Notebook> {
+    notebooks.iter().filter(|n| !n.is_archive())
+}
+
+/// The entries that fit the search, in the order that it asks for.
+pub fn search<'a>(notebooks: impl Iterator<Item = &'a Notebook>, query: &Query, today: Date) -> Vec<Found<'a>> {
+    let hits = notebooks.flat_map(Notebook::places).filter(|f| query.matches(&f.target(today)));
+    hits.sorted_by(|a, b| query.compare(&a.target(today), &b.target(today))).collect()
 }
 
 pub fn find<'a>(notebooks: &'a [Notebook], wanted: &EntryRef) -> Option<Found<'a>> {
-    let notebook = notebooks.iter().find(|n| n.name == wanted.notebook)?;
+    let notebook = named(notebooks, &wanted.notebook)?;
     notebook.find(wanted).map(|index| Found { notebook, index })
 }
 
 pub fn find_handle<'a>(notebooks: &'a [Notebook], handle: &str) -> Option<Found<'a>> {
-    notebooks.iter().find_map(|notebook| {
-        let index = (0..notebook.doc.entries().len()).find(|&i| notebook.entry_ref(i).handle() == handle)?;
-        Some(Found { notebook, index })
-    })
+    notebooks.iter().flat_map(Notebook::places).find(|f| f.entry_ref().handle() == handle)
 }
 
 /// Finds the notes that are new or different after another app or Thoughty changed a notebook.
 pub fn fresh(old: &Notebook, new: &Notebook) -> Vec<EntryRef> {
-    let mut left: HashMap<&str, usize> = HashMap::new();
-    for e in old.doc.entries() {
-        *left.entry(trim_end(e.raw())).or_default() += 1;
-    }
-    let is_new = |e: &Entry| match left.get_mut(trim_end(e.raw())) {
+    let mut left = old.doc.entries().iter().counts_by(|e| trim_end(e.raw()));
+    let is_new = |f: &Found| match left.get_mut(trim_end(f.entry().raw())) {
         Some(count) if *count > 0 => {
             *count -= 1;
             false
         }
         _ => true,
     };
-    let found: Vec<bool> = new.doc.entries().iter().map(is_new).collect();
-    (0..found.len()).filter(|&i| found[i]).map(|i| new.entry_ref(i)).collect()
+    new.places().filter(is_new).map(|f| f.entry_ref()).collect()
 }

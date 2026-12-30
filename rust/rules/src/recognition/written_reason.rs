@@ -4,12 +4,12 @@
 //! The Unicode library splits the text, so languages without spaces between words work too. Some
 //! checks only make sense for English, so they apply only there.
 
-use std::sync::LazyLock;
-
 use icu_segmenter::options::{SentenceBreakInvariantOptions, WordBreakInvariantOptions};
 use icu_segmenter::{SentenceSegmenter, WordSegmenter};
-use orgzly::text::{compile, is_letter, trim, utf16_len};
-use regex::Regex;
+use itertools::Itertools;
+use orgzly::text::{fits, is_letter, pattern, trim, utf16_len};
+
+use crate::recent::tally;
 
 /// A reason may be this many words longer than the minimum.
 pub const EXTRA_WORDS: usize = 50;
@@ -69,22 +69,21 @@ pub enum Issue {
 }
 
 /// The text between each place where it can break.
-fn pieces(text: &str, breaks: impl Iterator<Item = usize>) -> Vec<&str> {
-    let breaks: Vec<usize> = breaks.collect();
-    breaks.windows(2).map(|b| &text[b[0]..b[1]]).collect()
+fn pieces(text: &str, breaks: impl Iterator<Item = usize>) -> impl Iterator<Item = &str> {
+    breaks.tuple_windows().map(|(from, to)| &text[from..to])
 }
 
 pub fn words(text: &str) -> Vec<String> {
     let segmenter = WordSegmenter::new_auto(WordBreakInvariantOptions::default());
     let found = pieces(text, segmenter.segment_str(text));
-    found.into_iter().filter(|p| p.chars().any(is_letter)).map(|p| p.to_lowercase().replace('’', "'")).collect()
+    found.filter(|p| p.chars().any(is_letter)).map(|p| p.to_lowercase().replace('’', "'")).collect()
 }
 
 /// How many sentences have at least ten letters.
 fn sentences(text: &str) -> usize {
     let text = trim(text);
     let segmenter = SentenceSegmenter::new(SentenceBreakInvariantOptions::default());
-    pieces(text, segmenter.segment_str(text)).into_iter().filter(|p| p.chars().filter(|&c| is_letter(c)).count() >= 10).count()
+    pieces(text, segmenter.segment_str(text)).filter(|p| p.chars().filter(|&c| is_letter(c)).count() >= 10).count()
 }
 
 /// Finds what is wrong with a reason. An empty list means that it's fine.
@@ -103,25 +102,16 @@ pub fn check(text: &str, is_english: bool, min_words: usize) -> Vec<Issue> {
     if count < min_words / 2 {
         return issues;
     }
-    let mut counts: Vec<(&str, usize)> = Vec::new();
-    for word in words {
-        match counts.iter_mut().find(|c| c.0 == word) {
-            Some(count) => count.1 += 1,
-            None => counts.push((word, 1)),
-        }
-    }
+    let counts = tally(words.iter().map(String::as_str));
     let is_function_word = |w: &str| ENGLISH_FUNCTION_WORDS.contains(&w);
     if share(counts.len()) < MIN_UNIQUE_WORD_RATIO {
         issues.push(Issue::TooRepetitive);
     }
-    let mut most: Option<(&str, usize)> = None;
-    for c in counts.iter().filter(|c| if is_english { !is_function_word(c.0) } else { utf16_len(c.0) > 3 }) {
-        if most.is_none_or(|m| c.1 > m.1) {
-            most = Some(*c);
-        }
-    }
-    if let Some((word, _)) = most.filter(|m| share(m.1) > MAX_SINGLE_WORD_SHARE) {
-        issues.push(Issue::OverusedWord(word.to_owned()));
+    let says_much = |w: &str| if is_english { !is_function_word(w) } else { utf16_len(w) > 3 };
+    // If two words come equally often, the first one counts.
+    let most = counts.iter().filter(|c| says_much(c.0)).rev().max_by_key(|c| c.1);
+    if let Some((word, _)) = most.filter(|m| share(*m.1) > MAX_SINGLE_WORD_SHARE) {
+        issues.push(Issue::OverusedWord((*word).to_owned()));
     }
     if repeated_phrase_share(words) > MAX_REPEATED_PHRASE_SHARE {
         issues.push(Issue::RepeatedPhrases);
@@ -139,7 +129,7 @@ pub fn check(text: &str, is_english: bool, min_words: usize) -> Vec<Issue> {
     if is_english && share(words.iter().filter(|w| is_function_word(w)).count()) < MIN_ENGLISH_FUNCTION_WORD_SHARE {
         issues.push(Issue::NotProse);
     }
-    if counts.iter().filter(|c| FILLER_WORDS.contains(&c.0)).count() >= MIN_FILLER_WORDS {
+    if counts.keys().filter(|w| FILLER_WORDS.contains(w)).count() >= MIN_FILLER_WORDS {
         issues.push(Issue::FillerText);
     }
     issues
@@ -166,10 +156,10 @@ fn looks_like_keyboard_mash(word: &str) -> bool {
     if !letters.iter().any(is_vowel) || letters.split(is_vowel).any(|run| run.len() >= 5) {
         return true;
     }
-    letters.len() >= 6 && letters.iter().all(|c| *c == letters[0] || Some(c) == letters.iter().find(|c| **c != letters[0]))
+    letters.len() >= 6 && letters.iter().unique().count() <= 2
 }
 
 fn is_latin_or_apostrophe(c: char) -> bool {
-    static LATIN: LazyLock<Regex> = LazyLock::new(|| compile(r"\A\p{Latin}\z"));
-    c == '\'' || is_letter(c) && LATIN.is_match(c.encode_utf8(&mut [0; 4]))
+    pattern!(LATIN, r"\p{Latin}");
+    c == '\'' || is_letter(c) && fits(c, &LATIN)
 }

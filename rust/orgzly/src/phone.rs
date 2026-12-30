@@ -145,7 +145,7 @@ impl EntryData {
 #[uniffi::export]
 pub fn create_entry(title: String, tags: Vec<String>, keywords: Keywords) -> Entry {
     let empty = Entry::parse("* \n", &keywords.into());
-    empty.with_heading(Heading { level: 1, state: None, priority: None, title, tags })
+    empty.with_heading(Heading { tags, ..Heading::titled(title) })
 }
 
 /// Turns any text into a valid tag, or returns null if nothing is left.
@@ -392,7 +392,11 @@ struct Places<'a> {
     unit: usize,
 }
 
-impl Places<'_> {
+impl<'a> Places<'a> {
+    fn of(text: &'a str) -> Places<'a> {
+        Places { text, byte: 0, unit: 0 }
+    }
+
     fn unit(&mut self, byte: usize) -> usize {
         self.unit = if byte >= self.byte { self.unit + utf16_len(&self.text[self.byte..byte]) } else { self.unit - utf16_len(&self.text[byte..self.byte]) };
         self.byte = byte;
@@ -407,7 +411,7 @@ impl Places<'_> {
 /// The colors of org text in the editor.
 #[uniffi::export]
 pub fn highlight(text: &str, keywords: Keywords) -> Vec<Span> {
-    let mut places = Places { text, byte: 0, unit: 0 };
+    let mut places = Places::of(text);
     let span = |s: editing::Span| {
         let (start, end) = places.range(&s.range);
         Span { start, end, style: s.style }
@@ -424,7 +428,7 @@ pub fn check_text(text: &str, keywords: Keywords) -> Vec<editing::Warning> {
 /// Suggests what fits at `cursor`.
 #[uniffi::export]
 pub fn suggest(text: &str, cursor: usize, words: &editing::Vocabulary) -> Vec<Suggestion> {
-    let mut places = Places { text, byte: 0, unit: 0 };
+    let mut places = Places::of(text);
     let offer = |s: editing::Suggestion| {
         let (start, end) = places.range(&s.replace);
         Suggestion { label: s.label, text: s.text, start, end }

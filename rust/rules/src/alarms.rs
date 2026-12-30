@@ -2,6 +2,8 @@
 
 use std::collections::{BTreeSet, HashMap};
 
+use itertools::Itertools;
+use orgzly::document::stem;
 use orgzly::entry::ARCHIVE_TAG;
 use orgzly::text::{compare, eq_ignore_case, is_blank, starts_with_ignore_case, trim, utf16_len, whole_number};
 use orgzly::{DateTime, Entry, Time, Timestamp};
@@ -10,7 +12,7 @@ use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::agenda::DateKind;
-use crate::notebook::{EntryRef, Notebook};
+use crate::notebook::{EntryRef, Found, Notebook, current};
 use crate::objects;
 use crate::ringing::WaysOut;
 
@@ -33,11 +35,12 @@ pub const ALARM_DAYS: &str = "ALARM_DAYS";
 pub const ALARM_OFF: &str = "ALARM_OFF";
 
 pub(crate) const DAYS: [&str; 7] = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
-/// An alarm on chosen days looks this many repeats ahead.
-const MOST_TRIES: usize = 400;
+/// An alarm or a scheduled task on chosen weekdays looks this many repeats ahead.
+pub(crate) const MOST_TRIES: usize = 400;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, strum::Display)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+#[strum(serialize_all = "lowercase")]
 #[cfg_attr(feature = "phone", derive(uniffi::Enum))]
 pub enum NotifyStyle {
     Silent,
@@ -255,18 +258,16 @@ mod summary {
     }
 }
 
-/// Saved files name the weekdays. In memory, 0 is Monday.
+/// Saved files name the weekdays in capitals. In memory, 0 is Monday.
 pub(crate) mod saved_days {
     use super::*;
 
-    const NAMES: [&str; 7] = ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"];
-
     pub fn serialize<S: Serializer>(days: &BTreeSet<usize>, to: S) -> Result<S::Ok, S::Error> {
-        to.collect_seq(days.iter().filter_map(|&day| NAMES.get(day)))
+        to.collect_seq(days.iter().filter_map(|&day| DAYS.get(day)).map(|d| d.to_uppercase()))
     }
 
     pub fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<BTreeSet<usize>, D::Error> {
-        let day = |name: &String| NAMES.iter().position(|n| n == name).ok_or_else(|| D::Error::custom(format!("not a weekday: {name}")));
+        let day = |name: &String| DAYS.iter().position(|d| d.to_uppercase() == *name).ok_or_else(|| D::Error::custom(format!("not a weekday: {name}")));
         Vec::<String>::deserialize(from)?.iter().map(day).collect()
     }
 }
@@ -305,7 +306,7 @@ pub fn format_lead(minutes: &[i32]) -> String {
         m if m > 0 && m % 60 == 0 => format!("{}h", m / 60),
         m => format!("{m}min"),
     };
-    minutes.iter().map(one).collect::<Vec<_>>().join(" ")
+    minutes.iter().map(one).join(" ")
 }
 
 /// Reads "mon fri". 0 is Monday.
@@ -321,7 +322,7 @@ pub fn format_days(days: &BTreeSet<usize>) -> Option<String> {
 
 /// The days in short, such as "mon fri".
 pub(crate) fn day_words(days: &BTreeSet<usize>) -> String {
-    days.iter().map(|&d| &DAYS[d][..3]).collect::<Vec<_>>().join(" ")
+    days.iter().map(|&d| &DAYS[d][..3]).join(" ")
 }
 
 fn dates(e: &Entry, has_alarm: bool, s: &ReminderSettings) -> Vec<(DateKind, Timestamp)> {
@@ -356,48 +357,39 @@ pub fn list(notebooks: &[Notebook], now: DateTime, s: &ReminderSettings) -> Vec<
     for ring in build(notebooks, now, s, 1).into_iter().filter(|r| r.style == NotifyStyle::Alarm) {
         next.entry(ring.entry_ref.clone()).or_insert(ring);
     }
-    let mut lines = Vec::new();
-    for n in notebooks.iter().filter(|n| !n.is_archive()) {
-        for (i, entry) in n.doc.entries().iter().enumerate() {
-            if has_tag(entry.tags(), ALARM) && !entry.is_done() && !has_tag(&n.doc.all_tags(i), ARCHIVE_TAG) {
-                let entry_ref = n.entry_ref(i);
-                lines.push(AlarmLine { next: next.get(&entry_ref).cloned(), entry_ref, entry: entry.clone() });
-            }
-        }
-    }
-    lines.sort_by_key(|l| (l.next.is_none(), l.next.as_ref().map(|r| r.at), is_off(&l.entry)));
-    lines
+    let is_alarm = |f: &Found| f.entry().has_tag(ALARM) && !f.entry().is_done() && !has_tag(&f.all_tags(), ARCHIVE_TAG);
+    let mut line = |f: Found| {
+        let entry_ref = f.entry_ref();
+        AlarmLine { next: next.remove(&entry_ref), entry_ref, entry: f.entry().clone() }
+    };
+    let lines = current(notebooks).flat_map(Notebook::places).filter(is_alarm).map(&mut line);
+    lines.sorted_by_key(|l| (l.next.is_none(), l.next.as_ref().map(|r| r.at), is_off(&l.entry))).collect()
 }
 
 /// Every ring after `after`, in order. Each repeating date gives its next `ahead` rings, so
 /// alarms still work after a restart, before the phone unlocks and the app can read notes.
 pub fn build(notebooks: &[Notebook], after: DateTime, s: &ReminderSettings, ahead: usize) -> Vec<Ring> {
-    let mut rings: Vec<(String, Ring)> = Vec::new();
-    for n in notebooks.iter().filter(|n| !n.is_archive()) {
-        for (i, e) in n.doc.entries().iter().enumerate() {
-            rings.extend(entry_rings(n, i, e, after, s, ahead).into_iter().map(|r| (r.key(), r)));
-        }
-    }
-    rings.sort_by(|a, b| a.1.at.cmp(&b.1.at).then_with(|| compare(&a.0, &b.0)));
-    rings.into_iter().map(|r| r.1).collect()
+    let rings = current(notebooks).flat_map(Notebook::places).flat_map(|f| entry_rings(f, after, s, ahead));
+    let keyed = rings.map(|r| (r.key(), r)).sorted_by(|a, b| a.1.at.cmp(&b.1.at).then_with(|| compare(&a.0, &b.0)));
+    keyed.map(|(_, ring)| ring).collect()
 }
 
-fn entry_rings(n: &Notebook, index: usize, e: &Entry, after: DateTime, s: &ReminderSettings, ahead: usize) -> Vec<Ring> {
+fn entry_rings(f: Found, after: DateTime, s: &ReminderSettings, ahead: usize) -> Vec<Ring> {
+    let e = f.entry();
     // Only the entry's own tag sets an alarm, so tagging a parent never sets off its children.
-    let has_alarm = has_tag(e.tags(), ALARM);
+    let has_alarm = e.has_tag(ALARM);
     if e.is_done() || has_alarm && is_off(e) {
         return Vec::new();
     }
     let dates = dates(e, has_alarm, s);
-    let tags = n.doc.all_tags(index);
+    let tags = f.all_tags();
     if dates.is_empty() || has_tag(&tags, ARCHIVE_TAG) {
         return Vec::new();
     }
-    let short = |name: &str| name.strip_suffix(".org").unwrap_or(name).to_owned();
     let rule = s.rules.iter().find(|r| {
         (!r.tag.is_empty() || !r.notebook.is_empty())
             && (r.tag.is_empty() || tags.iter().any(|t| eq_ignore_case(t, &r.tag)))
-            && (r.notebook.is_empty() || eq_ignore_case(&short(&n.name), &short(&r.notebook)))
+            && (r.notebook.is_empty() || eq_ignore_case(f.notebook.stem(), stem(&r.notebook)))
     });
     let style = if has_alarm {
         NotifyStyle::Alarm
@@ -417,7 +409,7 @@ fn entry_rings(n: &Notebook, index: usize, e: &Entry, after: DateTime, s: &Remin
     let weekdays = e.property(ALARM_DAYS).map(parse_days).unwrap_or_default();
     let until = e.repeat_until();
     let template = |kind: DateKind, stamp: &Timestamp| Ring {
-        entry_ref: n.entry_ref(index),
+        entry_ref: f.entry_ref(),
         kind,
         at: stamp.start(),
         due: stamp.start(),
@@ -433,17 +425,13 @@ fn entry_rings(n: &Notebook, index: usize, e: &Entry, after: DateTime, s: &Remin
     for (kind, stamp) in dates {
         let template = template(kind, &stamp);
         let timed = Timestamp { time: Some(stamp.time.unwrap_or(s.all_day_time)), ..stamp.clone() };
-        for (i, &lead) in leads.iter().enumerate() {
-            if leads[..i].contains(&lead) {
-                continue;
-            }
+        for &lead in leads.iter().unique() {
             let lead = i64::from(lead);
             let ring_at = |t: &Timestamp| t.start().plus_minutes(-lead);
             let first =
                 if ring_at(&timed).is_some_and(|at| at > after) { Some(timed.clone()) } else { after.plus_minutes(lead).map(|after| timed.next_after(after)) };
             let mut found = 0;
-            let steps = std::iter::successors(first, |t| Some(t.shift(1)).filter(|next| next.start() > t.start()));
-            for next in steps.take(MOST_TRIES) {
+            for next in first.into_iter().flat_map(Timestamp::onward).take(MOST_TRIES) {
                 let Some(at) = ring_at(&next).filter(|at| *at > after && found < ahead) else { break };
                 if until.is_some_and(|until| next.date > until) && next.date > stamp.date {
                     break;

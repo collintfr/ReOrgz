@@ -3,17 +3,19 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+use itertools::Itertools;
+use orgzly::document::stem;
 use orgzly::text::{is_blank, is_digit, is_letter, lines, trim, utf16_len};
 use orgzly::{DateTime, Document, Time};
 
 use super::change::{Change, Done, Refused};
 use super::ids::{self, IdBook, KnownId, hash};
 use super::tasks::ScheduledTask;
-use super::tools::{self, Context, ToolResult, or_none};
+use super::tools::{self, Context, ToolResult, names, or_none};
 use super::wire::{self, Message, Reply, Role, Tools};
 use super::{Approval, Asks, Card, CardStatus, Chat, ChatEffect, ChatEvent, ChatKind, Phase, SentReminder, Settings, Setup, guide, mail};
 use crate::alarms::DAYS;
-use crate::notebook::{ARCHIVE_ENDING, BRAIN, EntryRef, Notebook, find};
+use crate::notebook::{ARCHIVE_ENDING, BRAIN, EntryRef, Notebook, find, named};
 
 const NOW: &str = "Now:";
 /// After this many in one request, each further suggestion counts as a step, so a confused model still stops.
@@ -75,22 +77,18 @@ impl Thoughty<'_> {
                     (Chat { phase: Phase::Failed, ..chat }, Vec::new())
                 }
             }
-            ChatEvent::Approve { card, edited } => match open(&chat, card) {
-                Some(Card { asks: Asks::Edit(change), .. }) => self.approve(chat, card, &change, edited),
-                Some(Card { asks: Asks::Task(task), .. }) => {
-                    chat.close(card, CardStatus::Approved, "", format!("The user approved suggestion {card}."));
-                    (chat, vec![ChatEffect::Schedule(task)])
-                }
-                Some(Card { asks: Asks::Draft(draft), .. }) => {
-                    chat.close(card, CardStatus::Approved, "", format!("Draft {card} is in the user's mailbox."));
-                    (chat, vec![ChatEffect::SaveDraft(mail::edited(&draft, edited))])
-                }
-                Some(Card { asks: Asks::Mail(change), .. }) => {
-                    chat.close(card, CardStatus::Approved, "", format!("The user approved suggestion {card}. The mailbox has the change."));
-                    (chat, vec![ChatEffect::ChangeMail(change)])
-                }
-                _ => (chat, Vec::new()),
-            },
+            ChatEvent::Approve { card, edited } => {
+                let Some(Card { asks, .. }) = open(&chat, card) else { return (chat, Vec::new()) };
+                let (note, effect) = match asks {
+                    Asks::Edit(change) => return self.approve(chat, card, &change, edited),
+                    Asks::Question { .. } => return (chat, Vec::new()),
+                    Asks::Task(task) => (format!("The user approved suggestion {card}."), ChatEffect::Schedule(task)),
+                    Asks::Draft(draft) => (format!("Draft {card} is in the user's mailbox."), ChatEffect::SaveDraft(mail::edited(&draft, edited))),
+                    Asks::Mail(change) => (format!("The user approved suggestion {card}. The mailbox has the change."), ChatEffect::ChangeMail(change)),
+                };
+                chat.close(card, CardStatus::Approved, "", note);
+                (chat, vec![effect])
+            }
             ChatEvent::ApproveMany { approve, reject } => self.approve_many(chat, approve, reject),
             ChatEvent::Reject { card, reason } if open(&chat, card).is_some() => {
                 let why = trim(&reason);
@@ -215,8 +213,8 @@ impl Thoughty<'_> {
             name[..1].to_uppercase() + &name[1..]
         };
         // Small models often get the date of a weekday wrong, so list them.
-        let days = (1..=7).filter_map(|n| self.now.plus_days(n)).map(|d| format!("{} {}", day(d), d.date));
-        let (next, now) = (days.collect::<Vec<_>>().join(", "), self.now);
+        let next = (1..=7).filter_map(|n| self.now.plus_days(n)).map(|d| format!("{} {}", day(d), d.date)).join(", ");
+        let now = self.now;
         Message { starts: true, ..Message::hidden(format!("{NOW} {} {}, {}.\nNext days: {next}.", now.date, day(now), now.time)) }
     }
 
@@ -245,10 +243,7 @@ impl Thoughty<'_> {
 
     /// Hiding a notebook also hides its archive.
     pub fn visible(&self) -> Vec<Notebook> {
-        let base = |name: &str| {
-            let name = name.strip_suffix(ARCHIVE_ENDING).unwrap_or(name);
-            name.strip_suffix(".org").unwrap_or(name).to_lowercase()
-        };
+        let base = |name: &str| stem(name.strip_suffix(ARCHIVE_ENDING).unwrap_or(name)).to_lowercase();
         let hidden: Vec<String> = self.settings.hidden_notebooks.iter().map(|n| base(n)).collect();
         self.notebooks.iter().filter(|n| !hidden.contains(&base(&n.name))).cloned().collect()
     }
@@ -274,9 +269,8 @@ impl Thoughty<'_> {
         let calls = reply.calls.clone();
         chat.messages.push(Message { calls: reply.calls.clone(), reasoning: reply.reasoning, ..Message::new(Role::Assistant, reply.text) });
         for call in &calls {
-            let results =
-                tools::split(call).into_iter().map(|one| tools::run(&one, &context, &mut ids)).map(|r| self.record(&mut chat, &call.id, r, &mut effects));
-            let answer = results.collect::<Vec<_>>().join("\n");
+            let parts = tools::split(call).into_iter().map(|one| tools::run(&one, &context, &mut ids));
+            let answer = parts.map(|part| self.record(&mut chat, &call.id, part, &mut effects)).join("\n");
             chat.messages.push(Message { call_id: Some(call.id.clone()), ..Message::new(Role::Tool, answer) });
         }
         chat.ids = ids.known();
@@ -297,16 +291,7 @@ impl Thoughty<'_> {
         match result {
             ToolResult::Info(text) => text,
             ToolResult::Propose(change) => {
-                let same = chat.open_cards().find(|c| c.change() == Some(&change)).map(|c| c.id);
-                match same {
-                    Some(same) => format!("This is already suggestion {same}."),
-                    None => {
-                        let id = self.add_card(chat, call, Asks::Edit(change));
-                        format!(
-                            "Suggestion {id} is on the user's screen. The notes don't change until the user approves it. Carry on with any other suggestions."
-                        )
-                    }
-                }
+                self.suggest(chat, call, Asks::Edit(change), "The notes don't change until the user approves it. Carry on with any other suggestions.")
             }
             ToolResult::Schedule(task) => {
                 let id = self.add_card(chat, call, Asks::Task(task));
@@ -321,14 +306,7 @@ impl Thoughty<'_> {
                 let id = self.add_card(chat, call, asks);
                 format!("Draft {id} goes to the user's mailbox now. If that fails, its card stays on the user's screen. Only the user can send it.")
             }
-            ToolResult::Mail(change) => {
-                let asks = Asks::Mail(change);
-                if let Some(same) = chat.open_cards().find(|c| c.asks == asks) {
-                    return format!("This is already suggestion {}.", same.id);
-                }
-                let id = self.add_card(chat, call, asks);
-                format!("Suggestion {id} is on the user's screen. The mailbox doesn't change until the user approves it.")
-            }
+            ToolResult::Mail(change) => self.suggest(chat, call, Asks::Mail(change), "The mailbox doesn't change until the user approves it."),
             ToolResult::Ask { question, choices } => {
                 self.add_card(chat, call, Asks::Question { text: question, choices });
                 "The question is on the user's screen. The answer comes later.".to_owned()
@@ -345,6 +323,15 @@ impl Thoughty<'_> {
                 format!("The reminder is set for {at}.")
             }
         }
+    }
+
+    /// Makes a card, unless an open one asks the same.
+    fn suggest(&self, chat: &mut Chat, call: &str, asks: Asks, until: &str) -> String {
+        if let Some(same) = chat.open_cards().find(|c| c.asks == asks) {
+            return format!("This is already suggestion {}.", same.id);
+        }
+        let id = self.add_card(chat, call, asks);
+        format!("Suggestion {id} is on the user's screen. {until}")
     }
 
     pub(super) fn add_card(&self, chat: &mut Chat, call: &str, asks: Asks) -> usize {
@@ -390,7 +377,7 @@ impl Chat {
 fn replaced(notebooks: &[Notebook], documents: &BTreeMap<String, Document>) -> Vec<Notebook> {
     let doc = |n: &Notebook| documents.get(&n.name).unwrap_or(&n.doc).clone();
     let old = notebooks.iter().map(|n| Notebook { name: n.name.clone(), doc: doc(n) });
-    let new = documents.iter().filter(|(name, _)| !notebooks.iter().any(|n| n.name == **name));
+    let new = documents.iter().filter(|(name, _)| named(notebooks, name).is_none());
     old.chain(new.map(|(name, doc)| Notebook { name: name.clone(), doc: doc.clone() })).collect()
 }
 
@@ -408,11 +395,11 @@ pub fn place_reminder(wanted: DateTime, now: DateTime, sent: &[SentReminder], qu
 
 /// Nothing here may change from one message to the next, or the server must read the whole chat again.
 pub fn system(settings: &Settings, notebooks: &[Notebook], setup: &Setup) -> String {
-    let names = |archives: bool| notebooks.iter().filter(|n| n.is_archive() == archives).map(|n| n.name.as_str()).collect::<Vec<_>>().join(", ");
-    let (current, archives) = (or_none(names(false)), names(true));
+    let list = |archives: bool| names(notebooks.iter().filter(|n| n.is_archive() == archives));
+    let (current, archives) = (or_none(list(false)), list(true));
     let archives = if archives.is_empty() { archives } else { format!("Archives, with finished and older notes: {archives}.\n") };
     let (brief, instructions) = (guide::brief(setup), &settings.instructions);
-    let brain = if notebooks.iter().any(|n| n.name == BRAIN) {
+    let brain = if named(notebooks, BRAIN).is_some() {
         format!(
             "
 

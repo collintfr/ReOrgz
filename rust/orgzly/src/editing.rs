@@ -4,12 +4,15 @@
 use std::ops::Range;
 use std::sync::Arc;
 
+use itertools::Itertools;
 use regex::{Match, Regex};
 
+use crate::actions::REPEAT_UNTIL;
 use crate::document::Document;
 use crate::entry::{Entry, Keywords, is_headline};
 use crate::text::{
-    byte_at, contains_ignore_case, eq_ignore_case, is_line_break, lines, pattern, split_lines, starts_with_ignore_case, trim, trim_end, trim_start, utf16_len,
+    byte_at, contains_ignore_case, eq_ignore_case, fits, is_line_break, lines, pattern, split_lines, starts_with_ignore_case, trim, trim_end, trim_start,
+    utf16_len,
 };
 use crate::time::Date;
 use crate::timestamp::{PATTERN, Timestamp};
@@ -47,15 +50,15 @@ pattern!(DRAWER, r"\A{S}*:[a-zA-Z_0-9\-]+:(?:{S}{DOT}*)?\z");
 pattern!(BOX, r"\A{S}*(?:[-+*]|[0-9]+[.)]){S}+(\[[ xX\-]\])");
 pattern!(PLAN, r"(?-u:\b)(?:SCHEDULED|DEADLINE|CLOSED|CLOCK):");
 
-pattern!(MARK, r"\A\p{Mn}\z");
-pattern!(LETTER, r"\A[\p{L}\p{Nd}]\z");
+pattern!(MARK, r"\p{Mn}");
+pattern!(LETTER, r"[\p{L}\p{Nd}]");
 
-/// Every match that `fits`, given the text before it. The search goes on inside a match that doesn't fit.
-fn find_where<'t>(pattern: &Regex, text: &'t str, fits: impl Fn(&str, &str) -> bool) -> Vec<Match<'t>> {
+/// Every match that `accepts` takes, given the text before it. The search goes on inside a match that doesn't fit.
+fn find_where<'t>(pattern: &Regex, text: &'t str, accepts: impl Fn(&str, &str) -> bool) -> Vec<Match<'t>> {
     let mut result = Vec::new();
     let mut from = 0;
     while let Some(m) = pattern.find_at(text, from) {
-        if fits(&text[..m.start()], m.as_str()) {
+        if accepts(&text[..m.start()], m.as_str()) {
             from = m.end();
             result.push(m);
         } else {
@@ -68,9 +71,8 @@ fn find_where<'t>(pattern: &Regex, text: &'t str, fits: impl Fn(&str, &str) -> b
 
 /// In Java, an accent that follows a letter as its own character belongs to the word.
 fn starts_word(before: &str, _: &str) -> bool {
-    let is = |c: char, kind: &Regex| c.len_utf16() == 1 && kind.is_match(c.encode_utf8(&mut [0; 4]));
-    let base = before.trim_end_matches(|c: char| !c.is_ascii() && is(c, &MARK));
-    base.len() == before.len() || !base.chars().next_back().is_some_and(|c| is(c, &LETTER))
+    let base = before.trim_end_matches(|c: char| !c.is_ascii() && fits(c, &MARK));
+    base.len() == before.len() || !base.ends_with(|c| fits(c, &LETTER))
 }
 
 fn is_ascii_space(c: char) -> bool {
@@ -87,7 +89,7 @@ fn marked(text: &str, marks: &[char]) -> Vec<Range<usize>> {
     while let Some(start) = text[from..].find(marks).map(|i| from + i) {
         // Every mark is one byte.
         from = start + 1;
-        if !text[..start].chars().next_back().is_none_or(opens) {
+        if start > 0 && !text[..start].ends_with(opens) {
             continue;
         }
         let Some(close) = text[from..].find(marks).map(|i| from + i) else { break };
@@ -294,7 +296,7 @@ const SETTINGS: [&str; 8] = [
     "#+BEGIN_EXAMPLE\n\n#+END_EXAMPLE",
 ];
 const KNOWN_PROPERTIES: [&str; 11] =
-    ["ID", "CREATED", "CATEGORY", "ARCHIVE", "REPEAT_UNTIL", "ALARM_AT", "ALARM_LEAD", "ALARM_DISMISS", "ALARM_SOUND", "ALARM_SNOOZE", "ALARM_DAYS"];
+    ["ID", "CREATED", "CATEGORY", "ARCHIVE", REPEAT_UNTIL, "ALARM_AT", "ALARM_LEAD", "ALARM_DISMISS", "ALARM_SOUND", "ALARM_SNOOZE", "ALARM_DAYS"];
 
 pattern!(OPEN_LINK, r"\[\[\*?([^\]\n]*)\z");
 pattern!(OPEN_DATE, r"([<\[])([a-zA-Z_0-9+\-]*){END}");
@@ -307,13 +309,9 @@ pub fn suggest(text: &str, cursor: usize, words: &Vocabulary, limit: usize) -> V
     let start = text[..at].rfind('\n').map_or(0, |i| i + 1);
     let line = &text[start..at];
     let filter = |typed: &str, from: usize, options: Vec<(String, String)>| -> Vec<Suggestion> {
-        let mut found: Vec<Suggestion> = Vec::new();
-        for (name, text) in options {
-            if found.len() < limit && starts_with_ignore_case(&name, typed) && text != typed && !found.iter().any(|f| f.text == text) {
-                found.push(Suggestion { label: trim(lines(&name)[0]).to_owned(), text, replace: start + from..at });
-            }
-        }
-        found
+        let found = options.into_iter().filter(|(name, text)| starts_with_ignore_case(name, typed) && text != typed);
+        let suggestion = |(name, text): (String, String)| Suggestion { label: trim(lines(&name)[0]).to_owned(), text, replace: start + from..at };
+        found.map(suggestion).unique_by(|s| s.text.clone()).take(limit).collect()
     };
     let same = |options: &[&str]| -> Vec<(String, String)> { options.iter().map(|o| (o.to_string(), o.to_string())).collect() };
     // Where the last `typed` characters start.
@@ -322,8 +320,8 @@ pub fn suggest(text: &str, cursor: usize, words: &Vocabulary, limit: usize) -> V
     let headline = is_headline(line);
     if let Some(m) = OPEN_LINK.captures(line) {
         let from = start + m.get(0).map_or(0, |m| m.start());
-        let found = crate::text::distinct(words.headings.iter().filter(|h| contains_ignore_case(h, &m[1])));
-        return found.into_iter().take(limit).map(|h| Suggestion { label: h.clone(), text: format!("[[*{h}]]"), replace: from..at }).collect();
+        let found = words.headings.iter().filter(|h| contains_ignore_case(h, &m[1])).unique();
+        return found.take(limit).map(|h| Suggestion { label: h.clone(), text: format!("[[*{h}]]"), replace: from..at }).collect();
     }
     if let Some(m) = OPEN_DATE.captures(line).filter(|_| !line.ends_with('[') || !headline) {
         let active = &m[1] == "<";

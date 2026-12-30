@@ -2,7 +2,9 @@
 
 use std::cmp::Ordering;
 
-use crate::document::Document;
+use strum::EnumString;
+
+use crate::document::{Document, stem};
 use crate::entry::Entry;
 use crate::text::{compare, contains_ignore_case, eq_ignore_case, pattern, upper};
 use crate::time::{Date, Time};
@@ -57,23 +59,30 @@ pub enum Condition {
     },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, EnumString)]
+#[strum(serialize_all = "lowercase")]
 pub enum StateType {
     Todo,
     Done,
     None,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, EnumString)]
 pub enum Field {
+    #[strum(serialize = "s")]
     Scheduled,
+    #[strum(serialize = "d")]
     Deadline,
+    #[strum(serialize = "c")]
     Closed,
+    #[strum(serialize = "cr")]
     Created,
+    #[strum(serialize = "e")]
     Event,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, EnumString)]
+#[strum(serialize_all = "lowercase")]
 pub enum Relation {
     Eq,
     Ne,
@@ -83,17 +92,27 @@ pub enum Relation {
     Ge,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, EnumString)]
 pub enum SortBy {
+    #[strum(serialize = "b", serialize = "book", serialize = "notebook")]
     Notebook,
+    #[strum(serialize = "t", serialize = "title")]
     Title,
+    #[strum(serialize = "s", serialize = "sched", serialize = "scheduled")]
     Scheduled,
+    #[strum(serialize = "d", serialize = "dead", serialize = "deadline")]
     Deadline,
+    #[strum(serialize = "e", serialize = "event")]
     Event,
+    #[strum(serialize = "cr", serialize = "created")]
     Created,
+    #[strum(serialize = "c", serialize = "close", serialize = "closed")]
     Closed,
+    #[strum(serialize = "p", serialize = "pri", serialize = "prio", serialize = "priority")]
     Priority,
+    #[strum(serialize = "state", serialize = "st")]
     State,
+    #[strum(serialize = "pos", serialize = "position")]
     Position,
 }
 
@@ -113,6 +132,19 @@ fn created(entry: &Entry) -> Option<Timestamp> {
     entry.property("CREATED").and_then(Timestamp::parse)
 }
 
+impl Field {
+    fn dates(self, entry: &Entry) -> Vec<Date> {
+        let stamp = match self {
+            Field::Scheduled => entry.scheduled(),
+            Field::Deadline => entry.deadline(),
+            Field::Closed => entry.closed(),
+            Field::Created => created(entry),
+            Field::Event => return entry.events().into_iter().flat_map(|e| [Some(e.from.date), e.to.map(|to| to.date)]).flatten().collect(),
+        };
+        stamp.into_iter().map(|s| s.date).collect()
+    }
+}
+
 impl Condition {
     pub fn test(&self, t: &Target) -> bool {
         let entry = t.entry();
@@ -121,7 +153,7 @@ impl Condition {
             Condition::Or(parts) => parts.iter().any(|p| p.test(t)),
             Condition::Not(part) => !part.test(t),
             Condition::Text(text) => contains_ignore_case(entry.title(), text) || contains_ignore_case(entry.body(), text),
-            Condition::Notebook(name) => eq_ignore_case(t.notebook.strip_suffix(".org").unwrap_or(t.notebook), name),
+            Condition::Notebook(name) => eq_ignore_case(stem(t.notebook), name),
             Condition::State(state) => entry.state().is_some_and(|s| eq_ignore_case(s, state)),
             Condition::StateType(StateType::Todo) => entry.is_open(),
             Condition::StateType(StateType::Done) => entry.is_done(),
@@ -130,13 +162,7 @@ impl Condition {
             Condition::Tag { tag, own: true } => entry.tags().iter().any(|x| contains_ignore_case(x, tag)),
             Condition::Tag { tag, own: false } => t.doc.all_tags(t.index).iter().any(|x| contains_ignore_case(x, tag)),
             Condition::Date { field, relation, days, unit } => {
-                let dates: Vec<Date> = match field {
-                    Field::Scheduled => entry.scheduled().into_iter().map(|s| s.date).collect(),
-                    Field::Deadline => entry.deadline().into_iter().map(|s| s.date).collect(),
-                    Field::Closed => entry.closed().into_iter().map(|s| s.date).collect(),
-                    Field::Created => created(entry).into_iter().map(|s| s.date).collect(),
-                    Field::Event => entry.events().into_iter().flat_map(|e| [Some(e.from.date), e.to.map(|to| to.date)]).flatten().collect(),
-                };
+                let dates = field.dates(entry);
                 let Some(days) = days else { return dates.is_empty() == (*relation != Relation::Ne) };
                 let Some(limit) = add(t.today.at(Time::MIDNIGHT), *days, *unit).map(|l| l.date) else { return false };
                 dates.iter().any(|d| match relation {
@@ -180,22 +206,6 @@ fn by_notebook(a: &Target, b: &Target) -> Ordering {
     compare(&a.notebook.to_lowercase(), &b.notebook.to_lowercase())
 }
 
-fn sort_key(word: &str) -> Option<SortBy> {
-    Some(match word {
-        "b" | "book" | "notebook" => SortBy::Notebook,
-        "t" | "title" => SortBy::Title,
-        "s" | "sched" | "scheduled" => SortBy::Scheduled,
-        "d" | "dead" | "deadline" => SortBy::Deadline,
-        "e" | "event" => SortBy::Event,
-        "cr" | "created" => SortBy::Created,
-        "c" | "close" | "closed" => SortBy::Closed,
-        "p" | "pri" | "prio" | "priority" => SortBy::Priority,
-        "state" | "st" => SortBy::State,
-        "pos" | "position" => SortBy::Position,
-        _ => return None,
-    })
-}
-
 impl Query {
     pub fn matches(&self, target: &Target) -> bool {
         self.condition.as_ref().is_none_or(|c| c.test(target))
@@ -213,7 +223,7 @@ impl Query {
         let mut agenda_days = None;
         let mut tokens = Vec::new();
         for token in TOKEN.find_iter(text).map(|m| m.as_str()) {
-            let sort = SORT.captures(token).and_then(|m| Some(Order { by: sort_key(&m[2])?, descending: &m[1] == "." }));
+            let sort = SORT.captures(token).and_then(|m| Some(Order { by: m[2].parse().ok()?, descending: &m[1] == "." }));
             let days = DAYS.captures(token).and_then(|m| m[1].parse::<i32>().ok());
             if let Some(sort) = sort {
                 order.push(sort);
@@ -281,39 +291,16 @@ fn rule(key: &str, value: String) -> Option<Condition> {
     let field = match key {
         "b" => return Some(Condition::Notebook(value)),
         "i" => return Some(Condition::State(value)),
-        "it" => {
-            return Some(Condition::StateType(match value.to_lowercase().as_str() {
-                "todo" => StateType::Todo,
-                "done" => StateType::Done,
-                "none" => StateType::None,
-                _ => return None,
-            }));
-        }
+        "it" => return value.to_lowercase().parse().ok().map(Condition::StateType),
         "p" | "ps" => {
             let mut letters = value.chars();
             return letters.next().filter(|c| letters.next().is_none() && c.len_utf16() == 1).map(|c| Condition::Priority(upper(c)));
         }
         "t" => return Some(Condition::Tag { tag: value, own: false }),
         "tn" => return Some(Condition::Tag { tag: value, own: true }),
-        "s" => Field::Scheduled,
-        "d" => Field::Deadline,
-        "c" => Field::Closed,
-        "cr" => Field::Created,
-        "e" => Field::Event,
-        _ => return None,
+        _ => key.parse().ok()?,
     };
-    let relation = value.split_once('.').and_then(|(word, span)| {
-        let relation = match word {
-            "eq" => Relation::Eq,
-            "ne" => Relation::Ne,
-            "lt" => Relation::Lt,
-            "le" => Relation::Le,
-            "gt" => Relation::Gt,
-            "ge" => Relation::Ge,
-            _ => return None,
-        };
-        Some((relation, span))
-    });
+    let relation = value.split_once('.').and_then(|(word, span)| Some((word.parse().ok()?, span)));
     // Orgzly reads "s.today" as "today or earlier" and "c.today" as "today or later".
     let usual = if matches!(field, Field::Closed | Field::Created) { Relation::Ge } else { Relation::Le };
     let (relation, span) = relation.unwrap_or((usual, &value));
@@ -329,7 +316,7 @@ fn rule(key: &str, value: String) -> Option<Condition> {
         _ => {
             let m = INTERVAL.captures(span)?;
             let count = m[2].parse::<i64>().ok().filter(|c| *c <= 100_000)?;
-            Some(Condition::Date { field, relation, days: Some(if &m[1] == "-" { -count } else { count }), unit: TimeUnit::of(&m[3])? })
+            Some(Condition::Date { field, relation, days: Some(if &m[1] == "-" { -count } else { count }), unit: m[3].parse().ok()? })
         }
     }
 }

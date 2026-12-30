@@ -1,11 +1,12 @@
 //! Groups a chat into turns, the way that the app shows it.
 
+use itertools::Itertools;
+use orgzly::text::is_blank;
 use serde_json::Value;
 
-use super::ids::KnownId;
+use super::ids::{KnownId, bare};
 use super::wire::{Message, Role, ToolCall, text};
 use super::{Card, Chat, Search};
-use orgzly::text::is_blank;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "phone", derive(uniffi::Enum))]
@@ -48,7 +49,7 @@ pub struct Turn {
 #[cfg_attr(feature = "phone", uniffi::export)]
 impl Turn {
     pub fn reasoning(&self) -> String {
-        self.replies.iter().map(|r| r.reasoning.as_str()).filter(|r| !is_blank(r)).collect::<Vec<_>>().join("\n\n")
+        self.replies.iter().map(|r| r.reasoning.as_str()).filter(|r| !is_blank(r)).join("\n\n")
     }
 }
 
@@ -84,12 +85,7 @@ impl Turn {
 
 fn turn(chat: &Chat, key: usize, group: &[&Message]) -> Turn {
     let calls = || group.iter().flat_map(|m| &m.calls);
-    let mut cards: Vec<Card> = Vec::new();
-    for card in calls().flat_map(|call| chat.cards.iter().filter(|c| c.call_id == call.id)) {
-        if !cards.contains(card) {
-            cards.push(card.clone());
-        }
-    }
+    let cards = calls().flat_map(|call| chat.cards.iter().filter(|c| c.call_id == call.id)).unique_by(|c| c.id).cloned().collect();
     let speaks = |m: &&&Message| m.role == Role::Assistant && !(is_blank(&m.text) && is_blank(&m.reasoning));
     Turn {
         said: group.first().filter(|m| m.role == Role::User).map(|m| (*m).clone()),
@@ -107,8 +103,7 @@ pub fn step(call: &ToolCall, ids: &[KnownId]) -> Option<Step> {
         "list_notebooks" => (Look::Notebooks, String::new()),
         "read_notebook" => (Look::Notebook, arg("notebook")),
         "read_entry" => {
-            let id = arg("id");
-            let known = ids.iter().find(|k| k.id == id.trim_matches(['[', ']']));
+            let known = ids.iter().find(|k| k.id == bare(&arg("id")));
             (Look::Note, known.map_or("", |k| k.entry_ref.title()).to_owned())
         }
         "search" => (Look::Search, arg("query")),

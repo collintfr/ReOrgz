@@ -3,6 +3,8 @@
 
 use std::cmp::Ordering;
 
+use itertools::Itertools;
+
 /// The end of the text, or the place just before a final line break. This is `$` in Java.
 pub(crate) const END: &str = r"(?:\r\n|[\n\r\x{85}\x{2028}\x{2029}])?\z";
 /// Any character except a line break. This is `.` in Java.
@@ -13,12 +15,14 @@ pub const S: &str = r"[ \t\n\x0B\f\r]";
 pub(crate) const NOT_S: &str = r"[^ \t\n\x0B\f\r]";
 
 /// Declares a pattern that is built once. `{S}`, `{NOT_S}`, `{DOT}` and `{END}` stand for the rules above.
+#[macro_export]
 macro_rules! pattern {
-    ($name:ident, $source:expr) => {
-        static $name: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| $crate::text::compile($source));
+    ($(#[$note:meta])* $vis:vis $name:ident, $source:expr) => {
+        $(#[$note])*
+        $vis static $name: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| $crate::text::compile($source));
     };
 }
-pub(crate) use pattern;
+pub use pattern;
 
 /// Builds a pattern with the rules above.
 pub fn compile(source: &str) -> regex::Regex {
@@ -34,15 +38,19 @@ pub fn is_blank(text: &str) -> bool {
     text.chars().all(is_space)
 }
 
-/// Kotlin looks at one half of a rare letter at a time, so those don't count as letters.
+/// True if the pattern finds this one character. Kotlin looks at one half of a rare letter at a time, so those never fit.
+pub fn fits(c: char, pattern: &regex::Regex) -> bool {
+    c.len_utf16() == 1 && pattern.is_match(c.encode_utf8(&mut [0; 4]))
+}
+
 pub fn is_letter(c: char) -> bool {
-    pattern!(LETTER, r"\A\p{L}\z");
-    c.is_ascii_alphabetic() || c.len_utf16() == 1 && !c.is_ascii() && LETTER.is_match(c.encode_utf8(&mut [0; 4]))
+    pattern!(LETTER, r"\p{L}");
+    c.is_ascii_alphabetic() || !c.is_ascii() && fits(c, &LETTER)
 }
 
 pub fn is_digit(c: char) -> bool {
-    pattern!(DIGIT, r"\A\p{Nd}\z");
-    c.is_ascii_digit() || c.len_utf16() == 1 && !c.is_ascii() && DIGIT.is_match(c.encode_utf8(&mut [0; 4]))
+    pattern!(DIGIT, r"\p{Nd}");
+    c.is_ascii_digit() || !c.is_ascii() && fits(c, &DIGIT)
 }
 
 /// Reads a whole number, with digits from any script, such as "５" or "٥".
@@ -172,13 +180,18 @@ pub(crate) fn indent(text: &str) -> &str {
     &text[..text.len() - text.trim_start_matches([' ', '\t']).len()]
 }
 
-/// Keeps the first of each value.
-pub(crate) fn distinct<T: PartialEq>(values: impl IntoIterator<Item = T>) -> Vec<T> {
-    let mut result: Vec<T> = Vec::new();
-    for v in values {
-        if !result.contains(&v) {
-            result.push(v);
-        }
-    }
-    result
+/// Adds a line break at the end if there is none. An empty text stays empty.
+pub fn ended(text: &str) -> String {
+    let gap = if text.is_empty() || text.ends_with('\n') { "" } else { "\n" };
+    format!("{text}{gap}")
+}
+
+/// The text in one line, with one space between words.
+pub fn one_line(text: &str) -> String {
+    text.split_whitespace().join(" ")
+}
+
+/// The first `most` characters. If that leaves something out, `mark` follows them.
+pub fn shorten(text: &str, most: usize, mark: &str) -> String {
+    text.char_indices().nth(most).map_or_else(|| text.to_owned(), |(end, _)| format!("{}{mark}", &text[..end]))
 }

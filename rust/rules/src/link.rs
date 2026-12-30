@@ -1,7 +1,8 @@
 //! What the phone and the server say to each other, and what the server does at set times.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
+use itertools::Itertools;
 use orgzly::DateTime;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -217,7 +218,7 @@ impl ServerState {
         let is_news = |c: &&PastChat| !is_told(&c.id) && !(c.kind == ChatKind::Review && c.waiting == 0);
         let chats = own().filter(is_news).cloned().collect();
         let known = self.coming.iter().filter(|r| r.at <= now).map(id);
-        let told = own().map(|c| c.id.clone()).chain(known).collect::<BTreeSet<_>>().into_iter().collect();
+        let told = own().map(|c| c.id.clone()).chain(known).sorted().dedup().collect();
 
         // Give the server a minute to start.
         let looks: Vec<DateTime> = self.tasks.iter().filter_map(ScheduledTask::next).chain(self.next_review).filter_map(|at| at.plus_minutes(1)).collect();

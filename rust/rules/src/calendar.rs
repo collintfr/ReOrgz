@@ -3,16 +3,15 @@
 
 use std::collections::{BTreeMap, HashSet};
 use std::str::FromStr;
-use std::sync::LazyLock;
 
 use calcard::common::timezone::Tz;
 use calcard::icalendar::dates::TimeOrDelta;
 use calcard::icalendar::{ICalendar, ICalendarComponent, ICalendarComponentType, ICalendarProperty, ICalendarStatus, ICalendarValue};
 use chrono::{Datelike, NaiveDateTime, Timelike};
+use itertools::Itertools;
 use orgzly::entry::Heading;
-use orgzly::text::{compile, is_blank, trim};
+use orgzly::text::{ended, is_blank, one_line, pattern, shorten, trim};
 use orgzly::{Date, DateTime, Document, Entry, Time, TimeRange, Timestamp};
-use regex::Regex;
 
 use crate::notebook::{ICON, Notebook};
 
@@ -28,20 +27,13 @@ const MONTHS_AHEAD: i64 = 13;
 /// Some invitations carry pages of legal text.
 const MAX_TEXT: usize = 4_000;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 #[cfg_attr(feature = "phone", derive(uniffi::Error))]
 pub enum BadCalendar {
     /// The answer isn't a calendar, or only a part of one arrived.
+    #[error("the link doesn't lead to a whole calendar")]
     NotACalendar,
 }
-
-impl std::fmt::Display for BadCalendar {
-    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        f.write_str("the link doesn't lead to a whole calendar")
-    }
-}
-
-impl std::error::Error for BadCalendar {}
 
 impl Notebook {
     /// The link behind this notebook, if a calendar fills it.
@@ -57,7 +49,7 @@ impl Notebook {
 
 /// Reads what the user typed or pressed. Returns `None` if it can't be the link of a calendar.
 pub fn read_link(text: &str) -> Option<String> {
-    static FORM: LazyLock<Regex> = LazyLock::new(|| compile(r"(?i)\A(webcals?|https?)://([^\s/?#]+[^\s]*)\z"));
+    pattern!(FORM, r"(?i)\A(webcals?|https?)://([^\s/?#]+[^\s]*)\z");
     let found = FORM.captures(trim(text))?;
     let scheme = if found[1].eq_ignore_ascii_case("http") { "http" } else { "https" };
     Some(format!("{scheme}://{}", &found[2]))
@@ -65,7 +57,7 @@ pub fn read_link(text: &str) -> Option<String> {
 
 /// True for a link in a note that surely leads to a calendar.
 pub fn is_link(text: &str) -> bool {
-    static FORM: LazyLock<Regex> = LazyLock::new(|| compile(r"(?i)\A(?:webcals?://|https?://[^?#\s]*\.ics(?:[?#]|\z))"));
+    pattern!(FORM, r"(?i)\A(?:webcals?://|https?://[^?#\s]*\.ics(?:[?#]|\z))");
     FORM.is_match(trim(text)) && read_link(text).is_some()
 }
 
@@ -109,12 +101,8 @@ pub fn refresh(old: &Document, ics: &str, today: Date, zone: &str) -> Result<Doc
     events.sort_by(|a, b| (a.first, &a.title, &a.id, &a.text).cmp(&(b.first, &b.title, &b.id, &b.text)));
 
     let mut used = HashSet::new();
-    let entries: Vec<Entry> = events.into_iter().map(|e| entry(e, &mut used)).collect();
-    let mut text = old.preamble().to_owned();
-    if !text.is_empty() && !text.ends_with('\n') {
-        text.push('\n');
-    }
-    entries.iter().for_each(|e| text.push_str(e.raw()));
+    let mut text = ended(old.preamble());
+    events.into_iter().for_each(|e| text.push_str(entry(e, &mut used).raw()));
     Ok(Document::parse(&text))
 }
 
@@ -198,7 +186,7 @@ fn local(at: NaiveDateTime) -> Option<DateTime> {
 /// The start, the last day, and the org date or range.
 fn stamp(start: NaiveDateTime, end: NaiveDateTime, all_day: bool) -> Option<(DateTime, Date, String)> {
     let (from, to) = (local(start)?, local(end)?.max(local(start)?));
-    let date = |date: Date, time: Option<Time>, end_time: Option<Time>| Timestamp { date, time, end_time, active: true, repeater: None, delay: None };
+    let date = |date: Date, time: Option<Time>, end_time: Option<Time>| Timestamp { time, end_time, ..Timestamp::on(date) };
     if all_day {
         // The calendar names the first day after the event. Half a day covers a change of the clocks.
         let days = ((end - start).num_hours() + 12) / 24;
@@ -218,12 +206,11 @@ fn stamp(start: NaiveDateTime, end: NaiveDateTime, all_day: bool) -> Option<(Dat
 }
 
 fn entry(event: Event, used: &mut HashSet<String>) -> Entry {
-    let title = event.title.split_whitespace().collect::<Vec<_>>().join(" ");
-    let heading = |title: String| Heading { level: 1, state: None, priority: None, title, tags: Vec::new() };
-    let mut made = Entry::create(heading(title.clone()), "");
+    let title = one_line(&event.title);
+    let mut made = Entry::create(Heading::titled(&title), "");
     if made.title() != title || made.state().is_some() {
         // An invisible mark stops org from reading a state or tags in the title.
-        made = Entry::create(heading(format!("\u{200b}{title}\u{200b}")), "");
+        made = Entry::create(Heading::titled(format!("\u{200b}{title}\u{200b}")), "");
     }
     let id: String = event.id.split_whitespace().collect();
     if !id.is_empty() {
@@ -235,17 +222,13 @@ fn entry(event: Event, used: &mut HashSet<String>) -> Entry {
     if !event.place.is_empty() {
         made = made.with_property("LOCATION", Some(&event.place));
     }
-    let dates = event.dates.iter().map(|(_, s)| s.as_str()).collect::<Vec<_>>().join("\n");
-    let mut text = without_dates(&event.text);
-    if let Some((at, _)) = text.char_indices().nth(MAX_TEXT) {
-        text.truncate(at);
-        text.push('…');
-    }
+    let dates = event.dates.iter().map(|(_, s)| s).join("\n");
+    let text = shorten(&without_dates(&event.text), MAX_TEXT, "…");
     made.with_text(&if is_blank(&text) { dates } else { format!("{dates}\n{text}") })
 }
 
 /// A date in the description isn't a date of the event, so make it inactive.
 fn without_dates(text: &str) -> String {
-    static DATE: LazyLock<Regex> = LazyLock::new(|| compile(r"<([0-9]{4}-[0-9]{2}-[0-9]{2}[^<>\n]*)>"));
+    pattern!(DATE, r"<([0-9]{4}-[0-9]{2}-[0-9]{2}[^<>\n]*)>");
     if TimeRange::find_active(text).is_empty() { text.to_owned() } else { DATE.replace_all(text, "[$1]").into_owned() }
 }

@@ -4,11 +4,12 @@
 //! if it shows enough of those keywords. Only text matters, so the background plays no part.
 
 use std::cmp::Reverse;
-use std::sync::LazyLock;
 
-use orgzly::text::{compile, is_digit, is_letter, utf16_len};
-use regex::Regex;
+use itertools::Itertools;
+use orgzly::text::{is_digit, is_letter, pattern, utf16_len};
 use strsim::levenshtein;
+
+use crate::recent::tally;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rules {
@@ -37,8 +38,8 @@ const STOP_WORDS: [&str; 23] = [
 
 /// The words in `lines`, in capitals and without doubles. "180 mg" becomes "180MG".
 pub fn tokens<T: AsRef<str>>(lines: &[T]) -> Vec<String> {
-    static UNIT: LazyLock<Regex> = LazyLock::new(|| compile(r"\A[0-9]+(?:MG|ML|G|OZ|HR|HOUR|CT|MCG|IU|L|KG|%)\z"));
-    static WORD: LazyLock<Regex> = LazyLock::new(|| compile(r"[\p{L}\p{N}%]+"));
+    pattern!(UNIT, r"\A[0-9]+(?:MG|ML|G|OZ|HR|HOUR|CT|MCG|IU|L|KG|%)\z");
+    pattern!(WORD, r"[\p{L}\p{N}%]+");
     let mut found: Vec<String> = Vec::new();
     for line in lines {
         let line = line.as_ref().to_uppercase();
@@ -52,27 +53,19 @@ pub fn tokens<T: AsRef<str>>(lines: &[T]) -> Vec<String> {
                 words.next();
             }
             let is_stop = STOP_WORDS.contains(&word.as_str()) || word == "ALL";
-            if utf16_len(&word) >= 3 && !is_stop && word.chars().any(is_letter) && !found.contains(&word) {
+            if utf16_len(&word) >= 3 && !is_stop && word.chars().any(is_letter) {
                 found.push(word);
             }
         }
     }
-    found
+    found.into_iter().unique().collect()
 }
 
 /// Picks keywords from the words in each photo: the most common first, then the longest.
 pub fn select_keywords(frames: &[Vec<String>], rules: &Rules) -> Vec<String> {
-    let mut counts: Vec<(&String, usize)> = Vec::new();
-    for word in frames.iter().flatten() {
-        match counts.iter_mut().find(|c| c.0 == word) {
-            Some(count) => count.1 += 1,
-            None => counts.push((word, 1)),
-        }
-    }
     let needed = ((frames.len() as f64 * rules.keyword_frame_share).ceil() as usize).max(2);
-    counts.retain(|c| c.1 >= needed);
-    counts.sort_by_key(|c| (Reverse(c.1), Reverse(utf16_len(c.0))));
-    counts.into_iter().take(rules.max_keywords).map(|c| c.0.clone()).collect()
+    let common = tally(frames.iter().flatten()).into_iter().filter(|c| c.1 >= needed);
+    common.sorted_by_key(|c| (Reverse(c.1), Reverse(utf16_len(c.0)))).take(rules.max_keywords).map(|c| c.0.clone()).collect()
 }
 
 /// True if the keywords are special enough to recognize the item.

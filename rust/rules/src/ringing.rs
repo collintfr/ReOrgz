@@ -1,5 +1,6 @@
 //! What happens while alarms ring: stopping, snoozing, missed alarms and repeated notifications.
 
+use itertools::Itertools;
 use orgzly::DateTime;
 use orgzly::text::eq_ignore_case;
 use serde::{Deserialize, Serialize};
@@ -250,7 +251,7 @@ impl AlarmState {
     }
 
     fn next(mut self) -> (AlarmState, Vec<AlarmEffect>) {
-        self.ringing = if self.waiting.is_empty() { None } else { Some(self.waiting.remove(0)) };
+        self.ringing = first(&mut self.waiting);
         self.quiet_used = false;
         let start = self.ringing.clone().map(AlarmEffect::StartRinging);
         (self, [Some(AlarmEffect::StopRinging), start].into_iter().flatten().collect())
@@ -264,17 +265,16 @@ impl AlarmState {
         let mut effects: Vec<AlarmEffect> = missed.into_iter().map(|d| AlarmEffect::ShowMissed(d.0.clone())).collect();
 
         let nags = || self.nagging.iter().filter(|l| l.at <= now).map(|l| &l.ring);
-        let shown = distinct(notes.iter().map(|d| d.0).chain(nags()));
-        effects.extend(shown.into_iter().map(|r| AlarmEffect::Notify(r.clone())));
+        // Of the rings that share a key, only the first counts.
+        let shown = notes.iter().map(|d| d.0).chain(nags()).unique_by(|r| r.key());
+        effects.extend(shown.map(|r| AlarmEffect::Notify(r.clone())));
         let at = later(now, nag_minutes.max(1));
-        let again: Vec<Later> = distinct(notes.iter().map(|d| d.0).filter(|r| r.style == NotifyStyle::Nag).chain(nags()))
-            .into_iter()
-            .map(|r| Later { ring: r.clone(), at })
-            .collect();
+        let repeated = notes.iter().map(|d| d.0).filter(|r| r.style == NotifyStyle::Nag).chain(nags());
+        let again: Vec<Later> = repeated.unique_by(|r| r.key()).map(|r| Later { ring: r.clone(), at }).collect();
 
         let new = on_time.into_iter().map(|d| d.0).filter(|r| self.ringing.as_ref() != Some(r) && !self.waiting.contains(r));
         let mut queue: Vec<Ring> = self.waiting.iter().chain(new).cloned().collect();
-        let start = if self.ringing.is_none() && !queue.is_empty() { Some(queue.remove(0)) } else { None };
+        let start = if self.ringing.is_none() { first(&mut queue) } else { None };
         effects.extend(start.clone().map(AlarmEffect::StartRinging));
 
         let kept = self.nagging.iter().filter(|l| l.at > now && !again.iter().any(|a| a.ring.key() == l.ring.key())).cloned();
@@ -292,17 +292,7 @@ impl AlarmState {
     }
 }
 
-/// Keeps the first ring for each key.
-fn distinct<'a>(rings: impl Iterator<Item = &'a Ring>) -> Vec<&'a Ring> {
-    let mut keys = Vec::new();
-    rings
-        .filter(|r| {
-            let key = r.key();
-            let is_new = !keys.contains(&key);
-            if is_new {
-                keys.push(key);
-            }
-            is_new
-        })
-        .collect()
+/// Takes out the first ring, if there is one.
+fn first(rings: &mut Vec<Ring>) -> Option<Ring> {
+    (!rings.is_empty()).then(|| rings.remove(0))
 }

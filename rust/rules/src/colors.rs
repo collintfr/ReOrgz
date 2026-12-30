@@ -1,6 +1,8 @@
 //! The colors that mean something in ReOrgz. They stay the same whatever colors the phone uses, so
 //! they stand out from the phone's own colors.
 
+use palette::{FromColor, Hsv, Srgb};
+
 /// One color for a dark screen and one for a light screen, as 0xRRGGBB.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "phone", derive(uniffi::Record))]
@@ -56,38 +58,10 @@ pub const NOTEBOOKS: [(&str, Shade); 10] = [
     ("gray", Shade::new(0xA3A3A3, 0x525252)),
 ];
 
+/// Thoughty's color, away from the main color of the phone.
 pub fn thoughty_beside(phone: i32) -> Shade {
-    if hue(phone).is_some_and(|h| (h - 262).abs() < 32) { THOUGHTY_SPARE } else { THOUGHTY }
-}
-
-/// From 0 to 360, or `None` for a gray.
-pub fn hue(color: i32) -> Option<i32> {
-    let [r, g, b] = parts(color);
-    let top = r.max(g).max(b);
-    let spread = top - r.min(g).min(b);
-    if spread < 0.06 {
-        return None;
-    }
-    let sixth = if top == r {
-        ((g - b) / spread + 6.0) % 6.0
-    } else if top == g {
-        (b - r) / spread + 2.0
-    } else {
-        (r - g) / spread + 4.0
-    };
-    Some((sixth * 60.0) as i32)
-}
-
-/// How well one color shows on another, from 1 to 21. Text needs 4.5.
-pub fn contrast(a: i32, b: i32) -> f64 {
-    let light = |c: i32| {
-        let [r, g, b] = parts(c).map(|p| if p <= 0.03928 { p / 12.92 } else { ((p + 0.055) / 1.055).powf(2.4) });
-        0.2126 * r + 0.7152 * g + 0.0722 * b
-    };
-    let (a, b) = (light(a), light(b));
-    (a.max(b) + 0.05) / (a.min(b) + 0.05)
-}
-
-fn parts(c: i32) -> [f64; 3] {
-    [c >> 16 & 255, c >> 8 & 255, c & 255].map(|p| f64::from(p) / 255.0)
+    let phone = Hsv::from_color(Srgb::from(phone as u32).into_format::<f64>());
+    let is_gray = phone.saturation * phone.value < 0.06;
+    let is_violet = (231.0..294.0).contains(&phone.hue.into_positive_degrees());
+    if is_violet && !is_gray { THOUGHTY_SPARE } else { THOUGHTY }
 }
