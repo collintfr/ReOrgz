@@ -1,22 +1,14 @@
 package com.collintfr.reorgz.ui
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Alarm
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -25,12 +17,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.collintfr.orgzly.*
@@ -40,9 +29,7 @@ import com.collintfr.reorgz.R
 import com.collintfr.reorgz.alarm.Notifications
 import kotlinx.coroutines.delay
 import java.time.DayOfWeek
-import java.time.LocalDate
 import java.time.LocalDateTime
-import java.time.format.TextStyle
 
 /** Every alarm from every notebook, the next one to ring first. */
 @Composable
@@ -71,23 +58,16 @@ fun AlarmsScreen(capture: (Capture) -> Unit) {
 private fun AlarmRow(line: AlarmLine, now: LocalDateTime, onOpen: () -> Unit) {
     val ui = LocalUi.current
     val books by ui.graph.notes.notebooks.collectAsState()
-    val colors = MaterialTheme.colorScheme
     val e = line.entry
-    val faded = line.next == null
-    Surface(Modifier.fillMaxWidth(), RoundedCornerShape(16.dp), colors.surfaceContainer) {
-        Row(Modifier.clickable(onClick = onOpen).padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
-                val at = line.next?.at ?: (e.deadline ?: e.scheduled)?.let { t -> t.time?.let(t.date::atTime) }
-                if (at != null) Text(Notifications.clock(at), color = if (faded) colors.onSurfaceVariant else colors.onSurface, style = MaterialTheme.typography.headlineSmall)
-                Row(Modifier, Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
-                    books.firstOrNull { it.name == line.ref.notebook }?.let { NotebookIcon(it, 16.dp) }
-                    Text(plain(e.title), Modifier.weight(1f, fill = false), if (faded) colors.onSurfaceVariant else colors.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
-                Hint(alarmDetails(line, now))
-            }
-            val name = stringResource(R.string.turn_alarm, plain(e.title))
-            Switch(!isAlarmOff(line.entry), { on -> ui.run { ui.graph.actions.turnAlarm(line.ref, on) } }, Modifier.semantics { contentDescription = name })
+    val color = if (line.next == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
+    SwitchCard(stringResource(R.string.turn_alarm, plain(e.title)), !isAlarmOff(e), { on -> ui.run { ui.graph.actions.turnAlarm(line.ref, on) } }, onOpen) {
+        val at = line.next?.at ?: (e.deadline ?: e.scheduled)?.let { t -> t.time?.let(t.date::atTime) }
+        if (at != null) Text(Notifications.clock(at), color = color, style = MaterialTheme.typography.headlineSmall)
+        Row(Modifier, Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+            books.named(line.ref.notebook)?.let { NotebookIcon(it, 16.dp) }
+            Text(plain(e.title), Modifier.weight(1f, fill = false), color, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
+        Hint(alarmDetails(line, now))
     }
 }
 
@@ -113,9 +93,7 @@ private fun alarmDetails(line: AlarmLine, now: LocalDateTime): String {
 }
 
 @Composable
-fun dayNames(days: Set<DayOfWeek>): String {
-    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
-    return if (days == WEEKDAYS) stringResource(R.string.weekdays) else days.sorted().joinToString(", ") { it.getDisplayName(TextStyle.SHORT, locale) }
-}
+fun dayNames(days: Set<DayOfWeek>): String =
+    if (days == WEEKDAYS) stringResource(R.string.weekdays) else days.sorted().map { shortName(it) }.joinToString(", ")
 
 val WEEKDAYS: Set<DayOfWeek> = DayOfWeek.entries.take(5).toSet()

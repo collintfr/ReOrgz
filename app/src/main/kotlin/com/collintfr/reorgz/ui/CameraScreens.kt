@@ -85,7 +85,7 @@ fun CameraView(reader: FrameReader, modifier: Modifier = Modifier) {
     }
     DisposableEffect(Unit) { onDispose { runCatching { ProcessCameraProvider.getInstance(context).get().unbindAll() }; thread.shutdown() } }
     Box(modifier) {
-        if (failed) Text(stringResource(R.string.camera_problem), Modifier.align(Alignment.Center), MaterialTheme.colorScheme.error)
+        if (failed) Trouble(R.string.camera_problem, Modifier.align(Alignment.Center))
         request?.let { CameraXViewfinder(it, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
         val color = MaterialTheme.colorScheme.primary
         Canvas(Modifier.fillMaxSize()) {
@@ -116,9 +116,9 @@ fun LearnScreen(code: Boolean) {
                     else LabelLearner({ p -> main.execute { progress = p } }) { w -> main.execute { progress = -1f; words = w; failed = w == null } }
                 }
                 CameraView(reader, Modifier.weight(1f).fillMaxWidth())
-                if (failed) Text(stringResource(R.string.learn_failed), color = MaterialTheme.colorScheme.error)
+                if (failed) Trouble(R.string.learn_failed)
                 if (progress >= 0) LinearProgressIndicator({ progress }, Modifier.fillMaxWidth().padding(vertical = 12.dp))
-                else if (reader is LabelLearner) Button({ failed = false; progress = 0f; reader.begin() }, Modifier.fillMaxWidth().padding(top = 12.dp)) { Text(stringResource(R.string.start_learning)) }
+                else if (reader is LabelLearner) WideButton(R.string.start_learning, modifier = Modifier.padding(top = 12.dp)) { failed = false; progress = 0f; reader.begin() }
             } else {
                 Text(stringResource(if (code) R.string.code_found else R.string.item_found), style = MaterialTheme.typography.titleMedium)
                 Hint(value ?: words!!.joinToString(" "))
@@ -130,7 +130,7 @@ fun LearnScreen(code: Boolean) {
                     CameraView(reader, Modifier.weight(1f).fillMaxWidth())
                 }
                 if (tested) Text(stringResource(R.string.item_works), color = MaterialTheme.colorScheme.primary)
-                Button({ value?.let { ui.graph.alarms.saveCode(SavedCode(name.trim(), it)) } ?: ui.graph.alarms.saveItem(SavedItem(name.trim(), w!!)); ui.back() }, Modifier.fillMaxWidth().padding(top = 12.dp), enabled = name.isNotBlank()) { Text(stringResource(if (code) R.string.save_code else R.string.save_item)) }
+                WideButton(if (code) R.string.save_code else R.string.save_item, name.isNotBlank(), modifier = Modifier.padding(top = 12.dp)) { value?.let { ui.graph.alarms.saveCode(SavedCode(name.trim(), it)) } ?: ui.graph.alarms.saveItem(SavedItem(name.trim(), w!!)); ui.back() }
                 OutlinedButton({ value = null; words = null; tested = false }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.scan_again)) }
             }
         }

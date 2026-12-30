@@ -62,8 +62,6 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -103,15 +101,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.collintfr.orgzly.*
 import com.collintfr.reorgz.R
-import com.collintfr.reorgz.agent.LinkFailure
-import com.collintfr.reorgz.alarm.Notifications
 import com.collintfr.reorgz.core.*
 import com.collintfr.reorgz.data.*
 import com.collintfr.reorgz.data.Secrets
@@ -163,7 +158,9 @@ fun ThoughtyScreen() {
         follow = true
         sent = Sent(words, chat.messages, again)
         ui.run {
-            try { ui.graph.thoughty.act(if (again) Act.SayAgain(words) else Act.Say(words)) } catch (e: LinkFailure) { if (text.isBlank()) { text = words; editing = again }; if (ui.graph.thoughty.problem.value == null) ui.tell(ui.graph.explain(e)) } finally { sent = null }
+            try {
+                ui.ask({ why -> if (text.isBlank()) { text = words; editing = again }; if (ui.graph.thoughty.problem.value == null) ui.tell(why) }) { ui.graph.thoughty.act(if (again) Act.SayAgain(words) else Act.Say(words)) }
+            } finally { sent = null }
         }
     }
     fun type() = scope.launch { withFrameNanos { }; runCatching { focus.requestFocus() }; keyboard?.show() }
@@ -233,7 +230,7 @@ fun ThoughtyScreen() {
                         }
                         if (sending != null) item { Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) { Said(sending.words, null); Live(null) } }
                         if (failed) item {
-                            Text(chat.error.ifBlank { stringResource(R.string.model_problem) }, color = MaterialTheme.colorScheme.error)
+                            Trouble(chat.error.ifBlank { stringResource(R.string.model_problem) })
                             TextButton({ send(Act.Retry) }) { Text(stringResource(R.string.try_again)) }
                         }
                     }
@@ -257,7 +254,8 @@ private fun Welcome(modifier: Modifier, words: Int, content: @Composable () -> U
 @Composable
 private fun InputBox(text: String, onText: (String) -> Unit, focus: FocusRequester, ready: Boolean, busy: Boolean, editing: Boolean, onCancel: () -> Unit, onStop: () -> Unit, onSend: () -> Unit) {
     val ui = LocalUi.current
-    val voice = ui.graph.settings.collectVoice()
+    val settings by ui.graph.settings.flow.collectAsState()
+    val voice = settings.thoughty.voiceUrl.isNotBlank()
     Surface(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 10.dp), RoundedCornerShape(26.dp), MaterialTheme.colorScheme.surfaceContainerHigh) {
         Column {
             if (editing) Row(Modifier.padding(start = 18.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -281,9 +279,6 @@ private fun InputBox(text: String, onText: (String) -> Unit, focus: FocusRequest
 }
 
 @Composable
-private fun com.collintfr.reorgz.data.Store<com.collintfr.reorgz.data.AppSettings>.collectVoice(): Boolean { val s by flow.collectAsState(); return s.thoughty.voiceUrl.isNotBlank() }
-
-@Composable
 private fun TurnView(turn: Turn, live: Boolean, typing: String, send: (Act) -> Unit, onEdit: (() -> Unit)?, onAgain: (() -> Unit)?) = Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
     val ui = LocalUi.current
     turn.said?.let { Said(it.text, onEdit) }
@@ -298,10 +293,11 @@ private fun TurnView(turn: Turn, live: Boolean, typing: String, send: (Act) -> U
     val texts = turn.replies.filter { it.text.isNotBlank() }
     if (texts.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { texts.forEach { Reply(it.text) } }
     if (typing.isNotBlank()) Reply(typing)
-    turn.cards.filter { it.status != CardStatus.OPEN }.forEach { ClosedCard(it) }
-    turn.cards.filter { it.status == CardStatus.OPEN && (it.change != null || it.draft != null || it.mail != null) }.let { open -> if (open.isNotEmpty()) BatchCard(open, send) }
-    turn.cards.filter { it.status == CardStatus.OPEN && it.task != null }.forEach { TaskCard(it, send) }
-    turn.cards.filter { it.status == CardStatus.OPEN && it.question != null }.forEach { c -> QuestionCard(c) { send(Act.Answer(c.id, it)) } }
+    val (open, closed) = turn.cards.partition { it.status == CardStatus.OPEN }
+    closed.forEach { ClosedCard(it) }
+    open.filter { it.change != null || it.draft != null || it.mail != null }.let { if (it.isNotEmpty()) BatchCard(it, send) }
+    open.filter { it.task != null }.forEach { TaskCard(it, send) }
+    open.filter { it.question != null }.forEach { c -> QuestionCard(c) { send(Act.Answer(c.id, it)) } }
     // Both lines are equally high, so nothing moves when Thoughty is done.
     if (live) Live(turn.steps.lastOrNull()) else if (texts.isNotEmpty()) Row {
         SmallPress(Icons.Default.ContentCopy, R.string.copy) { copy(ui, texts.joinToString("\n\n") { it.text }) }
@@ -326,10 +322,10 @@ private fun Said(text: String, onEdit: (() -> Unit)?) = Box(Modifier.fillMaxWidt
         Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.primaryContainer) {
             Text(text, Modifier.combinedClickable(onClickLabel = stringResource(R.string.more_actions), onLongClick = { menu = true }) { menu = true }.padding(horizontal = 16.dp, vertical = 11.dp), style = MaterialTheme.typography.bodyLarge)
         }
-        DropdownMenu(menu, { menu = false }) {
-            DropdownMenuItem({ Text(stringResource(R.string.copy)) }, { menu = false; copy(ui, text) })
-            if (onEdit != null) DropdownMenuItem({ Text(stringResource(R.string.edit_send_again)) }, { menu = false; onEdit() })
-            DropdownMenuItem({ Text(stringResource(R.string.save_to_inbox)) }, { menu = false; saveToInbox(ui, text) })
+        Menu(menu, { menu = false }) {
+            Item(R.string.copy) { copy(ui, text) }
+            if (onEdit != null) Item(R.string.edit_send_again, onEdit)
+            Item(R.string.save_to_inbox) { saveToInbox(ui, text) }
         }
     }
 }
@@ -356,7 +352,7 @@ private fun Reply(text: String) = Column(Modifier.fillMaxWidth(), Arrangement.sp
                 Text(rich(b.text, ""), style = body)
             }
             is Block.Code -> Surface(Modifier.fillMaxWidth(), RoundedCornerShape(12.dp), MaterialTheme.colorScheme.surfaceContainer) {
-                Text(b.v1, Modifier.horizontalScroll(rememberScrollState()).padding(12.dp), style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace))
+                Text(b.v1, Modifier.horizontalScroll(rememberScrollState()).padding(12.dp), style = MaterialTheme.typography.bodyMedium.mono())
             }
         }
     }
@@ -468,7 +464,7 @@ private fun PastChats(now: String, onNew: () -> Unit, onTasks: () -> Unit, onOpe
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(next[i].text, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
-                        Hint(stringResource(R.string.reminds_at, chatTime(next[i].at)))
+                        Hint(stringResource(R.string.reminds_at, shortTime(next[i].at)))
                     }
                     SmallPress(Icons.Default.Close, R.string.cancel_reminder) { canceling = next[i] }
                 }
@@ -479,9 +475,9 @@ private fun PastChats(now: String, onNew: () -> Unit, onTasks: () -> Unit, onOpe
                     {
                         Column {
                             val byTime = c.kind == ChatKind.REVIEW
-                            Text(if (byTime && c.last != null) chatTime(c.last) else c.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(if (byTime && c.last != null) shortTime(c.last) else c.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (c.kind != ChatKind.USER && c.waiting > 0) Hint(pluralStringResource(R.plurals.review_waiting, c.waiting, c.waiting))
-                            if (!byTime && g != R.string.today) c.last?.let { Hint(if (c.kind == ChatKind.USER) shortDay(it.toLocalDate()) else chatTime(it)) }
+                            if (!byTime && g != R.string.today) c.last?.let { Hint(if (c.kind == ChatKind.USER) shortDay(it.toLocalDate()) else shortTime(it)) }
                         }
                     }, c.id == now, { onOpen(c.id) },
                     badge = { SmallPress(Icons.Default.Delete, R.string.delete_chat) { deleting = c } },
@@ -491,8 +487,6 @@ private fun PastChats(now: String, onNew: () -> Unit, onTasks: () -> Unit, onOpe
         }
     }
 }
-
-private fun chatTime(at: LocalDateTime) = shortTime(at)
 
 /** Records speech and turns it into text with the user's own speech service. */
 @Composable

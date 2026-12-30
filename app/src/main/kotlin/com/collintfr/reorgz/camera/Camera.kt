@@ -41,7 +41,7 @@ class CodeReader(private val careful: Boolean, private val onCode: (String) -> U
     private var last = ""
     private var count = 0
 
-    override fun analyze(image: ImageProxy) = image.use { frame ->
+    override fun analyze(image: ImageProxy): Unit = image.use { frame ->
         val plane = frame.planes.firstOrNull() ?: return
         val bytes = plane.buffer.let { b -> b.rewind(); ByteArray(b.remaining()).also { b.get(it) } }
         val result = find(bytes, plane.rowStride, frame.width, frame.height) ?: return
@@ -191,7 +191,6 @@ class LabelLearner(private val onProgress: (Float) -> Unit, private val onDone: 
             if (seen.size > (slices[slice]?.size ?: 0)) slices[slice] = seen
             crop.recycle(); if (crop !== picture) picture.recycle()
         }
-        Unit
     }
 
     override fun close() { words?.close(); words = null }

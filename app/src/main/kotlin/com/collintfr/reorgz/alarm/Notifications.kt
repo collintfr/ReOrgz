@@ -85,8 +85,7 @@ object Notifications {
     private fun NotificationCompat.Builder.setLongText(text: String) = setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
 
     private fun open(context: Context, code: Int, fill: Intent.() -> Unit): PendingIntent = PendingIntent.getActivity(
-        context, code, MainActivity.intent(context).apply(fill),
-        LATEST,
+        context, code, MainActivity.intent(context).apply(fill), LATEST,
     )
 
     private fun openScreen(context: Context, code: Int, screen: String) = open(context, code) { putExtra(MainActivity.SCREEN, screen) }
@@ -95,8 +94,7 @@ object Notifications {
     fun action(context: Context, action: String, key: String = "", ref: EntryRef? = null): PendingIntent = PendingIntent.getBroadcast(
         context, (action + key).hashCode(),
         Intent(context, ActionReceiver::class.java).setAction(action).putExtra(ActionReceiver.KEY, key)
-            .apply { ref?.let { putExtra(ActionReceiver.REF, Store.json.encodeToString(EntryRefJson, it)) } },
-        LATEST,
+            .apply { ref?.let { putExtra(ActionReceiver.REF, Store.json.encodeToString(EntryRefJson, it)) } }, LATEST,
     )
 
     fun show(context: Context, ring: Ring) {

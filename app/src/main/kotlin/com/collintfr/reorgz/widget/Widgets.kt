@@ -64,6 +64,7 @@ import com.collintfr.reorgz.R
 import com.collintfr.reorgz.alarm.Notifications
 import com.collintfr.reorgz.app
 import com.collintfr.reorgz.ui.MainActivity
+import com.collintfr.reorgz.ui.color
 import com.collintfr.reorgz.ui.partName
 import com.collintfr.reorgz.ui.plain
 import kotlinx.coroutines.launch
@@ -107,7 +108,9 @@ private fun IconButton(icon: Int, label: Int, action: Action, size: Dp = 36.dp) 
     }
 }
 
-private fun color(shade: Shade) = ColorProvider(day = Color(0xFF000000L or shade.light.toLong()), night = Color(0xFF000000L or shade.dark.toLong()))
+private fun GlanceModifier.lateBack(isLate: Boolean) = if (isLate) background(color(SHADES.lateBack)) else this
+
+private fun color(shade: Shade) = ColorProvider(day = shade.color(false), night = shade.color(true))
 
 /** A widget that shows notes. Its [Content] gets the number that Android gives the widget. */
 abstract class NotesWidget : GlanceAppWidget() {
@@ -173,10 +176,10 @@ class AgendaWidget : NotesWidget() {
                         ) else Spacer(GlanceModifier.height(2.dp))
                         is Line.Group -> Text(
                             line.name, style = style((look.textSize - 2).coerceAtLeast(9), if (line.isLate) color(SHADES.late) else GlanceTheme.colors.onSurfaceVariant, bold = true), maxLines = 1,
-                            modifier = GlanceModifier.fillMaxWidth().padding(start = 8.dp, top = 5.dp, bottom = 1.dp).let { if (line.isLate) it.background(color(SHADES.lateBack)) else it },
+                            modifier = GlanceModifier.fillMaxWidth().padding(start = 8.dp, top = 5.dp, bottom = 1.dp).lateBack(line.isLate),
                         )
                         // A widget can't draw a bracket, so a plain line holds each group together.
-                        is Line.Item -> Row(GlanceModifier.fillMaxWidth().let { if (line.isLate) it.background(color(SHADES.lateBack)) else it }) {
+                        is Line.Item -> Row(GlanceModifier.fillMaxWidth().lateBack(line.isLate)) {
                             Box(GlanceModifier.width(2.dp).fillMaxHeight().background(GlanceTheme.colors.outline)) {}
                             Spacer(GlanceModifier.width(6.dp))
                             ItemRow(line.item, look.textSize, narrow)
@@ -237,9 +240,8 @@ class CalendarWidget : NotesWidget() {
         val settings by graph.settings.flow.collectAsState()
         val today = LocalDate.now()
         val month = YearMonth.from(today).plusMonths(currentState(MONTHS) ?: 0)
-        val offset = month.atDay(1).dayOfWeek.value.let { if (settings.weekStartsMonday) it - 1 else it % 7 }
-        val first = month.atDay(1).minusDays(offset.toLong())
-        val weeks = (offset + month.lengthOfMonth() + 6) / 7
+        val first = settings.weekStart(month.atDay(1))
+        val weeks = weeksIn(month, first)
         val days = calendarDays(books, first, weeks * 7, today, settings.widgets[number]?.showDone == true).associate { it.day to it.items }
         val size = LocalSize.current
         val cell = (size.height - 64.dp) / weeks

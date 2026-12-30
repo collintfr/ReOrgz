@@ -72,9 +72,9 @@ class Updater(private val http: OkHttpClient, private val data: Store<UpdateData
         step.value = UpdateStep.DOWNLOADING
         try {
             var done = 0L
-            val hashing = HashingSink.sha256(file.sink())
-            http.ask(Request.Builder().url(update.url).build()) { r ->
+            val sha = http.ask(Request.Builder().url(update.url).build()) { r ->
                 if (!r.isSuccessful) throw IOException("GitHub answered ${r.code}")
+                val hashing = HashingSink.sha256(file.sink())
                 hashing.buffer().use { out ->
                     while (true) {
                         ensureActive()
@@ -85,8 +85,8 @@ class Updater(private val http: OkHttpClient, private val data: Store<UpdateData
                         progress.value = (done.toFloat() / update.size.coerceAtLeast(1)).coerceAtMost(1f)
                     }
                 }
+                hashing.hash.hex()
             }
-            val sha = hashing.hash.hex()
             if (done == update.size && (update.sha256.isEmpty() || update.sha256.equals(sha, true))) file
             else { file.delete(); step.value = UpdateStep.BAD_FILE; null }
         } catch (e: IOException) { Log.w("ReOrgz", "Can't download the update", e); file.delete(); step.value = UpdateStep.NO_ANSWER; null }

@@ -6,6 +6,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.key
+import androidx.compose.ui.unit.sp
 import java.time.temporal.ChronoUnit
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -79,7 +80,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.filled.CheckBox
 import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
 import androidx.compose.material.icons.filled.ExpandLess
@@ -114,7 +114,7 @@ fun SyncButton() {
     val running by ui.graph.syncer.running.collectAsState()
     val data by ui.graph.syncData.flow.collectAsState()
     val settings by ui.graph.settings.flow.collectAsState()
-    if (!settings.webDav.on && !settings.git.on && !settings.syncthing.on) return
+    if (!settings.syncs) return
     val trouble = data.conflicts.isNotEmpty() || data.deletesWaiting > 0 || data.health.values.any { it.notice(System.currentTimeMillis()) != Notice.NONE }
     if (running != null) Box(Modifier.size(48.dp).clickable { ui.go(Place.Sync) }, Alignment.Center) { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) }
     else Press(if (trouble) Icons.Default.SyncProblem else Icons.Default.Sync, R.string.sync, if (trouble) MaterialTheme.colorScheme.error else Color.Unspecified) { ui.go(Place.Sync) }
@@ -141,11 +141,11 @@ fun AgendaScreen(capture: (Capture) -> Unit) {
         actions = { SyncButton(); Press(Icons.Default.Search, R.string.search) { ui.go(Place.Search()) }; Press(Icons.Default.Settings, R.string.settings) { ui.go(Place.Settings) } },
     ) { space ->
         LazyColumn(Modifier.fillMaxSize().padding(space)) {
-            if (missing) item { TextButton({ ui.go(Place.PickFolder) }) { Text(stringResource(R.string.check_files), color = MaterialTheme.colorScheme.error) } }
+            if (missing) item { TextButton({ ui.go(Place.PickFolder) }) { Trouble(R.string.check_files) } }
             item {
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
-                    if (settings.searches.isNotEmpty()) FilterChip(search.isEmpty(), { search = "" }, { Text(stringResource(R.string.all)) })
-                    settings.searches.forEach { s -> FilterChip(search == s.query, { search = s.query }, { Text(s.name) }) }
+                    if (settings.searches.isNotEmpty()) Choice(search.isEmpty(), R.string.all) { search = "" }
+                    settings.searches.forEach { s -> Choice(search == s.query, s.name) { search = s.query } }
                     ShowDone(settings.agendaDone) { on -> ui.graph.settings.update { it.copy(agendaDone = on) } }
                 }
             }
@@ -256,7 +256,7 @@ fun CalendarScreen(start: LocalDate?, capture: (Capture) -> Unit) {
     var origin by remember { mutableStateOf(Offset.Zero) }
     val scope = rememberCoroutineScope()
 
-    fun weekStart(d: LocalDate) = d.minusDays((if (settings.weekStartsMonday) d.dayOfWeek.value - 1 else d.dayOfWeek.value % 7).toLong())
+    fun weekStart(d: LocalDate) = settings.weekStart(d)
     /** Each month, week or day is one page, counted from a fixed day. */
     fun pageOf(d: LocalDate): Int = when (span) {
         Span.MONTH -> ChronoUnit.MONTHS.between(YearMonth.from(FIRST_DAY), YearMonth.from(d)).toInt()
@@ -347,7 +347,7 @@ private fun rememberDays(first: LocalDate, count: Int): Map<LocalDate, List<Agen
 private fun TaskBox(item: AgendaItem, drag: Drag?, onDrop: () -> Unit) {
     val books by LocalUi.current.graph.notes.notebooks.collectAsState()
     Draggable(item, drag, onDrop) {
-        EntryRow(item.entry, item.ref, agendaNote(item), longPress = false, lines = 2, box = MaterialTheme.colorScheme.surfaceContainer, notebook = books.firstOrNull { it.name == item.ref.notebook })
+        EntryRow(item.entry, item.ref, agendaNote(item), longPress = false, lines = 2, box = MaterialTheme.colorScheme.surfaceContainer, notebook = books.named(item.ref.notebook))
     }
 }
 
@@ -356,9 +356,8 @@ private fun TaskBox(item: AgendaItem, drag: Drag?, onDrop: () -> Unit) {
 private fun MonthPage(day: LocalDate, first: LocalDate, drag: Drag?, onDrop: () -> Unit, jumpTo: LocalDate?, onJumped: () -> Unit, onDay: (LocalDate) -> Unit) {
     val books by LocalUi.current.graph.notes.notebooks.collectAsState()
     val today = LocalDate.now()
-    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
     val month = YearMonth.from(day)
-    val weeks = ((month.atEndOfMonth().toEpochDay() - first.toEpochDay()) / 7 + 1).toInt()
+    val weeks = weeksIn(month, first)
     val days = rememberDays(first, weeks * 7)
     val colors = remember(books) { books.associateBy { it.name } }
     val list = remember(month) { LazyListState() }
@@ -372,7 +371,7 @@ private fun MonthPage(day: LocalDate, first: LocalDate, drag: Drag?, onDrop: () 
     }
     @Composable fun Grid(live: Drag?) = Column(Modifier.padding(horizontal = 8.dp)) {
         Row(Modifier.fillMaxWidth()) {
-            repeat(7) { Text(first.plusDays(it.toLong()).dayOfWeek.getDisplayName(TextStyle.SHORT, locale), Modifier.weight(1f), MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall) }
+            repeat(7) { Text(shortName(first.plusDays(it.toLong()).dayOfWeek), Modifier.weight(1f), MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall) }
         }
         repeat(weeks) { w ->
             Row(Modifier.fillMaxWidth()) {
@@ -407,14 +406,13 @@ private fun MonthPage(day: LocalDate, first: LocalDate, drag: Drag?, onDrop: () 
 private fun WeekPage(first: LocalDate, drag: Drag?, onDrop: () -> Unit, onDay: (LocalDate) -> Unit) = Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
     val days = rememberDays(first, 7)
     val today = LocalDate.now()
-    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
     repeat(7) { d ->
         val date = first.plusDays(d.toLong())
         DropDay(date, drag) {
             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                 Column(Modifier.width(56.dp).clickable { onDay(date) }.padding(top = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     val color = if (date == today) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                    Text(date.dayOfWeek.getDisplayName(TextStyle.SHORT, locale), color = color, style = MaterialTheme.typography.labelMedium)
+                    Text(shortName(date.dayOfWeek), color = color, style = MaterialTheme.typography.labelMedium)
                     Text(date.dayOfMonth.toString(), color = color, style = MaterialTheme.typography.titleLarge)
                 }
                 Column(Modifier.weight(1f).heightIn(min = 56.dp).padding(end = 12.dp), Arrangement.spacedBy(6.dp)) { days.getValue(date).forEach { TaskBox(it, drag, onDrop) } }
@@ -429,9 +427,8 @@ private fun WeekPage(first: LocalDate, drag: Drag?, onDrop: () -> Unit, onDay: (
 @Composable
 private fun MonthPicker(month: YearMonth, onClose: () -> Unit, onPick: (YearMonth) -> Unit) {
     var year by remember { mutableStateOf(month.year) }
-    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
     AlertDialog(
-        onClose, { TextButton(onClose) { Text(stringResource(R.string.cancel)) } },
+        onClose, { Cancel(onClose) },
         title = {
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                 Press(Icons.AutoMirrored.Filled.KeyboardArrowLeft, R.string.earlier) { year-- }
@@ -441,7 +438,7 @@ private fun MonthPicker(month: YearMonth, onClose: () -> Unit, onPick: (YearMont
         },
         text = {
             FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), maxItemsInEachRow = 4) {
-                Month.entries.forEach { m -> FilterChip(month == YearMonth.of(year, m), { onClose(); onPick(YearMonth.of(year, m)) }, { Text(m.getDisplayName(TextStyle.SHORT, locale)) }) }
+                Month.entries.forEach { m -> Choice(month == YearMonth.of(year, m), m.getDisplayName(TextStyle.SHORT, locale())) { onClose(); onPick(YearMonth.of(year, m)) } }
             }
         },
     )
@@ -476,8 +473,8 @@ private fun MonthCell(date: LocalDate, items: List<AgendaItem>, books: Map<Strin
             Text(date.dayOfMonth.toString(), color = if (isToday) colors.onPrimary else if (inMonth) colors.onSurface else colors.outline, style = MaterialTheme.typography.labelLarge)
         }
         val open = items.filter { !it.entry.isDone }
-        open.take(2).forEach { Text(plain(it.entry.title), Modifier.fillMaxWidth(), if (it.isFuture || it.due >= LocalDate.now()) notebookColor(books[it.ref.notebook]?.color()) ?: colors.onSurface else LocalMarks.current.late, maxLines = 1, overflow = TextOverflow.Clip, style = MaterialTheme.typography.labelSmall.copy(fontSize = androidx.compose.ui.unit.TextUnit(9f, androidx.compose.ui.unit.TextUnitType.Sp), lineHeight = androidx.compose.ui.unit.TextUnit(11f, androidx.compose.ui.unit.TextUnitType.Sp))) }
-        if (open.size > 2) Text("+${open.size - 2}", color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall.copy(fontSize = androidx.compose.ui.unit.TextUnit(9f, androidx.compose.ui.unit.TextUnitType.Sp), lineHeight = androidx.compose.ui.unit.TextUnit(10f, androidx.compose.ui.unit.TextUnitType.Sp)))
+        open.take(2).forEach { Text(plain(it.entry.title), Modifier.fillMaxWidth(), if (it.isFuture || it.due >= LocalDate.now()) notebookColor(books[it.ref.notebook]?.color()) ?: colors.onSurface else LocalMarks.current.late, maxLines = 1, overflow = TextOverflow.Clip, style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, lineHeight = 11.sp)) }
+        if (open.size > 2) Text("+${open.size - 2}", color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, lineHeight = 10.sp))
     }
 }
 

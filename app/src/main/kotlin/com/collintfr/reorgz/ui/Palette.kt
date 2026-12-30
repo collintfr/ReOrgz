@@ -20,7 +20,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -56,7 +55,7 @@ private val FIXED = shades()
 private val SHADES = FIXED.notebooks.associate { it.id to it.shade }
 
 private fun full(color: Int) = Color(0xFF000000L or color.toLong())
-private fun Shade.color(dark: Boolean) = Color(0xFF000000L or on(dark).toLong())
+fun Shade.color(dark: Boolean) = full(on(dark))
 
 fun marks(dark: Boolean, phone: Color): Marks = with(FIXED) {
     Marks(
@@ -86,7 +85,7 @@ fun LookSheet(n: Notebook, onClose: () -> Unit) {
     var icon by remember { mutableStateOf(n.icon()) }
     Sheet(stringResource(R.string.color_and_icon), onClose) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            FilterChip(color == null, { color = null }, { Text(stringResource(R.string.no_color)) })
+            Choice(color == null, R.string.no_color) { color = null }
             SHADES.keys.forEach { id ->
                 val name = colorName(id)
                 val shade = notebookColor(id)!!

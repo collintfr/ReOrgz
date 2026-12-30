@@ -3,16 +3,12 @@ package com.collintfr.reorgz.ui
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
@@ -28,11 +24,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.collintfr.orgzly.*
 import com.collintfr.reorgz.core.*
@@ -48,8 +41,10 @@ import com.collintfr.reorgz.work.SyncWorker
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
-private fun moment(millis: Long): String = LocalDateTime.ofInstant(Instant.ofEpochMilli(millis), ZoneId.systemDefault()).let { shortDay(it.toLocalDate()) + ", " + Notifications.clock(it) }
+private fun moment(millis: Long): String = shortTime(LocalDateTime.ofInstant(Instant.ofEpochMilli(millis), ZoneId.systemDefault()))
 
 @Composable
 fun healthText(h: Health?): String = when {
@@ -59,7 +54,6 @@ fun healthText(h: Health?): String = when {
         (if (h.lastFailure == Failure.SIGN_IN || h.lastFailure == Failure.SETUP) "" else " " + stringResource(R.string.next_try, moment(h.nextTry))) + (if (h.detail.isBlank()) "" else "\n" + h.detail)
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SyncScreen() {
     val ui = LocalUi.current
@@ -67,14 +61,13 @@ fun SyncScreen() {
     val settings by ui.graph.settings.flow.collectAsState()
     val running by ui.graph.syncer.running.collectAsState()
     ColumnPage(stringResource(R.string.sync)) {
-        val anyOn = settings.webDav.on || settings.git.on || settings.syncthing.on
-        if (!anyOn) Text(stringResource(R.string.sync_off)) else Button({ ui.run { ui.graph.syncer.run(Trigger.YOU) } }, Modifier.fillMaxWidth(), enabled = running == null) { Text(stringResource(if (running == null) R.string.sync_now else R.string.syncing)) }
+        if (!settings.syncs) Text(stringResource(R.string.sync_off)) else WideButton(if (running == null) R.string.sync_now else R.string.syncing, running == null) { ui.sync() }
         if (running != null) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 8.dp))
         if (data.deletesWaiting > 0) Card(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
             Column(Modifier.padding(14.dp), Arrangement.spacedBy(8.dp)) {
                 Text(pluralStringResource(R.plurals.deletes_waiting, data.deletesWaiting, data.deletesWaiting))
                 Hint(R.string.deletes_hint)
-                OutlinedButton({ ui.graph.syncData.update { it.copy(deletesAllowed = true) }; ui.run { ui.graph.syncer.run(Trigger.YOU) } }) { Text(stringResource(R.string.allow_deletes)) }
+                OutlinedButton({ ui.graph.syncData.update { it.copy(deletesAllowed = true) }; ui.sync() }) { Text(stringResource(R.string.allow_deletes)) }
             }
         }
         if (data.conflicts.isNotEmpty()) {
@@ -85,9 +78,9 @@ fun SyncScreen() {
         Heading(R.string.sync_ways)
         SyncWays()
         Heading(R.string.sync_often)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Chips {
             listOf(0, 15, 30, 60, 240).forEach { m ->
-                FilterChip(settings.syncMinutes == m, { ui.graph.settings.update { it.copy(syncMinutes = m) }; SyncWorker.schedule(ui.context, m) }, { Text(if (m == 0) stringResource(R.string.only_me) else if (m < 60) stringResource(R.string.minutes, m) else pluralStringResource(R.plurals.hours, m / 60, m / 60)) })
+                Choice(settings.syncMinutes == m, if (m == 0) stringResource(R.string.only_me) else if (m < 60) stringResource(R.string.minutes, m) else pluralStringResource(R.plurals.hours, m / 60, m / 60)) { ui.graph.settings.update { it.copy(syncMinutes = m) }; SyncWorker.schedule(ui.context, m) }
             }
         }
         Hint(R.string.sync_wait_hint)
@@ -139,18 +132,17 @@ fun WebDavScreen() {
         Field(R.string.password, password, if (old) R.string.keep_secret else null, secret = true) { password = it }
         Field(R.string.certificate, s.certificate, R.string.certificate_hint, lines = 3, mono = true) { s = s.copy(certificate = it) }
         TestButton { ui.graph.webDav.test(s, password.ifEmpty { ui.graph.secrets[Secrets.WEBDAV] }) }
-        Button({
+        WideButton(R.string.save_settings, !s.on || s.url.isNotBlank(), modifier = Modifier.padding(top = 12.dp)) {
             if (password.isNotEmpty()) ui.graph.secrets[Secrets.WEBDAV] = password
             // A new address starts with no shared history, so nothing gets deleted by mistake.
             if (s.url != ui.graph.settings.value.webDav.url) ui.graph.syncData.update { it.copy(shared = emptyMap()) }
             ui.graph.syncData.update { it.copy(health = it.health - Service.WEBDAV) }
             ui.graph.settings.update { it.copy(webDav = s) }
-            ui.back(); ui.run { ui.graph.syncer.run(Trigger.YOU, Service.WEBDAV) }
-        }, Modifier.fillMaxWidth().padding(top = 12.dp), enabled = !s.on || s.url.isNotBlank()) { Text(stringResource(R.string.save_settings)) }
+            ui.back(); ui.sync(Service.WEBDAV)
+        }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun GitScreen() {
     val ui = LocalUi.current
@@ -158,7 +150,6 @@ fun GitScreen() {
     var token by remember { mutableStateOf("") }
     var key by remember { mutableStateOf(ui.graph.secrets[Secrets.GIT_KEY]) }
     var branches by remember { mutableStateOf(emptyList<String>()) }
-    val clipboard = LocalClipboardManager.current
     val oldToken = remember { ui.graph.secrets.has(Secrets.GIT_TOKEN) }
     fun save() {
         if (token.isNotEmpty()) ui.graph.secrets[Secrets.GIT_TOKEN] = token
@@ -176,8 +167,8 @@ fun GitScreen() {
             if (line == null) OutlinedButton({ key = Git.newKey(); ui.graph.secrets[Secrets.GIT_KEY] = key }) { Text(stringResource(R.string.create_key)) }
             else {
                 Hint(R.string.ssh_key_hint)
-                SelectionContainer { Text(line, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)) }
-                TextButton({ clipboard.setText(AnnotatedString(line)); ui.say(R.string.copied) }) { Text(stringResource(R.string.copy_key)) }
+                SelectionContainer { Text(line, style = MaterialTheme.typography.bodySmall.mono()) }
+                TextButton({ copy(ui, line); ui.say(R.string.copied) }) { Text(stringResource(R.string.copy_key)) }
             }
             if (s.knownHosts.isNotEmpty()) TextButton({ s = s.copy(knownHosts = emptyMap()) }) { Text(stringResource(R.string.forget_server)) }
         } else {
@@ -185,13 +176,13 @@ fun GitScreen() {
             Field(R.string.token, token, if (oldToken) R.string.keep_secret else R.string.token_hint, secret = true) { token = it }
         }
         Field(R.string.branch, s.branch, R.string.branch_hint) { s = s.copy(branch = it.trim()) }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { branches.forEach { b -> FilterChip(s.branch == b, { s = s.copy(branch = b) }, { Text(b) }) } }
+        Chips { branches.forEach { b -> Choice(s.branch == b, b) { s = s.copy(branch = b) } } }
         TestButton { save(); branches = ui.graph.git.branches() }
         Heading(R.string.author)
         Hint(R.string.author_hint)
         Field(R.string.name, s.authorName) { s = s.copy(authorName = it) }
         Field(R.string.email, s.authorEmail) { s = s.copy(authorEmail = it) }
-        Button({ save(); ui.back(); ui.run { ui.graph.syncer.run(Trigger.YOU, Service.GIT) } }, Modifier.fillMaxWidth().padding(top = 12.dp), enabled = !s.on || s.url.isNotBlank() && s.branch.isNotBlank()) { Text(stringResource(R.string.save_settings)) }
+        WideButton(R.string.save_settings, !s.on || s.url.isNotBlank() && s.branch.isNotBlank(), modifier = Modifier.padding(top = 12.dp)) { save(); ui.back(); ui.sync(Service.GIT) }
     }
 }
 
@@ -213,8 +204,8 @@ fun SyncthingScreen() {
         Hint(R.string.syncthing_key_hint)
         Field(R.string.api_key, key, if (old) R.string.keep_secret else null, secret = true) { key = it }
         Field(R.string.address, s.url) { s = s.copy(url = it.trim()) }
-        TestButton { save(); ui.graph.syncthing.let { t -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { t.status(rescan = false) } } }
-        Button({ save(); ui.back(); ui.run { ui.graph.syncer.run(Trigger.YOU, Service.SYNCTHING) } }, Modifier.fillMaxWidth().padding(top = 12.dp)) { Text(stringResource(R.string.save_settings)) }
+        TestButton { save(); withContext(Dispatchers.IO) { ui.graph.syncthing.status(rescan = false) } }
+        WideButton(R.string.save_settings, modifier = Modifier.padding(top = 12.dp)) { save(); ui.back(); ui.sync(Service.SYNCTHING) }
     }
 }
 
@@ -228,7 +219,7 @@ fun ConflictScreen(key: String) {
     var choices by remember { mutableStateOf(emptyMap<String, Keep>()) }
     ColumnPage(stringResource(R.string.choose_version)) {
         if (pending == null) return@ColumnPage Text(stringResource(R.string.conflict_gone))
-        val mine = books.firstOrNull { it.name == pending.notebook }?.doc?.text().orEmpty()
+        val mine = books.named(pending.notebook)?.doc?.text().orEmpty()
         val parts = remember(pending, mine) { merge(pending.base, mine, pending.theirs).conflicts }
         Text(stringResource(R.string.conflict_about, pending.notebook))
         parts.forEach { c ->
@@ -239,8 +230,8 @@ fun ConflictScreen(key: String) {
                     @Composable
                     fun Version(label: Int, text: String, keep: Keep) = OutlinedCard({ choices = choices + (c.id to keep) }, Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(10.dp)) {
-                            FilterChip(choices[c.id] == keep, { choices = choices + (c.id to keep) }, { Text(stringResource(label)) })
-                            if (text.isNotEmpty()) Text(text.trimEnd(), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
+                            Choice(choices[c.id] == keep, label) { choices = choices + (c.id to keep) }
+                            if (text.isNotEmpty()) Text(text.trimEnd(), style = MaterialTheme.typography.bodySmall.mono())
                         }
                     }
                     val gone = stringResource(R.string.deleted_text)
@@ -250,12 +241,12 @@ fun ConflictScreen(key: String) {
                 }
             }
         }
-        Button({
+        WideButton(R.string.save_choices, parts.all { it.id in choices }) {
             ui.run {
                 if (ui.graph.merging.settle(ui.graph.notes, pending, choices)) { ui.back(); ui.say(R.string.conflict_settled); ui.graph.syncer.run(Trigger.YOU, pending.service) }
                 else ui.say(R.string.conflict_changed)
             }
-        }, Modifier.fillMaxWidth(), enabled = parts.all { it.id in choices }) { Text(stringResource(R.string.save_choices)) }
+        }
     }
 }
 
@@ -270,7 +261,7 @@ fun HistoryScreen(notebook: String) {
     LaunchedEffect(notebook) { versions = runCatching { ui.graph.git.history(notebook) }.getOrDefault(emptyList()) }
     LaunchedEffect(open) { text = null; open?.let { text = runCatching { ui.graph.git.textAt(notebook, it.id) }.getOrNull().orEmpty() } }
     if (asking && text != null) Ask(stringResource(R.string.restore_title), stringResource(R.string.restore_text), R.string.restore_version, { asking = false }) {
-        ui.run { ui.graph.notes.edit { mapOf(notebook to com.collintfr.orgzly.Document.parse(text!!)) }; ui.back(); ui.sayWithUndo(R.string.version_restored) }
+        ui.run { ui.graph.notes.edit { mapOf(notebook to Document.parse(text!!)) }; ui.back(); ui.sayWithUndo(R.string.version_restored) }
     }
     Page(stringResource(R.string.history_of, notebook)) { space ->
         LazyColumn(Modifier.fillMaxSize().padding(space)) {
@@ -281,7 +272,7 @@ fun HistoryScreen(notebook: String) {
                 ListItem({ Text(moment(v.time)) }, Modifier.clickable { open = if (open == v) null else v }, supportingContent = { Text("${v.author}: ${v.message}") })
                 if (open == v) Column(Modifier.padding(horizontal = 16.dp)) {
                     Hint(R.string.history_diff_hint)
-                    text?.let { old -> DiffView(books.firstOrNull { it.name == notebook }?.doc?.text().orEmpty(), old); OutlinedButton({ asking = true }) { Text(stringResource(R.string.restore_version)) } }
+                    text?.let { old -> DiffView(books.named(notebook)?.doc?.text().orEmpty(), old); OutlinedButton({ asking = true }) { Text(stringResource(R.string.restore_version)) } }
                 }
             }
         }

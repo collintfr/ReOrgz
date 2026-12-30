@@ -24,6 +24,7 @@ val ORG: OrgNames = orgNames()
 fun thingName(id: String): String = id.replaceFirstChar(Char::uppercaseChar)
 
 val EntryRef.title: String get() = path.last()
+val EntryRef.isArchived: Boolean get() = notebook.endsWith(ORG.archiveEnding)
 val Chat.openCards: List<Card> get() = cards.filter { it.status == CardStatus.OPEN }
 val Card.change: Change? get() = (asks as? Asks.Edit)?.v1
 val Card.task: TaskChange? get() = (asks as? Asks.Task)?.v1

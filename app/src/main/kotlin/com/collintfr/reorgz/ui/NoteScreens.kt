@@ -18,8 +18,6 @@ import kotlinx.coroutines.sync.Mutex
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -66,9 +64,6 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
@@ -148,15 +143,14 @@ private fun NotebookRow(n: Notebook, hasArchive: Boolean) {
         },
         trailingContent = {
             Press(Icons.Default.MoreVert, R.string.more_actions) { menu = true }
-            DropdownMenu(menu, { menu = false }) {
-                fun pick(block: () -> Unit): () -> Unit = { menu = false; block() }
-                DropdownMenuItem({ Text(stringResource(R.string.color_and_icon)) }, pick { ask = "look" })
-                DropdownMenuItem({ Text(stringResource(R.string.edit_org_text)) }, pick { ui.go(Place.Editor(n.name)) })
-                if (hasArchive) DropdownMenuItem({ Text(stringResource(R.string.open_archive)) }, pick { ui.go(Place.Outline(n.name + ORG.archiveEnding)) })
-                if (ui.graph.settings.value.git.on) DropdownMenuItem({ Text(stringResource(R.string.history)) }, pick { ui.go(Place.History(n.name)) })
-                if (old) DropdownMenuItem({ Text(stringResource(R.string.convert_utf8)) }, pick { ui.go(Place.Encoding(n.name)) })
-                DropdownMenuItem({ Text(stringResource(R.string.rename)) }, pick { ask = "rename" })
-                DropdownMenuItem({ Text(stringResource(R.string.delete)) }, pick { ask = "delete" })
+            Menu(menu, { menu = false }) {
+                Item(R.string.color_and_icon) { ask = "look" }
+                Item(R.string.edit_org_text) { ui.go(Place.Editor(n.name)) }
+                if (hasArchive) Item(R.string.open_archive) { ui.go(Place.Outline(n.name + ORG.archiveEnding)) }
+                if (ui.graph.settings.value.git.on) Item(R.string.history) { ui.go(Place.History(n.name)) }
+                if (old) Item(R.string.convert_utf8) { ui.go(Place.Encoding(n.name)) }
+                Item(R.string.rename) { ask = "rename" }
+                Item(R.string.delete) { ask = "delete" }
             }
         },
     )
@@ -166,7 +160,7 @@ private fun NotebookRow(n: Notebook, hasArchive: Boolean) {
 fun OutlineScreen(name: String, capture: (Capture) -> Unit) {
     val ui = LocalUi.current
     val books by ui.graph.notes.notebooks.collectAsState()
-    val n = books.firstOrNull { it.name == name }
+    val n = books.named(name)
     var closed by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var chosen by remember { mutableStateOf(emptySet<EntryRef>()) }
     var moving by remember { mutableStateOf(false) }
@@ -184,7 +178,7 @@ fun OutlineScreen(name: String, capture: (Capture) -> Unit) {
         // Start with the lower levels closed in a long notebook.
         if (doc != null && !ready) { ready = true; if (entries.size > 40) closed = entries.indices.filter { entries[it].level == 1 && ends[it] > it + 1 }.map { refs[it].handle() } }
     }
-    val archive = books.firstOrNull { it.name == name + ORG.archiveEnding }
+    val archive = books.named(name + ORG.archiveEnding)
     val title = n?.let { if (it.isArchive()) stringResource(R.string.archive_of, it.label().removeSuffix(ORG.archiveEnding).removeSuffix(".org")) else it.label() } ?: name
     // Another app can delete a chosen note.
     val picked = remember(refs, chosen) { refs.filter { it in chosen } }
@@ -196,13 +190,13 @@ fun OutlineScreen(name: String, capture: (Capture) -> Unit) {
             closed = closed.toSet().let { old -> next.filterKeys { it.handle() in old }.values.map { it.handle() } }
             chosen = chosen.mapNotNull { next[it] }.toSet()
             // A note that moves into a closed heading must stay in view.
-            if (way == Way.IN) closed = closed - chosen.map { r -> ui.graph.notes.notebooks.value.let { findEntry(it, r) }?.let { f -> f.notebook.doc.parentOf(f.index)?.let { p -> f.notebook.entryRef(p).handle() } }.orEmpty() }.toSet()
+            if (way == Way.IN) closed = closed - chosen.map { r -> ui.graph.notes.find(r)?.let { f -> f.notebook.doc.parentOf(f.index)?.let { p -> f.notebook.entryRef(p).handle() } }.orEmpty() }.toSet()
         }
     }
     // Forget chosen notes that are gone. The lock waits for a move to finish, because the notes change before the selection does.
     LaunchedEffect(refs) {
         arrows.withLock {
-            val live = ui.graph.notes.notebooks.value.firstOrNull { it.name == name }
+            val live = ui.graph.notes.notebook(name)
             chosen = chosen.filter { live?.find(it) != null }.toSet()
             if (chosen.isEmpty()) moving = false
         }
@@ -302,17 +296,12 @@ private fun SwipeRow(n: Notebook, inside: Int, ref: EntryRef, color: Color, enab
     val ui = LocalUi.current
     var at by remember(ref) { mutableFloatStateOf(0f) }
     var width by remember { mutableIntStateOf(0) }
-    fun act(deletes: Boolean) = ui.run {
-        val done = if (deletes) R.string.deleted else if (n.isArchive()) R.string.restored else R.string.archived
-        if (deletes) ui.graph.actions.delete(ref) else if (n.isArchive()) ui.graph.actions.restore(ref) else ui.graph.actions.archive(ref)
-        ui.offerUndo(ui.text(done) + if (inside == 0) "" else ", " + ui.context.resources.getQuantityString(R.plurals.with_notes_inside, inside, inside))
-    }
     // The part that moves can't also measure the drag, so the whole row does.
     Box(
         Modifier.fillMaxWidth().clipToBounds().onSizeChanged { width = it.width }
             .draggable(rememberDraggableState { move -> at += move }, Orientation.Horizontal, enabled, onDragStopped = {
                 val end = at
-                if (width > 0 && abs(end) > width / 3f) { animate(end, if (end > 0) width.toFloat() else -width.toFloat(), animationSpec = tween(120)) { x, _ -> at = x }; act(end > 0) }
+                if (width > 0 && abs(end) > width / 3f) { animate(end, if (end > 0) width.toFloat() else -width.toFloat(), animationSpec = tween(120)) { x, _ -> at = x }; if (end > 0) ui.delete(ref, inside) else ui.archive(ref, inside) }
                 // The row goes back in place, in case the file can't be saved.
                 animate(at, 0f) { x, _ -> at = x }
             }),
@@ -334,11 +323,10 @@ private fun SwipeRow(n: Notebook, inside: Int, ref: EntryRef, color: Color, enab
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun States(entry: Entry, onPick: (String?) -> Unit) = FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-    FilterChip(entry.state == null, { onPick(null) }, { Text(stringResource(R.string.plain_note)) })
-    entry.keywords.all.forEach { s -> FilterChip(entry.state == s, { onPick(s) }, { Text(stateName(s)) }) }
+fun States(entry: Entry, onPick: (String?) -> Unit) = Chips {
+    Choice(entry.state == null, R.string.plain_note) { onPick(null) }
+    entry.keywords.all.forEach { s -> Choice(entry.state == s, stateName(s)) { onPick(s) } }
 }
 
 @Composable
@@ -376,7 +364,7 @@ private val BOX = Regex("""^(\s*)([-+]|\d+[.)])\s+\[([ Xx-])]\s?(.*)$""")
 private fun Body(entry: Entry, from: String, onToggle: (Int) -> Unit) = Column {
     splitLines(entry.body).map { it.trimEnd('\n', '\r') }.dropLastWhile { it.isBlank() }.forEachIndexed { i, line ->
         val box = BOX.find(line)
-        if (box == null) Text(rich(line, from), style = if (line.trimStart().startsWith("|") || line.trimStart().startsWith("#+")) MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace) else MaterialTheme.typography.bodyLarge)
+        if (box == null) Text(rich(line, from), style = if (line.trimStart().startsWith("|") || line.trimStart().startsWith("#+")) MaterialTheme.typography.bodyMedium.mono() else MaterialTheme.typography.bodyLarge)
         else {
             val on = box.groupValues[3] in listOf("X", "x")
             Row(Modifier.fillMaxWidth().clickable { onToggle(i) }.padding(start = (box.groupValues[1].length * 6).dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -387,13 +375,11 @@ private fun Body(entry: Entry, from: String, onToggle: (Int) -> Unit) = Column {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun NoteScreen(start: EntryRef) {
+fun NoteScreen(ref: EntryRef) {
     val ui = LocalUi.current
     val books by ui.graph.notes.notebooks.collectAsState()
     val loaded by ui.graph.notes.loaded.collectAsState()
-    val ref = start
     val found = remember(books, ref) { findEntry(books, ref) }
     var panel by remember { mutableStateOf<Panel?>(null) }
     var editing by rememberSaveable { mutableStateOf(false) }
@@ -411,14 +397,12 @@ fun NoteScreen(start: EntryRef) {
     ColumnPage(found.notebook.label(), actions = {
         if (!editing) Press(Icons.Default.Edit, R.string.edit) { editing = true }
         Press(Icons.Default.MoreVert, R.string.more_actions) { menu = true }
-        DropdownMenu(menu, { menu = false }) {
-            fun pick(block: () -> Unit): () -> Unit = { menu = false; block() }
-            DropdownMenuItem({ Text(stringResource(R.string.edit_org_text)) }, pick { ui.go(Place.Editor(ref.notebook, ref)) })
-            DropdownMenuItem({ Text(stringResource(R.string.move)) }, pick { panel = Panel.MOVE })
-            DropdownMenuItem({ Text(stringResource(R.string.show_in_notebook)) }, pick { ui.go(Place.Outline(ref.notebook)) })
-            if (found.notebook.isArchive()) DropdownMenuItem({ Text(stringResource(R.string.restore)) }, pick { ui.back(); ui.run { ui.graph.actions.restore(ref); ui.sayWithUndo(R.string.restored) } })
-            else DropdownMenuItem({ Text(stringResource(R.string.archive)) }, pick { ui.back(); ui.run { ui.graph.actions.archive(ref); ui.sayWithUndo(R.string.archived) } })
-            DropdownMenuItem({ Text(stringResource(R.string.delete)) }, pick { deleting = true })
+        Menu(menu, { menu = false }) {
+            Item(R.string.edit_org_text) { ui.go(Place.Editor(ref.notebook, ref)) }
+            Item(R.string.move) { panel = Panel.MOVE }
+            Item(R.string.show_in_notebook) { ui.go(Place.Outline(ref.notebook)) }
+            Item(if (ref.isArchived) R.string.restore else R.string.archive) { ui.back(); ui.archive(ref) }
+            Item(R.string.delete) { deleting = true }
         }
     }) {
         if (ref.path.size > 1) Hint(ref.path.dropLast(1).joinToString(" › ") { plain(it) })
@@ -429,23 +413,24 @@ fun NoteScreen(start: EntryRef) {
             Field(R.string.text, text, lines = 6) { text = it }
             Row2 {
                 Button({ editing = false; ui.run { follow(ui.graph.actions.change(ref) { old -> old.withTitle(title.trim()).let { if (text == e.text) it else it.withText(text) } }) } }, enabled = title.isNotBlank()) { Text(stringResource(R.string.save_note)) }
-                TextButton({ editing = false }) { Text(stringResource(R.string.cancel)) }
+                Cancel { editing = false }
             }
         } else Text(rich(e.title, ref.notebook), Modifier.fillMaxWidth().clickable { editing = true }.padding(vertical = 8.dp), style = MaterialTheme.typography.headlineSmall)
 
-        States(e) { s -> ui.run { ui.graph.actions.setState(ref, s)?.let { next -> follow(next); val after = ui.graph.notes.notebooks.value.let { findEntry(it, next) }?.entry; if (s != null && e.keywords.isDoneState(s) && after?.isDone == false) (after.deadline ?: after.scheduled)?.let { ui.sayWithUndo(R.string.done_next_date, shortDay(it.date)) } } } }
-        FlowRow(Modifier.padding(vertical = 4.dp), Arrangement.spacedBy(8.dp)) {
-            if (e.scheduled == null && e.deadline == null) AssistChip({ panel = Panel.WHEN }, { Text(stringResource(R.string.set_dates)) }, leadingIcon = { Icon(Icons.Default.Event, null, Modifier.size(18.dp)) })
+        States(e) { s -> ui.run { ui.graph.actions.setState(ref, s)?.let { next -> follow(next); val after = ui.graph.notes.find(next)?.entry; if (s != null && e.keywords.isDoneState(s) && after?.isDone == false) (after.deadline ?: after.scheduled)?.let { ui.sayWithUndo(R.string.done_next_date, shortDay(it.date)) } } } }
+        Chips(Modifier.padding(vertical = 4.dp)) {
+            if (e.scheduled == null && e.deadline == null) Offer(stringResource(R.string.set_dates), Icons.Default.Event) { panel = Panel.WHEN }
             listOfNotNull(e.scheduled?.let { it to R.string.starts_when }, e.deadline?.let { it to R.string.due_when }).forEach { (s, label) ->
-                AssistChip({ panel = Panel.WHEN }, { Text(stringResource(label, listOfNotNull(shortDay(s.date), s.time?.let { com.collintfr.reorgz.alarm.Notifications.clock(s.date.atTime(it)) }, s.repeater?.let { repeatText(it).lowercase() }).joinToString(", "))) }, leadingIcon = { Icon(Icons.Default.Event, null, Modifier.size(18.dp)) })
+                Offer(stringResource(label, stampText(s)), Icons.Default.Event) { panel = Panel.WHEN }
             }
-            AssistChip({ panel = Panel.ALARM }, { Text(stringResource(if (ORG.alarm in e.tags) R.string.alarm_on else R.string.set_alarm)) }, leadingIcon = { Icon(Icons.Default.Alarm, null, Modifier.size(18.dp), if (ORG.alarm in e.tags) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) })
-            AssistChip({ panel = Panel.TAGS }, { Text(e.tags.joinToString(", ").ifEmpty { stringResource(R.string.set_tags) }) }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.Label, null, Modifier.size(18.dp)) })
+            val rings = ORG.alarm in e.tags
+            Offer(stringResource(if (rings) R.string.alarm_on else R.string.set_alarm), Icons.Default.Alarm, if (rings) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) { panel = Panel.ALARM }
+            Offer(e.tags.joinToString(", ").ifEmpty { stringResource(R.string.set_tags) }, Icons.AutoMirrored.Filled.Label) { panel = Panel.TAGS }
             var pickPriority by remember { mutableStateOf(false) }
             AssistChip({ pickPriority = true }, {
-                Text(e.priority?.let { stringResource(R.string.priority_is, it.toString()) } ?: stringResource(R.string.priority))
-                DropdownMenu(pickPriority, { pickPriority = false }) {
-                    (listOf(null) + listOf("A", "B", "C")).forEach { p -> DropdownMenuItem({ Text(p ?: stringResource(R.string.none)) }, { pickPriority = false; ui.run { ui.graph.actions.change(ref) { it.withPriority(p) } } }) }
+                Text(e.priority?.let { stringResource(R.string.priority_is, it) } ?: stringResource(R.string.priority))
+                Menu(pickPriority, { pickPriority = false }) {
+                    listOf(null, "A", "B", "C").forEach { p -> Item(p ?: stringResource(R.string.none)) { ui.run { ui.graph.actions.change(ref) { it.withPriority(p) } } } }
                 }
             })
         }
@@ -471,7 +456,6 @@ fun NoteScreen(start: EntryRef) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CaptureSheet(start: Capture, onClose: () -> Unit) {
     val ui = LocalUi.current
@@ -499,15 +483,15 @@ fun CaptureSheet(start: Capture, onClose: () -> Unit) {
         OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth().focusRequester(focus), label = { Text(stringResource(R.string.title)) })
         LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
         OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.text)) }, minLines = 2, maxLines = 8)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(isTask, { isTask = !isTask }, { Text(stringResource(R.string.task)) })
+        Chips {
+            Choice(isTask, R.string.task) { isTask = !isTask }
             val date = draft.scheduled ?: draft.deadline
-            FilterChip(date != null, { panel = Panel.WHEN }, { Text(date?.let { shortDay(it.date) } ?: stringResource(R.string.set_dates)) })
-            FilterChip(draft.tags.isNotEmpty(), { panel = Panel.TAGS }, { Text(draft.tags.joinToString(", ").ifEmpty { stringResource(R.string.set_tags) }) })
-            val label = books.firstOrNull { it.name == notebook }?.label() ?: notebook.removeSuffix(".org")
-            FilterChip(false, { panel = Panel.MOVE }, { Text(stringResource(R.string.save_in, listOfNotNull(label, parent?.let { plain(it.title) }).joinToString(" › "))) })
+            Choice(date != null, date?.let { shortDay(it.date) } ?: stringResource(R.string.set_dates)) { panel = Panel.WHEN }
+            Choice(draft.tags.isNotEmpty(), draft.tags.joinToString(", ").ifEmpty { stringResource(R.string.set_tags) }) { panel = Panel.TAGS }
+            val label = books.named(notebook)?.label() ?: notebook.removeSuffix(".org")
+            Choice(false, stringResource(R.string.save_in, listOfNotNull(label, parent?.let { plain(it.title) }).joinToString(" › "))) { panel = Panel.MOVE }
         }
-        Button({
+        WideButton(R.string.save_note, title.isNotBlank()) {
             onClose()
             ui.run {
                 val made = ui.graph.actions.add(notebook, parent) { k ->
@@ -516,11 +500,10 @@ fun CaptureSheet(start: Capture, onClose: () -> Unit) {
                 ui.graph.actions.useTags(draft.tags)
                 ui.sayWithUndo(if (made == null) R.string.not_saved else R.string.note_saved)
             }
-        }, Modifier.fillMaxWidth(), enabled = title.isNotBlank()) { Text(stringResource(R.string.save_note)) }
+        }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SearchScreen(start: String) {
     val ui = LocalUi.current
@@ -536,12 +519,12 @@ fun SearchScreen(start: String) {
             item {
                 Column(Modifier.padding(horizontal = 16.dp)) {
                     OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.search_label)) }, singleLine = true)
-                    FlowRow(Modifier.padding(vertical = 8.dp), Arrangement.spacedBy(8.dp)) {
+                    Chips(Modifier.padding(vertical = 8.dp)) {
                         settings.searches.forEach { s ->
-                            FilterChip(text == s.query, { text = s.query }, { Text(s.name) })
+                            Choice(text == s.query, s.name) { text = s.query }
                         }
-                        if (text.isNotBlank() && settings.searches.none { it.query == text }) AssistChip({ saving = true }, { Text(stringResource(R.string.save_search)) })
-                        if (settings.searches.any { it.query == text }) AssistChip({ ui.graph.settings.update { it.copy(searches = it.searches.filter { s -> s.query != text }) } }, { Text(stringResource(R.string.delete_search)) })
+                        if (text.isNotBlank() && settings.searches.none { it.query == text }) Offer(R.string.save_search) { saving = true }
+                        if (settings.searches.any { it.query == text }) Offer(R.string.delete_search) { ui.graph.settings.update { it.copy(searches = it.searches.filter { s -> s.query != text }) } }
                     }
                     if (text.isBlank()) {
                         Heading(R.string.search_examples)

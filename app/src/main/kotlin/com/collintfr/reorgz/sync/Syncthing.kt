@@ -66,7 +66,7 @@ class Syncthing(
         val devices = connections.values.count { it.at("connected").words == "true" }
         val id = match.at("id").words ?: return SyncthingStatus("", 0, devices, folderFound = false)
         if (rescan) request("rest/db/scan", id, post = true)
-        val s = get("rest/db/status", id)
+        val s = get("rest/db/status", id) as JsonObject
         val (all, need) = listOf("globalBytes", "needBytes").map { s.at(it).words?.toDoubleOrNull() ?: 0.0 }
         return SyncthingStatus(s.at("state").words.orEmpty(), if (all <= 0) 100 else ((all - need) * 100 / all).toInt(), devices, folderFound = true)
     }

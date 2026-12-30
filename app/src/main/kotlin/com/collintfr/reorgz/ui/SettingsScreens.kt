@@ -1,5 +1,6 @@
 package com.collintfr.reorgz.ui
 
+import android.annotation.SuppressLint
 import android.app.AlarmManager
 import android.app.NotificationManager
 import android.content.Context
@@ -14,33 +15,20 @@ import androidx.compose.ui.res.pluralStringResource
 import com.collintfr.orgzly.*
 import com.collintfr.reorgz.core.*
 import com.collintfr.reorgz.data.*
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.collintfr.reorgz.data.PickedFolder
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -52,16 +40,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
-import com.collintfr.reorgz.agent.LinkFailure
 import com.collintfr.reorgz.camera.CodeReader
 import com.collintfr.reorgz.R
 import com.collintfr.reorgz.alarm.Notifications
 import com.collintfr.reorgz.data.AppSettings
 import com.collintfr.reorgz.data.Secrets
 import com.collintfr.reorgz.data.ThemeMode
-import java.io.File
 import java.time.LocalDate
 import java.time.LocalTime
 
@@ -79,7 +64,7 @@ fun FolderChoice() {
     val folder = remember(settings.folder) { ui.graph.folder }
     if (folder != null) {
         Text(folder.path?.path ?: Uri.decode(settings.folder.substringAfterLast('/')), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall)
-        if (missing) Text(stringResource(R.string.check_files), color = MaterialTheme.colorScheme.error)
+        if (missing) Trouble(R.string.check_files)
         else Hint(pluralStringResource(R.plurals.org_files_here, books.size, books.size))
     }
     val label = stringResource(if (folder == null) R.string.choose_folder else R.string.change_folder)
@@ -94,7 +79,6 @@ fun FolderScreen() = ColumnPage(stringResource(R.string.notebooks_folder)) { Fol
 @Composable
 private fun Link(title: Int, about: String, onClick: () -> Unit) = ListItem({ Text(stringResource(title)) }, Modifier.clickable(onClick = onClick), supportingContent = { Text(about) })
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen() {
     val ui = LocalUi.current
@@ -114,15 +98,15 @@ fun SettingsScreen() {
         Link(R.string.setup_again, stringResource(R.string.setup_about)) { ui.go(Place.Setup) }
 
         Heading(R.string.look)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(ThemeMode.SYSTEM to R.string.theme_system, ThemeMode.LIGHT to R.string.theme_light, ThemeMode.DARK to R.string.theme_dark).forEach { (t, name) -> FilterChip(s.theme == t, { change { it.copy(theme = t) } }, { Text(stringResource(name)) }) }
+        Chips {
+            listOf(ThemeMode.SYSTEM to R.string.theme_system, ThemeMode.LIGHT to R.string.theme_light, ThemeMode.DARK to R.string.theme_dark).forEach { (t, name) -> Choice(s.theme == t, name) { change { it.copy(theme = t) } } }
         }
         Toggle(R.string.phone_colors, s.phoneColors, R.string.phone_colors_hint) { v -> change { it.copy(phoneColors = v) } }
         Toggle(R.string.pure_black, s.pureBlack, R.string.pure_black_hint) { v -> change { it.copy(pureBlack = v) } }
 
         Heading(R.string.agenda)
         Stepper(s.agendaDays, 1..60, pluralStringResource(R.plurals.days, s.agendaDays, s.agendaDays)) { v -> change { it.copy(agendaDays = v) } }
-        Text(stringResource(R.string.coming_up), style = MaterialTheme.typography.titleSmall)
+        Label(R.string.coming_up)
         Hint(R.string.coming_hint)
         Stepper(s.comingDays, 0..90, if (s.comingDays == 0) stringResource(R.string.off) else pluralStringResource(R.plurals.days, s.comingDays, s.comingDays)) { v -> change { it.copy(comingDays = v) } }
         Toggle(R.string.show_text, s.showText, R.string.show_text_hint) { v -> change { it.copy(showText = v) } }
@@ -130,10 +114,12 @@ fun SettingsScreen() {
 
         Heading(R.string.new_notes)
         var inbox by remember { mutableStateOf(s.inbox) }
-        Field(R.string.inbox, inbox, R.string.inbox_hint) { v -> inbox = v; com.collintfr.reorgz.data.NoteActions.fileName(v)?.let { n -> change { it.copy(inbox = n) } } }
-        Hint(stringResource(R.string.about_app, ui.context.packageManager.getPackageInfo(ui.context.packageName, 0).versionName.orEmpty()), Modifier.padding(top = 24.dp))
+        Field(R.string.inbox, inbox, R.string.inbox_hint) { v -> inbox = v; NoteActions.fileName(v)?.let { n -> change { it.copy(inbox = n) } } }
+        Hint(stringResource(R.string.about_app, ui.graph.updater.current), Modifier.padding(top = 24.dp))
     }
 }
+
+private fun noticeSettings(context: Context) = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
 
 /** Phone settings that can stop alarms. */
 @Composable
@@ -141,15 +127,15 @@ fun PhoneChecks(always: Boolean = false) {
     val ui = LocalUi.current
     val c = ui.context
     var version by remember { mutableStateOf(0) }
-    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { version++; onPauseOrDispose { } }
+    LifecycleResumeEffect(Unit) { version++; onPauseOrDispose { } }
     val app = Uri.parse("package:${c.packageName}")
     val checks = remember(version) {
         buildList {
-            if (!c.getSystemService(NotificationManager::class.java).areNotificationsEnabled()) add(R.string.check_notices to Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, c.packageName))
+            if (!c.getSystemService(NotificationManager::class.java).areNotificationsEnabled()) add(R.string.check_notices to noticeSettings(c))
             if (!c.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()) add(R.string.check_exact to Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, app))
             if (Build.VERSION.SDK_INT >= 34 && !c.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()) add(R.string.check_full to Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, app))
             c.getSystemService(AudioManager::class.java).let { if (it.getStreamVolume(AudioManager.STREAM_ALARM) * 4 < it.getStreamMaxVolume(AudioManager.STREAM_ALARM)) add(R.string.check_volume to Intent(Settings.ACTION_SOUND_SETTINGS)) }
-            @android.annotation.SuppressLint("BatteryLife")
+            @SuppressLint("BatteryLife")
             if (!c.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(c.packageName)) add(R.string.check_battery to Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, app))
         }
     }
@@ -164,17 +150,15 @@ fun PhoneChecks(always: Boolean = false) {
 @Composable
 fun styleName(s: NotifyStyle): String = stringResource(when (s) { NotifyStyle.SILENT -> R.string.style_silent; NotifyStyle.STANDARD -> R.string.style_standard; NotifyStyle.PERSISTENT -> R.string.style_persistent; NotifyStyle.NAG -> R.string.style_nag; NotifyStyle.ALARM -> R.string.style_alarm })
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun StylePicker(value: NotifyStyle, onChange: (NotifyStyle) -> Unit) = FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { NotifyStyle.entries.forEach { s -> FilterChip(value == s, { onChange(s) }, { Text(styleName(s)) }) } }
+fun StylePicker(value: NotifyStyle, onChange: (NotifyStyle) -> Unit) = Chips { NotifyStyle.entries.forEach { s -> Choice(value == s, styleName(s)) { onChange(s) } } }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ReminderScreen() {
     val ui = LocalUi.current
     val all by ui.graph.settings.flow.collectAsState()
     val s = all.reminders
-    fun change(block: (ReminderSettings) -> ReminderSettings) { ui.graph.settings.update { it.copy(reminders = block(it.reminders)) } }
+    fun change(block: (ReminderSettings) -> ReminderSettings) = ui.graph.settings.updateReminders(block)
     var picking by remember { mutableStateOf("") }
     var adding by remember { mutableStateOf(false) }
     when (picking) {
@@ -193,35 +177,31 @@ fun ReminderScreen() {
         Heading(R.string.how_early)
         LeadPicker(s.leadMinutes) { v -> change { it.copy(leadMinutes = v) } }
         Heading(R.string.no_time)
-        Row2 { Text(stringResource(R.string.no_time_text), Modifier.weight(1f)); AssistChip({ picking = "day" }, { Text(time(s.allDayTime)) }) }
+        Row2 { Text(stringResource(R.string.no_time_text), Modifier.weight(1f)); Offer(time(s.allDayTime)) { picking = "day" } }
 
         Heading(R.string.rules)
         Hint(R.string.rules_hint)
         s.rules.forEach { r ->
-            ListItem(
-                { Text(if (r.tag.isNotEmpty()) stringResource(R.string.rule_tag, r.tag) else stringResource(R.string.rule_notebook, r.notebook)) },
-                supportingContent = { Text(styleName(r.style) + " · " + r.leadMinutes.map { leadName(it) }.joinToString(", ")) },
-                trailingContent = { Press(Icons.Default.Delete, R.string.delete) { change { it.copy(rules = it.rules - r) } } },
-            )
+            val name = if (r.tag.isNotEmpty()) stringResource(R.string.rule_tag, r.tag) else stringResource(R.string.rule_notebook, r.notebook)
+            SavedRow(name, styleName(r.style) + " · " + r.leadMinutes.map { leadName(it) }.joinToString(", ")) { change { it.copy(rules = it.rules - r) } }
         }
         OutlinedButton({ adding = true }) { Text(stringResource(R.string.add_rule)) }
 
         Heading(R.string.morning_summary)
         Toggle(R.string.show_summary, s.summary != null, R.string.summary_hint) { v -> change { it.copy(summary = if (v) LocalTime.of(8, 0) else null) } }
-        s.summary?.let { at -> AssistChip({ picking = "summary" }, { Text(time(at)) }) }
+        s.summary?.let { at -> Offer(time(at)) { picking = "summary" } }
 
         Heading(R.string.alarms)
-        Text(stringResource(R.string.sound), style = MaterialTheme.typography.titleSmall)
+        Label(R.string.sound)
         SoundPicker(s.sound) { v -> change { it.copy(sound = v) } }
-        Text(stringResource(R.string.snooze), style = MaterialTheme.typography.titleSmall)
+        Label(R.string.snooze)
         Stepper(s.snoozeMinutes, 1..60, stringResource(R.string.minutes, s.snoozeMinutes)) { v -> change { it.copy(snoozeMinutes = v) } }
-        Text(stringResource(R.string.repeat_reminder), style = MaterialTheme.typography.titleSmall)
+        Label(R.string.repeat_reminder)
         Stepper(s.nagMinutes, 1..120, stringResource(R.string.minutes, s.nagMinutes)) { v -> change { it.copy(nagMinutes = v) } }
-        TextButton({ ui.context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ui.context.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }) { Text(stringResource(R.string.phone_notice_settings)) }
+        TextButton({ ui.context.startActivity(noticeSettings(ui.context).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }) { Text(stringResource(R.string.phone_notice_settings)) }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RuleSheet(onClose: () -> Unit, onSave: (NotifyRule) -> Unit) {
     val ui = LocalUi.current
@@ -231,21 +211,19 @@ private fun RuleSheet(onClose: () -> Unit, onSave: (NotifyRule) -> Unit) {
     var style by remember { mutableStateOf(NotifyStyle.STANDARD) }
     var lead by remember { mutableStateOf(listOf(0)) }
     Sheet(stringResource(R.string.add_rule), onClose) {
-        Row2 { FilterChip(byTag, { byTag = true; name = "" }, { Text(stringResource(R.string.by_tag)) }); FilterChip(!byTag, { byTag = false; name = "" }, { Text(stringResource(R.string.by_notebook)) }) }
+        Row2 { Choice(byTag, R.string.by_tag) { byTag = true; name = "" }; Choice(!byTag, R.string.by_notebook) { byTag = false; name = "" } }
         if (byTag) Field(R.string.tag, name) { name = it.trim().trim(':') }
-        else FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { books.filterNot { it.isArchive() }.forEach { n -> FilterChip(name == n.name.removeSuffix(".org"), { name = n.name.removeSuffix(".org") }, { Text(n.label()) }) } }
+        else Chips { books.filterNot { it.isArchive() }.forEach { n -> Choice(name == n.name.removeSuffix(".org"), n.label()) { name = n.name.removeSuffix(".org") } } }
         StylePicker(style) { style = it }
         LeadPicker(lead) { lead = it }
-        Button({ onSave(NotifyRule(if (byTag) name else "", if (byTag) "" else name, style, lead)) }, Modifier.fillMaxWidth(), enabled = name.isNotBlank()) { Text(stringResource(R.string.save_rule)) }
+        WideButton(R.string.save_rule, name.isNotBlank()) { onSave(NotifyRule(if (byTag) name else "", if (byTag) "" else name, style, lead)) }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ThoughtySetupScreen() = ColumnPage(stringResource(R.string.thoughty_settings)) { ThoughtyParts(all = true) }
 
 /** How Thoughty works. The server keeps this. What sets up the model is only in the server's own settings. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ThoughtyWorkScreen() {
     val ui = LocalUi.current
@@ -266,10 +244,10 @@ fun ThoughtyWorkScreen() {
         Hint(R.string.hidden_hint)
         // A hidden notebook that isn't on this phone shows too, so that you can see and change it.
         val names = books.filterNot { it.isArchive() }.map { it.name }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Chips {
             (names + (s.hiddenNotebooks - names.toSet())).forEach { n ->
                 val isHidden = n in s.hiddenNotebooks
-                FilterChip(isHidden, { change(s.copy(hiddenNotebooks = if (isHidden) s.hiddenNotebooks - n else s.hiddenNotebooks + n)) }, { Text(n.removeSuffix(".org")) })
+                Choice(isHidden, n.removeSuffix(".org")) { change(s.copy(hiddenNotebooks = if (isHidden) s.hiddenNotebooks - n else s.hiddenNotebooks + n)) }
             }
         }
 
@@ -285,7 +263,7 @@ fun ThoughtyWorkScreen() {
         Heading(R.string.thoughty_reminders)
         Hint(R.string.thoughty_reminders_hint)
         Stepper(s.remindersPerDay, 0..20, stringResource(R.string.per_day, s.remindersPerDay)) { change(s.copy(remindersPerDay = it)) }
-        Text(stringResource(R.string.quiet_hours), style = MaterialTheme.typography.titleSmall)
+        Label(R.string.quiet_hours)
         Stepper(s.quietFromHour, 0..23, stringResource(R.string.from_time, clock(s.quietFromHour))) { change(s.copy(quietFromHour = it)) }
         Stepper(s.quietToHour, 0..23, stringResource(R.string.to_time, clock(s.quietToHour))) { change(s.copy(quietToHour = it)) }
 
@@ -302,7 +280,7 @@ fun ThoughtyWorkScreen() {
         Button({
             saving = true
             ui.run {
-                try { ui.graph.thoughty.act(Act.ChangeSettings(s)); if (draft == s) draft = null; ui.say(R.string.settings_saved) } catch (e: LinkFailure) { ui.tell(ui.graph.explain(e)) } finally { saving = false }
+                try { ui.ask { ui.graph.thoughty.act(Act.ChangeSettings(s)); if (draft == s) draft = null; ui.say(R.string.settings_saved) } } finally { saving = false }
             }
         }, Modifier.padding(top = 20.dp, bottom = 72.dp), enabled = !saving && draft != null && draft != now) { Text(stringResource(R.string.save_settings)) }
     }
@@ -337,7 +315,7 @@ fun ColumnScope.ThoughtyParts(all: Boolean) {
     if (settings.server.isNotBlank()) {
         Text(settings.server, style = MaterialTheme.typography.titleMedium)
         val words = problem?.let { ui.graph.explain(it) }
-        if (words == null) Hint(R.string.server_connected) else Text(words, color = MaterialTheme.colorScheme.error)
+        if (words == null) Hint(R.string.server_connected) else Trouble(words)
         OutlinedButton({ leaving = true }) { Text(stringResource(R.string.disconnect)) }
         if (link.state.settings != null) {
             Heading(R.string.behavior)
@@ -353,10 +331,10 @@ fun ColumnScope.ThoughtyParts(all: Boolean) {
         OutlinedButton({
             working = true; trouble = ""
             ui.run {
-                try { ui.graph.thoughty.connect(Pairing(address, token)); ui.say(R.string.server_connected) } catch (e: LinkFailure) { trouble = ui.graph.explain(e) } finally { working = false }
+                try { ui.ask({ trouble = it }) { ui.graph.thoughty.connect(Pairing(address, token)); ui.say(R.string.server_connected) } } finally { working = false }
             }
         }, enabled = !working && address.isNotBlank() && token.isNotBlank()) { Text(stringResource(R.string.connect)) }
-        if (trouble.isNotEmpty()) Text(trouble, color = MaterialTheme.colorScheme.error)
+        if (trouble.isNotEmpty()) Trouble(trouble)
     }
     if (!settings.git.on) {
         Heading(R.string.server_needs_git)
@@ -364,7 +342,7 @@ fun ColumnScope.ThoughtyParts(all: Boolean) {
         OutlinedButton({
             working = true
             ui.run {
-                val isDone = settings.server.isNotBlank() && try { ui.graph.thoughty.setUpGit() } catch (e: LinkFailure) { ui.tell(ui.graph.explain(e)); false }
+                val isDone = settings.server.isNotBlank() && ui.ask { ui.graph.thoughty.setUpGit() } == true
                 working = false
                 if (!isDone) ui.go(Place.GitSetup)
             }
@@ -374,7 +352,7 @@ fun ColumnScope.ThoughtyParts(all: Boolean) {
     if (old.isNotEmpty()) {
         Heading(R.string.old_settings)
         Hint(R.string.old_settings_hint)
-        Text(old, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
+        Text(old, style = MaterialTheme.typography.bodySmall.mono())
         Row2 {
             OutlinedButton({ copy(ui, old) }) { Text(stringResource(R.string.copy)) }
             TextButton({ ui.graph.settings.update { it.copy(thoughty = defaultThoughty().copy(voiceUrl = it.thoughty.voiceUrl, voiceModel = it.thoughty.voiceModel)) } }) { Text(stringResource(R.string.old_settings_forget)) }
@@ -402,7 +380,7 @@ fun ScanServerScreen() {
     val main = remember { ui.context.mainExecutor }
     LaunchedEffect(found) {
         val pairing = found ?: return@LaunchedEffect
-        try { ui.graph.thoughty.connect(pairing); ui.back(); ui.say(R.string.server_connected) } catch (e: LinkFailure) { trouble = ui.graph.explain(e) }
+        ui.ask({ trouble = it }) { ui.graph.thoughty.connect(pairing); ui.back(); ui.say(R.string.server_connected) }
     }
     Page(stringResource(R.string.scan_server)) { space ->
         Column(Modifier.fillMaxSize().padding(space).padding(16.dp)) {
@@ -413,7 +391,7 @@ fun ScanServerScreen() {
             } else {
                 Text(pairing.url, style = MaterialTheme.typography.titleMedium)
                 if (trouble.isEmpty()) Hint(R.string.server_connecting) else {
-                    Text(trouble, color = MaterialTheme.colorScheme.error)
+                    Trouble(trouble)
                     OutlinedButton({ found = null; trouble = "" }) { Text(stringResource(R.string.scan_again)) }
                 }
             }
@@ -429,7 +407,7 @@ fun StopWaysScreen() {
         Hint(R.string.stop_ways_hint)
         val settings by ui.graph.settings.flow.collectAsState()
         val ways = settings.reminders.waysOut
-        fun change(next: WaysOut) { ui.graph.settings.update { it.copy(reminders = it.reminders.copy(waysOut = next)) } }
+        fun change(next: WaysOut) { ui.graph.settings.updateReminders { it.copy(waysOut = next) } }
         Heading(R.string.ways_out)
         Hint(R.string.ways_out_hint)
         Toggle(R.string.stop_slider, ways.slider) { change(ways.copy(slider = it)) }
@@ -438,10 +416,10 @@ fun StopWaysScreen() {
         Toggle(R.string.stop_reason, ways.reason) { change(ways.copy(reason = it)) }
         if (ways.reason) Stepper(ways.reasonWords, 30..500, pluralStringResource(R.plurals.words, ways.reasonWords, ways.reasonWords), 10) { change(ways.copy(reasonWords = it)) }
         Heading(R.string.codes)
-        data.codes.forEach { c -> ListItem({ Text(c.name) }, supportingContent = { Text(c.value, maxLines = 1) }, trailingContent = { Press(Icons.Default.Delete, R.string.delete) { ui.graph.alarms.deleteCode(c.name) } }) }
+        data.codes.forEach { c -> SavedRow(c.name, c.value, lines = 1) { ui.graph.alarms.deleteCode(c.name) } }
         OutlinedButton({ ui.go(Place.Learn(code = true)) }) { Text(stringResource(R.string.add_code)) }
         Heading(R.string.items)
-        data.items.forEach { i -> ListItem({ Text(i.name) }, supportingContent = { Text(i.words.joinToString(" "), maxLines = 1) }, trailingContent = { Press(Icons.Default.Delete, R.string.delete) { ui.graph.alarms.deleteItem(i.name) } }) }
+        data.items.forEach { i -> SavedRow(i.name, i.words.joinToString(" "), lines = 1) { ui.graph.alarms.deleteItem(i.name) } }
         OutlinedButton({ ui.go(Place.Learn(code = false)) }) { Text(stringResource(R.string.add_item)) }
     }
 }
