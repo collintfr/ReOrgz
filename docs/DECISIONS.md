@@ -1309,3 +1309,33 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **Other option:** Move email without asking, and show what moved. This is less work for you, but you would find mistakes late.
 - **To change it later:** Easy
 - **Status:** Approved
+
+## The cleanup of the code
+
+You asked for less code of our own, no repeated code, and code that is easy to read.
+
+### 154. More work goes to well-known libraries
+
+- **Choice:** In Rust, libraries now do small jobs that we wrote by hand: lists (`itertools`, `indexmap`), names of choices (`strum`), errors (`thiserror`), reading JSON with gaps (`serde_with`), color maths (`palette`), locks (`parking_lot`) and the folder for settings (`etcetera`). In the app, OkHttp's own `okhttp-tls` trusts the certificate that you add for WebDAV, Okio checks downloads, and the SSH library writes the line with your public key.
+- **Why:** You asked for this. Many people use and test these libraries.
+- **What stays our own:** The org parser, the merge, the way dates print and the comparison of lines stay, because their results must not change. So do the words in email folder names and the link to Proton Mail Bridge. The libraries for these are old, or don't fit.
+- **What goes:** Six entries in the list of versions that nothing used.
+- **Other option:** Keep the code by hand and have fewer libraries to update.
+- **To change it later:** Easy
+- **Status:** Waiting for your approval
+
+### 155. Screens share one set of parts
+
+- **Choice:** Choices, small buttons, menus, wide buttons, labels, errors and cards with a switch each have one definition in `ui/Base.kt`. Notes, sync and the server also share the code that several places repeated.
+- **Why:** You asked for this. A change to a part now reaches every screen.
+- **Other option:** Keep each screen on its own. Then the same fix needs many edits.
+- **To change it later:** Easy
+- **Status:** Waiting for your approval
+
+### 156. Two small changes that you can notice
+
+- **Choice:** When you set an alarm, the choice of date now shows the time the way your phone does, such as "9:00 PM". Before, it always showed "21:00". Also, server setup now looks for your Tailscale address in the same way as `check`.
+- **Why:** The rest of the app already did this, so these two places were mistakes.
+- **Other option:** Keep both as they were.
+- **To change it later:** Easy
+- **Status:** Waiting for your approval
