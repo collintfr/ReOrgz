@@ -88,33 +88,39 @@ private fun ImageProxy.upright(): Bitmap {
 
 private val ImageProxy.millis get() = imageInfo.timestamp / 1_000_000
 
-/** Finds a common object, such as a toothbrush. */
-class ObjectReader(private val context: Context, private val category: String, private val onSight: (Sighting) -> Unit, private val onProblem: () -> Unit) : FrameReader {
-    private var detector: ObjectDetector? = null
-    private val confirmation = Confirmation.ofThing()
+/** Looks for things in each picture, until one of them can't be read. */
+abstract class SightReader(private val onSight: (Sighting) -> Unit, private val onProblem: () -> Unit) : FrameReader {
     private var failed = false
 
-    override fun analyze(image: ImageProxy) = image.use { frame ->
+    /** Returns null if the frame holds no picture. */
+    protected abstract fun look(frame: ImageProxy): Sighting?
+
+    override fun analyze(image: ImageProxy): Unit = image.use { frame ->
         if (failed) return
-        try {
-            val engine = detector ?: ObjectDetector.createFromOptions(
-                context,
-                ObjectDetector.ObjectDetectorOptions.builder()
-                    .setBaseOptions(BaseOptions.builder().setModelAssetPath("efficientdet-lite0.tflite").setDelegate(Delegate.CPU).build())
-                    .setRunningMode(RunningMode.IMAGE).setCategoryAllowlist(listOf(category)).setScoreThreshold(leastConfidence()).build(),
-            ).also { detector = it }
-            val picture = frame.upright()
-            val input = BitmapImageBuilder(picture).build()
-            val best = engine.detect(input).detections().mapNotNull { d -> d.categories().filter { it.categoryName() == category }.maxOfOrNull { it.score() }?.let { d to it } }.maxByOrNull { it.second }
-            val box = best?.first?.boundingBox()?.let { RectF(it.left / picture.width, it.top / picture.height, it.right / picture.width, it.bottom / picture.height) }
-            val done = confirmation.observe(best?.second, frame.millis)
-            input.close()
-            picture.recycle()
-            onSight(Sighting(box, confirmation.progress(), if (done) setOf(category) else emptySet(), done))
-        } catch (_: Exception) {
-            failed = true
-            onProblem()
-        }
+        try { look(frame)?.let(onSight) } catch (_: Exception) { failed = true; onProblem() }
+    }
+}
+
+/** Finds a common object, such as a toothbrush. */
+class ObjectReader(private val context: Context, private val category: String, onSight: (Sighting) -> Unit, onProblem: () -> Unit) : SightReader(onSight, onProblem) {
+    private var detector: ObjectDetector? = null
+    private val confirmation = Confirmation.ofThing()
+
+    override fun look(frame: ImageProxy): Sighting? {
+        val engine = detector ?: ObjectDetector.createFromOptions(
+            context,
+            ObjectDetector.ObjectDetectorOptions.builder()
+                .setBaseOptions(BaseOptions.builder().setModelAssetPath("efficientdet-lite0.tflite").setDelegate(Delegate.CPU).build())
+                .setRunningMode(RunningMode.IMAGE).setCategoryAllowlist(listOf(category)).setScoreThreshold(leastConfidence()).build(),
+        ).also { detector = it }
+        val picture = frame.upright()
+        val input = BitmapImageBuilder(picture).build()
+        val best = engine.detect(input).detections().mapNotNull { d -> d.categories().filter { it.categoryName() == category }.maxOfOrNull { it.score() }?.let { d to it } }.maxByOrNull { it.second }
+        val box = best?.first?.boundingBox()?.let { RectF(it.left / picture.width, it.top / picture.height, it.right / picture.width, it.bottom / picture.height) }
+        val done = confirmation.observe(best?.second, frame.millis)
+        input.close()
+        picture.recycle()
+        return Sighting(box, confirmation.progress(), if (done) setOf(category) else emptySet(), done)
     }
 
     override fun close() { detector?.close(); detector = null }
@@ -127,37 +133,30 @@ private class Words : AutoCloseable {
 }
 
 /** Finds the user's own items by the words on their labels, in any order. */
-class ItemReader(private val items: Map<String, List<String>>, private val onSight: (Sighting) -> Unit, private val onProblem: () -> Unit) : FrameReader {
+class ItemReader(private val items: Map<String, List<String>>, onSight: (Sighting) -> Unit, onProblem: () -> Unit) : SightReader(onSight, onProblem) {
     private var words: Words? = null
     private val confirmations = items.mapValues { Confirmation.ofLabel() }
     private val found = mutableSetOf<String>()
-    private var failed = false
 
     @OptIn(ExperimentalGetImage::class)
-    override fun analyze(image: ImageProxy) = image.use { frame ->
-        if (failed) return
-        try {
-            val media = frame.image ?: return
-            val rotation = frame.imageInfo.rotationDegrees
-            val lines = (words ?: Words().also { words = it }).read(InputImage.fromMediaImage(media, rotation))
-            val seen = labelWords(lines.map { it.text })
-            val (width, height) = if (rotation % 180 == 0) frame.width to frame.height else frame.height to frame.width
-            var box: RectF? = null
-            var best = 0f
-            items.filterKeys { it !in found }.forEach { (name, keywords) ->
-                val verdict = checkLabel(keywords, seen)
-                if (box == null && verdict.matched.isNotEmpty()) {
-                    val hits = lines.filter { l -> labelWords(listOf(l.text)).any { t -> verdict.matched.any { labelMatches(it, listOf(t)) } } }.mapNotNull { it.boundingBox }
-                    if (hits.isNotEmpty()) box = RectF(hits.minOf { it.left } / width.toFloat(), hits.minOf { it.top } / height.toFloat(), hits.maxOf { it.right } / width.toFloat(), hits.maxOf { it.bottom } / height.toFloat())
-                }
-                val confirmation = confirmations.getValue(name)
-                if (confirmation.observe(if (verdict.verified) 1f else null, frame.millis)) found += name else best = maxOf(best, confirmation.progress())
+    override fun look(frame: ImageProxy): Sighting? {
+        val media = frame.image ?: return null
+        val rotation = frame.imageInfo.rotationDegrees
+        val lines = (words ?: Words().also { words = it }).read(InputImage.fromMediaImage(media, rotation))
+        val seen = labelWords(lines.map { it.text })
+        val (width, height) = if (rotation % 180 == 0) frame.width to frame.height else frame.height to frame.width
+        var box: RectF? = null
+        var best = 0f
+        items.filterKeys { it !in found }.forEach { (name, keywords) ->
+            val verdict = checkLabel(keywords, seen)
+            if (box == null && verdict.matched.isNotEmpty()) {
+                val hits = lines.filter { l -> labelWords(listOf(l.text)).any { t -> verdict.matched.any { labelMatches(it, listOf(t)) } } }.mapNotNull { it.boundingBox }
+                if (hits.isNotEmpty()) box = RectF(hits.minOf { it.left } / width.toFloat(), hits.minOf { it.top } / height.toFloat(), hits.maxOf { it.right } / width.toFloat(), hits.maxOf { it.bottom } / height.toFloat())
             }
-            onSight(Sighting(box, (found.size + best) / items.size.coerceAtLeast(1), found.toSet(), found.size == items.size))
-        } catch (_: Exception) {
-            failed = true
-            onProblem()
+            val confirmation = confirmations.getValue(name)
+            if (confirmation.observe(if (verdict.verified) 1f else null, frame.millis)) found += name else best = maxOf(best, confirmation.progress())
         }
+        return Sighting(box, (found.size + best) / items.size.coerceAtLeast(1), found.toSet(), found.size == items.size)
     }
 
     override fun close() { words?.close(); words = null }

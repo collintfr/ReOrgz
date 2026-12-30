@@ -15,6 +15,7 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequest
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
@@ -26,10 +27,17 @@ import com.collintfr.reorgz.agent.LinkFailure
 import com.collintfr.reorgz.alarm.TimerReceiver
 import com.collintfr.reorgz.app
 import com.collintfr.reorgz.widget.Widgets
+import java.time.Duration
 import java.time.LocalDateTime
 import java.time.LocalTime
-import java.time.ZoneId
-import java.util.concurrent.TimeUnit
+
+/** Runs a worker again and again, or stops it if [every] is null. */
+inline fun <reified W : CoroutineWorker> repeatWork(
+    context: Context, name: String, every: Duration?, policy: ExistingPeriodicWorkPolicy, set: PeriodicWorkRequest.Builder.() -> Unit = {},
+) {
+    val work = WorkManager.getInstance(context)
+    if (every == null) work.cancelUniqueWork(name) else work.enqueueUniquePeriodicWork(name, policy, PeriodicWorkRequestBuilder<W>(every).apply(set).build())
+}
 
 class SyncWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result {
@@ -43,15 +51,13 @@ class SyncWorker(context: Context, parameters: WorkerParameters) : CoroutineWork
         private const val TRIGGER = "trigger"
 
         fun schedule(context: Context, minutes: Int) {
-            val work = WorkManager.getInstance(context)
-            if (minutes <= 0) work.cancelUniqueWork("sync") else work.enqueueUniquePeriodicWork(
-                "sync", ExistingPeriodicWorkPolicy.UPDATE, PeriodicWorkRequestBuilder<SyncWorker>(minutes.coerceAtLeast(15).toLong(), TimeUnit.MINUTES).build(),
-            )
+            val every = if (minutes <= 0) null else Duration.ofMinutes(minutes.coerceAtLeast(15).toLong())
+            repeatWork<SyncWorker>(context, "sync", every, ExistingPeriodicWorkPolicy.UPDATE)
         }
 
         private fun once(context: Context, name: String, trigger: Trigger, delay: Long) = WorkManager.getInstance(context).enqueueUniqueWork(
             name, ExistingWorkPolicy.REPLACE,
-            OneTimeWorkRequestBuilder<SyncWorker>().setInitialDelay(delay, TimeUnit.MILLISECONDS).setInputData(workDataOf(TRIGGER to trigger.name)).build(),
+            OneTimeWorkRequestBuilder<SyncWorker>().setInitialDelay(Duration.ofMillis(delay)).setInputData(workDataOf(TRIGGER to trigger.name)).build(),
         )
 
         fun afterEdit(context: Context) { if (context.app.graph.syncer.anyOn) once(context, "sync-edit", Trigger.EDIT, 8_000) }
@@ -116,7 +122,7 @@ class Timers(private val context: Context, private val graph: Graph) {
             now.toLocalDate().plusDays(1).atStartOfDay(),
         ).min()
         val intent = PendingIntent.getBroadcast(context, 3, Intent(context, TimerReceiver::class.java), PendingIntent.FLAG_IMMUTABLE)
-        val at = maxOf(next, now.plusSeconds(1)).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val at = maxOf(next, now.plusSeconds(1)).millis()
         context.getSystemService(AlarmManager::class.java).setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent)
     }
 

@@ -4,6 +4,8 @@ import com.collintfr.orgzly.Document
 import com.collintfr.reorgz.core.*
 import com.collintfr.reorgz.data.NoteActions
 import com.collintfr.reorgz.data.Notes
+import com.collintfr.reorgz.data.ask
+import com.collintfr.reorgz.data.named
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -21,7 +23,7 @@ class Calendars(private val http: OkHttpClient, private val notes: Notes) : Sync
 
     /** The text behind a link. */
     private suspend fun get(link: String): String = withContext(Dispatchers.IO) {
-        http.newCall(Request.Builder().url(link).build()).execute().use { r ->
+        http.ask(Request.Builder().url(link).build()) { r ->
             if (!r.isSuccessful) throw SyncFailure(if (r.code in listOf(401, 403, 404, 410)) Failure.SETUP else Failure.SERVER, "HTTP ${r.code}")
             // A larger answer is surely not a calendar.
             val source = r.body.source()
@@ -50,7 +52,7 @@ class Calendars(private val http: OkHttpClient, private val notes: Notes) : Sync
                 val text = get(link)
                 notes.access {
                     isOwn = true
-                    val now = notebooks.firstOrNull { it.name == book.name }
+                    val now = notebooks.named(book.name)
                     // The user may have changed the name or the color in the meantime.
                     if (now != null && calendarLink(now) == link) write(book.name, filled(now.doc, text).text())
                 }

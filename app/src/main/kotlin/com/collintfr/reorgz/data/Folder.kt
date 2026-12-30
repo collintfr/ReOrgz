@@ -16,6 +16,7 @@ import android.provider.DocumentsContract.Document.COLUMN_MIME_TYPE
 import android.provider.DocumentsContract.Document.COLUMN_SIZE
 import android.provider.DocumentsContract.Document.MIME_TYPE_DIR
 import android.util.Log
+import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
@@ -40,6 +41,9 @@ interface Folder {
     /** Calls [changed] after another app changes a file. */
     fun watch(changed: () -> Unit): AutoCloseable
 }
+
+/** Every folder around a file, from the outside in: "a" and "a/b" for "a/b/c.org". */
+fun foldersOf(name: String): List<String> = name.split('/').dropLast(1).runningReduce { a, b -> "$a/$b" }
 
 /** A folder that the app can use directly. The app uses it only in tests. */
 class PlainFolder(private val root: File) : Folder {
@@ -145,7 +149,7 @@ class PickedFolder(private val context: Context, private val tree: Uri, private 
 
     private fun create(name: String): String {
         var parent = top
-        name.split('/').dropLast(1).runningReduce { a, b -> "$a/$b" }.forEach { parent = ids[it] ?: make(it, MIME_TYPE_DIR, parent) }
+        foldersOf(name).forEach { parent = ids[it] ?: make(it, MIME_TYPE_DIR, parent) }
         return make(name, "application/octet-stream", parent)
     }
 
@@ -220,12 +224,14 @@ class Unfinished(val name: String, val wanted: ByteArray?, val other: ByteArray?
         return listOfNotNull(wanted, other).any { it.size >= current.size && current.indices.all { i -> it[i] == current[i] } }
     }
 
-    fun save(file: File) = file.writeSafely(java.io.ByteArrayOutputStream().also { bytes ->
+    fun save(file: File) {
+        val bytes = ByteArrayOutputStream()
         DataOutputStream(bytes).use { out ->
             out.writeUTF(name)
             for (b in listOf(wanted, other)) { out.writeInt(b?.size ?: -1); b?.let(out::write) }
         }
-    }.toByteArray())
+        file.writeSafely(bytes.toByteArray())
+    }
 
     companion object {
         fun load(file: File): Unfinished? = runCatching {

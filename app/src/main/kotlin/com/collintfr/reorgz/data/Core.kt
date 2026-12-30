@@ -15,6 +15,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonEncoder
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.ZoneId
 
 /** The tags and settings in org files that mean something to the app. */
 val ORG: OrgNames = orgNames()
@@ -31,6 +32,11 @@ val Card.mail: MailChange? get() = (asks as? Asks.Mail)?.v1
 val Card.question: String? get() = (asks as? Asks.Question)?.text
 
 val Keywords.all: List<String> get() = todo + done
+fun List<Notebook>.named(name: String?): Notebook? = firstOrNull { it.name == name }
+
+/** The moment for the phone's local time, as Android counts it. */
+fun LocalDateTime.millis(): Long = atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+
 /** When it starts. A date without a time starts at midnight. */
 val Timestamp.start: LocalDateTime get() = date.atTime(time ?: LocalTime.MIDNIGHT)
 

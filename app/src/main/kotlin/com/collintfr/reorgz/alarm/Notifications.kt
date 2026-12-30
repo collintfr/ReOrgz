@@ -14,7 +14,6 @@ import com.collintfr.reorgz.R
 import com.collintfr.orgzly.*
 import com.collintfr.reorgz.core.*
 import com.collintfr.reorgz.data.*
-import com.collintfr.reorgz.data.Store
 import com.collintfr.reorgz.sync.Service
 import com.collintfr.reorgz.ui.MainActivity
 import java.time.LocalDate
@@ -23,6 +22,8 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
 object Notifications {
+    /** The newest details replace those of an older intent. */
+    const val LATEST = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
     const val RINGING_ID = 1
     private const val SUMMARY_ID = 2
     private const val THOUGHTY_ID = 3
@@ -81,16 +82,21 @@ object Notifications {
 
     private fun base(context: Context, channel: String) = NotificationCompat.Builder(context, channel).setSmallIcon(R.drawable.ic_mark)
 
+    private fun NotificationCompat.Builder.setLongText(text: String) = setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
+
     private fun open(context: Context, code: Int, fill: Intent.() -> Unit): PendingIntent = PendingIntent.getActivity(
-        context, code, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP).apply(fill),
-        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        context, code, MainActivity.intent(context).apply(fill),
+        LATEST,
     )
+
+    private fun openScreen(context: Context, code: Int, screen: String) = open(context, code) { putExtra(MainActivity.SCREEN, screen) }
+    private fun openNote(context: Context, ring: Ring) = open(context, ring.key().hashCode()) { putExtra(MainActivity.OPEN, ring.ref.handle()) }
 
     fun action(context: Context, action: String, key: String = "", ref: EntryRef? = null): PendingIntent = PendingIntent.getBroadcast(
         context, (action + key).hashCode(),
         Intent(context, ActionReceiver::class.java).setAction(action).putExtra(ActionReceiver.KEY, key)
             .apply { ref?.let { putExtra(ActionReceiver.REF, Store.json.encodeToString(EntryRefJson, it)) } },
-        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        LATEST,
     )
 
     fun show(context: Context, ring: Ring) {
@@ -103,7 +109,7 @@ object Notifications {
         }
         val sticky = ring.style == NotifyStyle.PERSISTENT || ring.style == NotifyStyle.NAG
         val n = base(context, channel).setContentTitle(ring.ref.title).setContentText(whenText(context, ring))
-            .setContentIntent(open(context, ring.key().hashCode()) { putExtra(MainActivity.OPEN, ring.ref.handle()) })
+            .setContentIntent(openNote(context, ring))
             .setAutoCancel(!sticky).setOngoing(sticky).setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setDeleteIntent(action(context, ActionReceiver.SEEN, ring.key()))
         if (ring.hasTask) n.addAction(0, context.getString(R.string.mark_done), action(context, ActionReceiver.DONE, ring.key(), ring.ref))
@@ -118,12 +124,12 @@ object Notifications {
     fun missed(context: Context, ring: Ring) = post(
         context, ring.key(), 0,
         base(context, STANDARD).setContentTitle(context.getString(R.string.missed_alarm, ring.ref.title)).setContentText(whenText(context, ring))
-            .setContentIntent(open(context, ring.key().hashCode()) { putExtra(MainActivity.OPEN, ring.ref.handle()) }).setAutoCancel(true).build(),
+            .setContentIntent(openNote(context, ring)).setAutoCancel(true).build(),
     )
 
     fun ringing(context: Context, ring: Ring?): Notification {
         val screen = PendingIntent.getActivity(
-            context, 1, Intent(context, RingActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            context, 1, Intent(context, RingActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), LATEST,
         )
         val n = base(context, ALARM).setContentTitle(ring?.ref?.title ?: context.getString(R.string.app_name)).setCategory(NotificationCompat.CATEGORY_ALARM)
             .setOngoing(true).setContentIntent(screen).setFullScreenIntent(screen, true).setPriority(NotificationCompat.PRIORITY_MAX)
@@ -140,12 +146,12 @@ object Notifications {
         context, null, SUMMARY_ID,
         base(context, SUMMARY).setContentTitle(title).setContentText(lines.firstOrNull())
             .setStyle(NotificationCompat.InboxStyle().also { s -> lines.take(7).forEach { s.addLine(it) } })
-            .setContentIntent(open(context, SUMMARY_ID) { putExtra(MainActivity.SCREEN, MainActivity.AGENDA) }).setAutoCancel(true).build(),
+            .setContentIntent(openScreen(context, SUMMARY_ID, MainActivity.AGENDA)).setAutoCancel(true).build(),
     )
 
     fun thoughty(context: Context, text: String, chat: String?, id: Int = THOUGHTY_ID, title: String = context.getString(R.string.thoughty)) = post(
         context, "thoughty", id,
-        base(context, THOUGHTY).setContentTitle(title).setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
+        base(context, THOUGHTY).setContentTitle(title).setLongText(text)
             .setContentIntent(open(context, id) { putExtra(MainActivity.SCREEN, MainActivity.THOUGHTY); putExtra(MainActivity.CHAT, chat) }).setAutoCancel(true).build(),
     )
 
@@ -156,15 +162,15 @@ object Notifications {
         val title = context.getString(if (notice == Notice.SIGN_IN) R.string.sync_needs_you else R.string.sync_failing_long, serviceName(context, service))
         post(
             context, null, id,
-            base(context, SYNC).setContentTitle(title).setContentText(detail).setStyle(NotificationCompat.BigTextStyle().bigText(detail)).setOnlyAlertOnce(true)
-                .setContentIntent(open(context, SYNC_ID) { putExtra(MainActivity.SCREEN, MainActivity.SYNC) }).setAutoCancel(true).build(),
+            base(context, SYNC).setContentTitle(title).setLongText(detail).setOnlyAlertOnce(true)
+                .setContentIntent(openScreen(context, SYNC_ID, MainActivity.SYNC)).setAutoCancel(true).build(),
         )
     }
 
     fun update(context: Context, version: String) = post(
         context, null, UPDATE_ID,
         base(context, UPDATE).setContentTitle(context.getString(R.string.update_ready, version)).setContentText(context.getString(R.string.update_tap))
-            .setContentIntent(open(context, UPDATE_ID) { putExtra(MainActivity.SCREEN, MainActivity.UPDATES) }).setAutoCancel(true).build(),
+            .setContentIntent(openScreen(context, UPDATE_ID, MainActivity.UPDATES)).setAutoCancel(true).build(),
     )
 
     fun serviceName(context: Context, service: Service): String = context.getString(

@@ -3,10 +3,6 @@ package com.collintfr.reorgz.sync
 import com.collintfr.orgzly.*
 import com.collintfr.reorgz.core.*
 import com.collintfr.reorgz.data.*
-import com.collintfr.reorgz.data.Notes
-import com.collintfr.reorgz.data.Store
-import com.collintfr.reorgz.data.hash
-import com.collintfr.reorgz.data.writeSafely
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -46,6 +42,17 @@ data class SyncData(
 data class SyncthingStatus(val state: String, val percent: Int, val devices: Int, val folderFound: Boolean)
 
 class SyncFailure(val kind: Failure, message: String, val retryAfter: Long? = null) : IOException(message)
+
+fun noFolder() = SyncFailure(Failure.SETUP, "ReOrgz can't open your notebooks folder.")
+
+/** Stops a sync that looks like a mistake until the user allows it. */
+fun Store<SyncData>.checkDeletes(by: Service, count: Int, what: String, isOdd: Boolean) {
+    if (isOdd && !value.deletesAllowed) {
+        update { it.copy(deletesWaiting = count, deletesFrom = by) }
+        throw SyncFailure(Failure.SETUP, "Sync would delete $count $what. Open Sync to check this.")
+    }
+    update { it.deletesDone(by) }
+}
 
 interface SyncService {
     val service: Service

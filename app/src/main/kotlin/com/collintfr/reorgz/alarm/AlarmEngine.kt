@@ -7,12 +7,10 @@ import android.content.Intent
 import com.collintfr.orgzly.*
 import com.collintfr.reorgz.core.*
 import com.collintfr.reorgz.data.*
-import com.collintfr.reorgz.data.Store
 import com.collintfr.reorgz.ui.MainActivity
 import kotlinx.serialization.Serializable
 import java.io.File
 import java.time.LocalDateTime
-import java.time.ZoneId
 
 /** A QR code or barcode that can stop an alarm. */
 @Serializable
@@ -96,10 +94,8 @@ class AlarmEngine(private val context: Context, private val clock: () -> LocalDa
     }
 
     private fun pending(code: Int) = PendingIntent.getBroadcast(
-        context, code, Intent(context, WakeReceiver::class.java).setAction(WakeReceiver.WAKE), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        context, code, Intent(context, WakeReceiver::class.java).setAction(WakeReceiver.WAKE), Notifications.LATEST,
     )
-
-    private fun LocalDateTime.millis() = atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
 
     fun saveCode(code: SavedCode) { store.update { d -> d.copy(codes = d.codes.filter { !it.name.equals(code.name, true) } + code) } }
     fun saveItem(item: SavedItem) { store.update { d -> d.copy(items = d.items.filter { !it.name.equals(item.name, true) } + item) } }

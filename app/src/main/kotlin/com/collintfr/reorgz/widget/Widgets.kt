@@ -19,6 +19,7 @@ import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.LocalContext
 import androidx.glance.LocalSize
+import androidx.glance.action.Action
 import androidx.glance.action.ActionParameters
 import androidx.glance.action.actionParametersOf
 import androidx.glance.action.clickable
@@ -62,9 +63,9 @@ import com.collintfr.reorgz.Graph
 import com.collintfr.reorgz.R
 import com.collintfr.reorgz.alarm.Notifications
 import com.collintfr.reorgz.app
-import com.collintfr.reorgz.data.Store
-import com.collintfr.reorgz.data.WidgetLook
 import com.collintfr.reorgz.ui.MainActivity
+import com.collintfr.reorgz.ui.partName
+import com.collintfr.reorgz.ui.plain
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.YearMonth
@@ -80,8 +81,8 @@ object Widgets {
         }
     }
 
-    fun open(context: Context, code: String, fill: Intent.() -> Unit): Intent = Intent(context, MainActivity::class.java)
-        .setAction(code).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP).apply(fill)
+    fun open(context: Context, code: String, fill: Intent.() -> Unit): Intent = MainActivity.intent(context).setAction(code).apply(fill)
+    fun open(context: Context, code: String, screen: String): Intent = open(context, code) { putExtra(MainActivity.SCREEN, screen) }
 }
 
 @Composable
@@ -100,7 +101,7 @@ private fun style(size: Int, color: ColorProvider = GlanceTheme.colors.onSurface
 )
 
 @Composable
-private fun IconButton(icon: Int, label: Int, action: androidx.glance.action.Action, size: Dp = 36.dp) {
+private fun IconButton(icon: Int, label: Int, action: Action, size: Dp = 36.dp) {
     Box(GlanceModifier.size(size).clickable(action), contentAlignment = Alignment.Center) {
         Image(ImageProvider(icon), LocalContext.current.getString(label), GlanceModifier.size(20.dp), colorFilter = ColorFilter.tint(GlanceTheme.colors.primary))
     }
@@ -108,8 +109,8 @@ private fun IconButton(icon: Int, label: Int, action: androidx.glance.action.Act
 
 private fun color(shade: Shade) = ColorProvider(day = Color(0xFF000000L or shade.light.toLong()), night = Color(0xFF000000L or shade.dark.toLong()))
 
-/** The agenda. It takes any size, and the user sets its days, rows and text size. */
-class AgendaWidget : GlanceAppWidget() {
+/** A widget that shows notes. Its [Content] gets the number that Android gives the widget. */
+abstract class NotesWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Exact
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
@@ -119,6 +120,12 @@ class AgendaWidget : GlanceAppWidget() {
         provideContent { GlanceTheme { Content(graph, number) } }
     }
 
+    @Composable
+    abstract fun Content(graph: Graph, number: Int)
+}
+
+/** The agenda. It takes any size, and the user sets its days, rows and text size. */
+class AgendaWidget : NotesWidget() {
     private sealed interface Line {
         data class Day(val date: LocalDate) : Line
         data class Group(val name: String, val isLate: Boolean) : Line
@@ -126,7 +133,7 @@ class AgendaWidget : GlanceAppWidget() {
     }
 
     @Composable
-    fun Content(graph: Graph, number: Int) {
+    override fun Content(graph: Graph, number: Int) {
         val context = LocalContext.current
         val books by graph.notes.notebooks.collectAsState()
         val settings by graph.settings.flow.collectAsState()
@@ -141,7 +148,7 @@ class AgendaWidget : GlanceAppWidget() {
             return if (shown.isEmpty()) emptyList() else listOf(Line.Group(context.getString(name), isLate)) + shown.map { Line.Item(it, isLate) }
         }
         val lines = group(R.string.coming_up, page.coming) + group(R.string.late, page.late, isLate = true) + page.days.flatMap { (day, parts) ->
-            parts.groupBy { it.part }.flatMap { (part, items) -> group(com.collintfr.reorgz.ui.partName(part), items) }.let { if (it.isEmpty()) it else listOf(Line.Day(day)) + it }
+            parts.groupBy { it.part }.flatMap { (part, items) -> group(partName(part), items) }.let { if (it.isEmpty()) it else listOf(Line.Day(day)) + it }
         }
         val size = LocalSize.current
         val small = size.height < 90.dp
@@ -152,9 +159,9 @@ class AgendaWidget : GlanceAppWidget() {
             if (!small) Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     today.format(DateTimeFormatter.ofPattern(if (narrow) "EEE d" else if (size.width < 260.dp) "EEE d MMM" else "EEEE, d MMMM")), style = style(look.textSize + 2, GlanceTheme.colors.primary, bold = true), maxLines = 1,
-                    modifier = GlanceModifier.defaultWeight().clickable(actionStartActivity(Widgets.open(context, "agenda") { putExtra(MainActivity.SCREEN, MainActivity.AGENDA) })),
+                    modifier = GlanceModifier.defaultWeight().clickable(actionStartActivity(Widgets.open(context, "agenda", MainActivity.AGENDA))),
                 )
-                IconButton(R.drawable.ic_add, R.string.new_note, actionStartActivity(Widgets.open(context, "capture") { putExtra(MainActivity.SCREEN, MainActivity.CAPTURE) }))
+                IconButton(R.drawable.ic_add, R.string.new_note, actionStartActivity(Widgets.open(context, "capture", MainActivity.CAPTURE)))
             }
             if (lines.isEmpty()) Text(context.getString(R.string.agenda_empty), style = style(look.textSize, GlanceTheme.colors.onSurfaceVariant), modifier = GlanceModifier.padding(top = 8.dp))
             LazyColumn(GlanceModifier.fillMaxSize()) {
@@ -194,7 +201,7 @@ class AgendaWidget : GlanceAppWidget() {
                 Spacer(GlanceModifier.width(6.dp))
             }
             Column(GlanceModifier.defaultWeight().clickable(actionStartActivity(Widgets.open(context, "open" + i.ref.handle()) { putExtra(MainActivity.OPEN, i.ref.handle()) }))) {
-                Text(com.collintfr.reorgz.ui.plain(i.entry.title), style = style(size, strike = i.entry.isDone), maxLines = if (narrow) 1 else 2)
+                Text(plain(i.entry.title), style = style(size, strike = i.entry.isDone), maxLines = if (narrow) 1 else 2)
                 val note = listOfNotNull(
                     i.time?.let { Notifications.clock(i.due.atTime(it)) },
                     if (late) context.resources.getQuantityString(R.plurals.days_late, i.daysLate.toInt(), i.daysLate.toInt()) else null,
@@ -222,18 +229,9 @@ class DoneCallback : ActionCallback {
 }
 
 /** A month. Small widgets show dots, and large ones show titles. */
-class CalendarWidget : GlanceAppWidget() {
-    override val sizeMode = SizeMode.Exact
-
-    override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val graph = context.app.graph
-        val number = runCatching { GlanceAppWidgetManager(context).getAppWidgetId(id) }.getOrDefault(0)
-        if (!graph.notes.loaded.value) graph.notes.reload()
-        provideContent { GlanceTheme { Content(graph, number) } }
-    }
-
+class CalendarWidget : NotesWidget() {
     @Composable
-    fun Content(graph: Graph, number: Int) {
+    override fun Content(graph: Graph, number: Int) {
         val context = LocalContext.current
         val books by graph.notes.notebooks.collectAsState()
         val settings by graph.settings.flow.collectAsState()
@@ -256,7 +254,7 @@ class CalendarWidget : GlanceAppWidget() {
                 IconButton(R.drawable.ic_forward, R.string.next_month, actionRunCallback<MonthCallback>(actionParametersOf(MonthCallback.STEP to 1L)), 32.dp)
             }
             Row(GlanceModifier.fillMaxWidth()) {
-                repeat(7) { d -> Text(first.plusDays(d.toLong()).dayOfWeek.getDisplayName(NameStyle.NARROW, androidx.glance.LocalContext.current.resources.configuration.locales[0]), GlanceModifier.defaultWeight(), style(11, GlanceTheme.colors.onSurfaceVariant, align = TextAlign.Center)) }
+                repeat(7) { d -> Text(first.plusDays(d.toLong()).dayOfWeek.getDisplayName(NameStyle.NARROW, context.resources.configuration.locales[0]), GlanceModifier.defaultWeight(), style(11, GlanceTheme.colors.onSurfaceVariant, align = TextAlign.Center)) }
             }
             repeat(weeks) { w ->
                 Row(GlanceModifier.fillMaxWidth().defaultWeight()) {
@@ -270,7 +268,7 @@ class CalendarWidget : GlanceAppWidget() {
                         ) {
                             val mark = if (day == today) GlanceModifier.cornerRadius(10.dp).background(GlanceTheme.colors.primary) else GlanceModifier
                             Text(day.dayOfMonth.toString(), mark.padding(horizontal = if (size.width < 260.dp) 1.dp else 5.dp), style(if (size.width < 220.dp) 11 else 12, color, bold = day == today, align = TextAlign.Center), maxLines = 1)
-                            if (titles > 0) items.take(titles).forEach { Text(com.collintfr.reorgz.ui.plain(it.entry.title), GlanceModifier.fillMaxWidth(), style(9, if (it.entry.isDone) GlanceTheme.colors.outline else GlanceTheme.colors.primary), maxLines = 1) }
+                            if (titles > 0) items.take(titles).forEach { Text(plain(it.entry.title), GlanceModifier.fillMaxWidth(), style(9, if (it.entry.isDone) GlanceTheme.colors.outline else GlanceTheme.colors.primary), maxLines = 1) }
                             else if (items.any { !it.entry.isDone }) Box(GlanceModifier.size(5.dp).cornerRadius(3.dp).background(GlanceTheme.colors.primary)) {}
                         }
                     }
@@ -298,14 +296,14 @@ class CaptureWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) = provideContent {
         GlanceTheme {
             val wide = LocalSize.current.width >= 140.dp
-            val write = actionStartActivity(Widgets.open(context, "capture") { putExtra(MainActivity.SCREEN, MainActivity.CAPTURE) })
+            val write = actionStartActivity(Widgets.open(context, "capture", MainActivity.CAPTURE))
             val frame = GlanceModifier.fillMaxSize().cornerRadius(24.dp).background(background(context.app.graph))
             // With room for one button only, the whole widget is that button.
             if (!wide) Box(frame.clickable(write), contentAlignment = Alignment.Center) { IconButton(R.drawable.ic_add, R.string.new_note, write) }
             else Row(frame.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(R.drawable.ic_add, R.string.new_note, write)
                 Text(context.getString(R.string.new_note), GlanceModifier.defaultWeight().clickable(write), style(15), maxLines = 1)
-                IconButton(R.drawable.ic_mic, R.string.voice_note, actionStartActivity(Widgets.open(context, "voice") { putExtra(MainActivity.SCREEN, MainActivity.VOICE) }))
+                IconButton(R.drawable.ic_mic, R.string.voice_note, actionStartActivity(Widgets.open(context, "voice", MainActivity.VOICE)))
             }
         }
     }

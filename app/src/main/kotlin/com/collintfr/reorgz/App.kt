@@ -18,15 +18,6 @@ import com.collintfr.reorgz.agent.Speech
 import com.collintfr.reorgz.agent.Thoughty
 import com.collintfr.reorgz.alarm.AlarmEngine
 import com.collintfr.reorgz.alarm.Notifications
-import com.collintfr.reorgz.data.AppSettings
-import com.collintfr.reorgz.data.Box
-import com.collintfr.reorgz.data.Folder
-import com.collintfr.reorgz.data.NoteActions
-import com.collintfr.reorgz.data.PickedFolder
-import com.collintfr.reorgz.data.Notes
-import com.collintfr.reorgz.data.PhoneBox
-import com.collintfr.reorgz.data.Secrets
-import com.collintfr.reorgz.data.Store
 import com.collintfr.reorgz.sync.Calendars
 import com.collintfr.reorgz.sync.Git
 import com.collintfr.reorgz.sync.Merging
@@ -51,6 +42,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.serialization.serializer
 import okhttp3.OkHttpClient
 import java.io.File
 import java.time.LocalDateTime
@@ -94,7 +86,8 @@ class ReOrgzApp : Application(), Configuration.Provider {
 class Graph(private val app: ReOrgzApp, box: Box) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val alarms get() = app.alarms
-    val settings = Store(File(app.filesDir, "settings.json"), AppSettings.serializer(), AppSettings())
+    private inline fun <reified T> store(name: String, start: T) = Store(File(app.filesDir, name), serializer<T>(), start)
+    val settings = store("settings.json", AppSettings())
     val secrets = Secrets(File(app.filesDir, "secrets.json"), box)
     private var opened: Pair<String, Folder?> = "" to null
     val folder: Folder?
@@ -107,7 +100,7 @@ class Graph(private val app: ReOrgzApp, box: Box) {
     val actions = NoteActions(notes, settings) { LocalDateTime.now() }
 
     private val http = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).writeTimeout(60, TimeUnit.SECONDS).build()
-    val syncData = Store(File(app.filesDir, "sync.json"), SyncData.serializer(), SyncData())
+    val syncData = store("sync.json", SyncData())
     val merging = Merging(syncData, File(app.filesDir, "bases"))
     val webDav = WebDav(http, { settings.value.webDav }, { secrets[Secrets.WEBDAV] }, notes, syncData, merging)
     val syncthing = Syncthing(http, { settings.value.syncthing }, { secrets[Secrets.SYNCTHING] }, { folder?.path }, notes, syncData, merging)
@@ -123,10 +116,10 @@ class Graph(private val app: ReOrgzApp, box: Box) {
         { service, notice, detail -> Notifications.sync(app, service, notice, detail) }, { SyncWorker.retry(app, it) },
     )
 
-    val updater = Updater(http, Store(File(app.filesDir, "update.json"), UpdateData.serializer(), UpdateData()), File(app.cacheDir, "update.apk"), app.packageManager.getPackageInfo(app.packageName, 0).versionName.orEmpty())
+    val updater = Updater(http, store("update.json", UpdateData()), File(app.cacheDir, "update.apk"), app.packageManager.getPackageInfo(app.packageName, 0).versionName.orEmpty())
     val speech = Speech(http)
     val thoughty = Thoughty(
-        http, settings, secrets, Store(File(app.filesDir, "thoughty.json"), LinkData.serializer(), LinkData()), notes, syncer, syncData, scope,
+        http, settings, secrets, store("thoughty.json", LinkData()), notes, syncer, syncData, scope,
         { Phone(alarms.flow.value.codes.map { it.name }, alarms.flow.value.items.map { it.name }, settings.value.reminders) }, git::forget, { timers.tell() },
     )
     val timers = Timers(app, this)

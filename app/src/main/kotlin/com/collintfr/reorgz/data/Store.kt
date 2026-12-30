@@ -4,10 +4,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
+import okio.ByteString.Companion.encodeUtf8
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
-import java.security.MessageDigest
 
 /**
  * Writes a file in one step, so a crash never leaves half a file. Syncthing ignores names that
@@ -24,7 +24,7 @@ fun File.writeSafely(bytes: ByteArray) {
     }
 }
 
-fun hash(text: String): String = MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
+fun hash(text: String): String = text.encodeUtf8().sha256().hex()
 
 /** One value that the app keeps in a JSON file. */
 class Store<T>(private val file: File, private val serializer: KSerializer<T>, default: T) {

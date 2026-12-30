@@ -3,15 +3,13 @@ package com.collintfr.reorgz.sync
 import com.collintfr.orgzly.*
 import com.collintfr.reorgz.core.*
 import com.collintfr.reorgz.data.*
-import com.collintfr.reorgz.data.GitSettings
-import com.collintfr.reorgz.data.Notes
-import com.collintfr.reorgz.data.Store
-import com.collintfr.reorgz.data.writeSafely
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okio.ByteString.Companion.toByteString
 import org.apache.sshd.common.config.keys.PublicKeyEntry
 import org.apache.sshd.common.util.OsUtils
 import org.eclipse.jgit.api.Git as JGit
+import org.eclipse.jgit.api.CommitCommand
 import org.eclipse.jgit.api.ResetCommand
 import org.eclipse.jgit.api.TransportCommand
 import org.eclipse.jgit.api.errors.TransportException
@@ -44,7 +42,6 @@ import java.security.KeyFactory
 import java.security.KeyPair
 import java.security.KeyPairGenerator
 import java.security.PublicKey
-import java.security.interfaces.ECPublicKey
 import java.security.spec.ECGenParameterSpec
 import java.security.spec.PKCS8EncodedKeySpec
 import java.security.spec.X509EncodedKeySpec
@@ -78,7 +75,7 @@ class Git(
             val git = JGit(repo)
             repeat(4) {
                 fetch(git, s)
-                val waiting = notes.access { copyIn(); commitAll(git, s); join(git, s) } ?: throw SyncFailure(Failure.SETUP, "ReOrgz can't open your notebooks folder.")
+                val waiting = notes.access { copyIn(); commitAll(git, s); join(git, s) } ?: throw noFolder()
                 if (!waiting) return@withContext
                 if (push(git, s)) return@withContext
             }
@@ -114,21 +111,17 @@ class Git(
         // Fill a new copy from the last commit, so that hidden files don't look deleted.
         if (!tree.exists()) {
             tree.mkdirs()
-            if (repo.resolve(Constants.HEAD) != null) JGit(repo).reset().setMode(ResetCommand.ResetType.HARD).call()
+            if (repo.resolve(Constants.HEAD) != null) JGit(repo).resetTo(Constants.HEAD)
         }
         return repo
     }
 
     /** Brings changes from the notebooks folder into Git's copy. Hidden files exist only in the copy. */
     private fun Notes.Access.copyIn() {
-        val there = folder.list()?.filter { isShared(it.name) } ?: throw SyncFailure(Failure.SETUP, "ReOrgz can't open your notebooks folder.")
+        val there = folder.list()?.filter { isShared(it.name) } ?: throw noFolder()
         val here = tree.walkTopDown().filter { it.isFile }.map { it.relativeTo(tree).invariantSeparatorsPath }.filter(::isShared).toList()
         val gone = here - there.map { it.name }.toSet()
-        if (gone.size >= 3 && gone.size * 2 >= here.size && !data.value.deletesAllowed) {
-            data.update { it.copy(deletesWaiting = gone.size, deletesFrom = service) }
-            throw SyncFailure(Failure.SETUP, "Sync would delete ${gone.size} files. Open Sync to check this.")
-        }
-        data.update { it.deletesDone(service) }
+        data.checkDeletes(service, gone.size, "files", isOdd = gone.size >= 3 && gone.size * 2 >= here.size)
         gone.forEach { File(tree, it).delete() }
         for (item in there) {
             val copy = File(tree, item.name)
@@ -141,9 +134,13 @@ class Git(
 
     private fun fetch(git: JGit, s: GitSettings) = guard { git.fetch().setRemote("origin").setRemoveDeletedRefs(true).signIn(s).call() }
 
+    private fun JGit.resetTo(version: String) { reset().setMode(ResetCommand.ResetType.HARD).setRef(version).call() }
+
+    /** Takes in new, changed and deleted files. */
+    private fun JGit.addAll() { for (update in listOf(false, true)) add().addFilepattern(".").setUpdate(update).call() }
+
     private fun commitAll(git: JGit, s: GitSettings) {
-        git.add().addFilepattern(".").call()
-        git.add().addFilepattern(".").setUpdate(true).call()
+        git.addAll()
         val status = git.status().call()
         val changed = (status.added + status.changed + status.removed).sorted()
         if (changed.isEmpty()) return
@@ -151,7 +148,7 @@ class Git(
         git.commit().author(s).setMessage("Update $names").call()
     }
 
-    private fun org.eclipse.jgit.api.CommitCommand.author(s: GitSettings) = apply {
+    private fun CommitCommand.author(s: GitSettings) = apply {
         val person = PersonIdent(s.authorName.ifBlank { "ReOrgz" }, s.authorEmail.ifBlank { "reorgz@localhost" })
         setAuthor(person); setCommitter(person); setSign(false)
     }
@@ -165,7 +162,7 @@ class Git(
         if (ours == null) {
             copyOut(repo, null, theirs)
             repo.updateRef("refs/heads/${s.branch}").apply { setNewObjectId(theirs) }.update()
-            git.reset().setMode(ResetCommand.ResetType.HARD).call()
+            git.resetTo(Constants.HEAD)
             return false
         }
         if (ours == theirs) return false
@@ -175,7 +172,7 @@ class Git(
             if (walk.isMergedInto(b, a)) return true
             if (walk.isMergedInto(a, b)) {
                 copyOut(repo, a, b)
-                git.reset().setMode(ResetCommand.ResetType.HARD).setRef(theirs.name).call()
+                git.resetTo(theirs.name)
                 return false
             }
             walk.reset()
@@ -190,7 +187,7 @@ class Git(
     private fun Notes.Access.copyOut(repo: Repository, from: RevCommit?, to: ObjectId) = RevWalk(repo).use { walk ->
         val commit = walk.parseCommit(to)
         changedPaths(repo, from, commit).filter(::isShared).forEach { name ->
-            put(name, TreeWalk.forPath(repo, name, commit.tree)?.use { repo.open(it.getObjectId(0)).bytes })
+            put(name, repo.bytesAt(name, commit))
         }
     }
 
@@ -241,8 +238,7 @@ class Git(
             else if (name.split('/').none { it == ".." || it == ".git" }) { if (bytes == null) File(tree, name).delete() else File(tree, name).writeSafely(bytes) }
         }
         copyIn()
-        git.add().addFilepattern(".").call()
-        git.add().addFilepattern(".").setUpdate(true).call()
+        git.addAll()
         repo.writeMergeHeads(listOf(theirs))
         git.commit().author(s).setMessage("Merge changes from the server").call()
         return true
@@ -301,12 +297,14 @@ class Git(
             val line = PublicKeyEntry.toString(key)
             val old = known[address]
             // Older versions kept only a hash.
-            val isKnown = old == line || old == Base64.getEncoder().encodeToString(java.security.MessageDigest.getInstance("SHA-256").digest(key.encoded))
+            val isKnown = old == line || old == key.encoded.toByteString().sha256().base64()
             if (old == null || isKnown && old != line) trust(address, line)
             if (old != null && !isKnown) throw SyncFailure(Failure.SETUP, "The server's identity changed. If you expected this, forget the server in Git settings.")
             return true
         }
     }
+
+    private fun Repository.bytesAt(name: String, commit: RevCommit): ByteArray? = TreeWalk.forPath(this, name, commit.tree)?.use { open(it.getObjectId(0)).bytes }
 
     /** The saved versions of a notebook, newest first. */
     suspend fun history(name: String, limit: Int = 100): List<Version> = withContext(Dispatchers.IO) {
@@ -318,10 +316,7 @@ class Git(
 
     suspend fun textAt(name: String, version: String): String? = withContext(Dispatchers.IO) {
         open().use { repo ->
-            RevWalk(repo).use { walk ->
-                val commit = walk.parseCommit(repo.resolve(version))
-                TreeWalk.forPath(repo, name, commit.tree)?.use { Notes.decode(repo.open(it.getObjectId(0)).bytes).first }
-            }
+            RevWalk(repo).use { repo.bytesAt(name, it.parseCommit(repo.resolve(version))) }?.let { Notes.decode(it).first }
         }
     }
 
@@ -381,12 +376,6 @@ class Git(
         }.getOrNull()
 
         /** The line that the user adds to the Git server. */
-        fun publicLine(text: String): String? {
-            val point = (readKey(text)?.public as? ECPublicKey)?.w ?: return null
-            fun fixed(n: java.math.BigInteger) = n.toByteArray().let { b -> if (b.size >= 32) b.copyOfRange(b.size - 32, b.size) else ByteArray(32 - b.size) + b }
-            fun part(b: ByteArray) = java.nio.ByteBuffer.allocate(4 + b.size).putInt(b.size).put(b).array()
-            val blob = part("ecdsa-sha2-nistp256".toByteArray()) + part("nistp256".toByteArray()) + part(byteArrayOf(4) + fixed(point.affineX) + fixed(point.affineY))
-            return "ecdsa-sha2-nistp256 ${Base64.getEncoder().encodeToString(blob)} reorgz"
-        }
+        fun publicLine(text: String): String? = readKey(text)?.let { PublicKeyEntry.toString(it.public) + " reorgz" }
     }
 }

@@ -4,6 +4,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.material.icons.filled.Alarm
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -96,6 +97,10 @@ class MainActivity : ComponentActivity() {
         const val UPDATES = "updates"
         const val CAPTURE = "capture"
         const val VOICE = "voice"
+
+        /** Opens the app from outside, in the window that it has already. */
+        fun intent(context: Context): Intent =
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
     }
 }
 

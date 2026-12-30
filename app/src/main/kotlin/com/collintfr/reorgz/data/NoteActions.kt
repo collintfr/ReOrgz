@@ -2,6 +2,7 @@ package com.collintfr.reorgz.data
 
 import com.collintfr.orgzly.*
 import com.collintfr.reorgz.core.*
+import java.nio.charset.Charset
 import java.time.LocalDate
 import java.time.LocalDateTime
 
@@ -18,6 +19,8 @@ class NoteActions(private val notes: Notes, private val settings: Store<AppSetti
 
     private fun Found.with(doc: Document, index: Int = this.index) = mapOf(notebook.name to doc) to Notebook(notebook.name, doc).entryRef(index)
 
+    private fun same(ref: EntryRef) = emptyMap<String, Document?>() to ref
+
     /** Changes one entry. Returns its reference, which differs if the title changed. */
     suspend fun change(ref: EntryRef, change: (Entry) -> Entry): EntryRef? = at(ref) { f, _ -> f.with(f.notebook.doc.replace(f.index, change(f.entry))) }
 
@@ -27,7 +30,7 @@ class NoteActions(private val notes: Notes, private val settings: Store<AppSetti
     suspend fun setState(ref: EntryRef, state: String?, at: LocalDateTime = clock()): EntryRef? = at(ref) { f, _ -> f.with(f.notebook.doc.changeState(f.index, state, at)) }
 
     suspend fun finish(ref: EntryRef, at: LocalDateTime = clock()): EntryRef? = at(ref) { f, _ ->
-        if (f.entry.isDone) emptyMap<String, Document?>() to ref else f.with(f.notebook.doc.changeState(f.index, f.entry.keywords.done.first(), at))
+        if (f.entry.isDone) same(ref) else f.with(f.notebook.doc.changeState(f.index, f.entry.keywords.done.first(), at))
     }
 
     /** Goes between open and done. */
@@ -37,7 +40,7 @@ class NoteActions(private val notes: Notes, private val settings: Store<AppSetti
     }
 
     /** Reads a notebook with another encoding and saves it as UTF-8. */
-    suspend fun convert(name: String, from: java.nio.charset.Charset) = notes.convert(name, from)
+    suspend fun convert(name: String, from: Charset) = notes.convert(name, from)
 
     suspend fun setTags(ref: EntryRef, tags: List<String>): EntryRef? {
         var added = emptyList<String>()
@@ -76,7 +79,7 @@ class NoteActions(private val notes: Notes, private val settings: Store<AppSetti
 
     suspend fun archive(ref: EntryRef) { at(ref) { f, all ->
         val target = f.notebook.doc.archiveFile(f.index, f.notebook.name)
-        val done = f.notebook.doc.archive(f.index, f.notebook.name, all.firstOrNull { it.name == target }?.doc, clock())
+        val done = f.notebook.doc.archive(f.index, f.notebook.name, all.named(target)?.doc, clock())
         mapOf(target to done.archive, f.notebook.name to done.source) to null
     } }
 
@@ -84,7 +87,7 @@ class NoteActions(private val notes: Notes, private val settings: Store<AppSetti
     suspend fun sweep(name: String): Pair<Int, Int> {
         var result = 0 to 0
         notes.edit { all ->
-            val home = all.firstOrNull { it.name == name } ?: return@edit emptyMap()
+            val home = all.named(name) ?: return@edit emptyMap()
             val done = home.doc.sweep(name, all.associate { it.name to it.doc }, clock())
             result = done.moved to done.stayed
             if (done.moved == 0) emptyMap() else done.archives + (name to done.source)
@@ -95,18 +98,18 @@ class NoteActions(private val notes: Notes, private val settings: Store<AppSetti
     /** Moves an entry back to the notebook it came from. */
     suspend fun restore(ref: EntryRef) { at(ref) { f, all ->
         val from = f.entry.archivedFrom?.replace('\\', '/')
-        val home = all.firstOrNull { it.name == from } ?: all.firstOrNull { it.name.substringAfterLast('/') == from?.substringAfterLast('/') }
-            ?: all.firstOrNull { it.name == f.notebook.name.removeSuffix(ORG.archiveEnding) }
-        val name = home?.name ?: f.notebook.name.removeSuffix(ORG.archiveEnding)
+        val usual = f.notebook.name.removeSuffix(ORG.archiveEnding)
+        val home = all.named(from) ?: all.firstOrNull { it.name.substringAfterLast('/') == from?.substringAfterLast('/') } ?: all.named(usual)
+        val name = home?.name ?: usual
         val done = f.notebook.doc.restore(f.index, home?.doc ?: Document.parse(""))
         mapOf(name to done.source, f.notebook.name to done.archive) to null
     } }
 
     suspend fun move(ref: EntryRef, to: String, parent: EntryRef?): EntryRef? = at(ref) { f, all ->
         val left = Notebook(f.notebook.name, f.notebook.doc.remove(f.index))
-        if (parent != null && findEntry(all, parent)?.let { it.notebook.name == f.notebook.name && it.index in f.index until f.notebook.doc.endOf(f.index) } != false) return@at emptyMap<String, Document?>() to ref
+        if (parent != null && findEntry(all, parent)?.let { it.notebook.name == f.notebook.name && it.index in f.index until f.notebook.doc.endOf(f.index) } != false) return@at same(ref)
         val target = if (to == left.name) left else all.first { it.name == to }
-        val under = parent?.let { target.find(it) ?: return@at emptyMap<String, Document?>() to ref }
+        val under = parent?.let { target.find(it) ?: return@at same(ref) }
         val doc = target.doc.appendFrom(under, f.notebook.doc, f.index)
         val index = under?.let { target.doc.endOf(it) } ?: target.doc.size()
         mapOf(left.name to left.doc, target.name to doc) to Notebook(target.name, doc).entryRef(index)
@@ -132,7 +135,7 @@ class NoteActions(private val notes: Notes, private val settings: Store<AppSetti
     suspend fun clear(name: String, refs: Collection<EntryRef>, deletes: Boolean): Int {
         var count = 0
         notes.edit { all ->
-            val home = all.firstOrNull { it.name == name } ?: return@edit emptyMap()
+            val home = all.named(name) ?: return@edit emptyMap()
             val changed = LinkedHashMap<String, Document?>()
             var doc = home.doc
             var gone = 0
@@ -142,7 +145,7 @@ class NoteActions(private val notes: Notes, private val settings: Store<AppSetti
                 count++
                 if (deletes) doc = doc.remove(at) else {
                     val target = doc.archiveFile(at, name)
-                    val done = doc.archive(at, name, changed[target] ?: all.firstOrNull { it.name == target }?.doc, clock())
+                    val done = doc.archive(at, name, changed[target] ?: all.named(target)?.doc, clock())
                     changed[target] = done.archive
                     doc = done.source
                 }
@@ -156,10 +159,10 @@ class NoteActions(private val notes: Notes, private val settings: Store<AppSetti
     suspend fun turnAlarm(ref: EntryRef, on: Boolean) = change(ref) { it.withProperty(ORG.alarmOff, if (on) null else "t") }
 
     /** Adds an entry and returns its reference. Creates the notebook if it doesn't exist. */
-    suspend fun add(notebook: String, parent: EntryRef?, make: (com.collintfr.orgzly.Keywords) -> Entry): EntryRef? {
+    suspend fun add(notebook: String, parent: EntryRef?, make: (Keywords) -> Entry): EntryRef? {
         var result: EntryRef? = null
         notes.edit { all ->
-            val home = all.firstOrNull { it.name == notebook } ?: Notebook(notebook, Document.parse(""))
+            val home = all.named(notebook) ?: Notebook(notebook, Document.parse(""))
             val under = parent?.let { home.find(it) }
             val doc = home.doc.append(under, make(home.doc.keywords()))
             result = Notebook(notebook, doc).entryRef(under?.let { home.doc.endOf(it) } ?: home.doc.size())
@@ -187,9 +190,9 @@ class NoteActions(private val notes: Notes, private val settings: Store<AppSetti
     suspend fun renameNotebook(name: String, title: String): String? {
         val next = fileName(title)?.let { if ('/' in name) name.substringBeforeLast('/') + "/" + it else it } ?: return null
         val ok = notes.edit { all ->
-            val old = all.firstOrNull { it.name == name }
+            val old = all.named(name)
             if (old == null || all.any { it.name.equals(next, true) }) return@edit emptyMap()
-            val archive = all.firstOrNull { it.name == name + ORG.archiveEnding }
+            val archive = all.named(name + ORG.archiveEnding)
             buildMap {
                 put(next, old.doc); put(name, null)
                 if (archive != null) { put(next + ORG.archiveEnding, archive.doc); put(archive.name, null) }
