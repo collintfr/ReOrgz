@@ -11,8 +11,10 @@ use async_imap::{Client, Session};
 use base64::Engine;
 use base64::engine::{GeneralPurpose, general_purpose::NO_PAD};
 use futures_util::TryStreamExt;
+use itertools::Itertools;
 use mail_builder::MessageBuilder;
 use mail_parser::{Address, Message, MessageParser};
+use orgzly::text::one_line;
 use orgzly::{Date, DateTime, Time};
 use rules::thoughty::{Draft, Email, MailChange, Search, is_going};
 use tokio::net::TcpStream;
@@ -24,9 +26,8 @@ use tokio_rustls::rustls::crypto::{CryptoProvider, aws_lc_rs, verify_tls12_signa
 use tokio_rustls::rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use tokio_rustls::rustls::{DigitallySignedStruct, Error, SignatureScheme};
 
+use crate::clock::{local, moment, now};
 use crate::config::secret;
-
-use super::{local, moment};
 
 const MOST: usize = 200;
 /// This is enough for the text, which comes before attachments.
@@ -99,12 +100,16 @@ const RECENT: [i64; 2] = [30, 365];
 const UTF8: &str = "CHARSET UTF-8 ";
 
 /// A part of a search, such as "SINCE 01-Mar-2026 ".
-fn named(word: &str, day: Date) -> Result<String> {
-    Ok(format!("{word} {} ", moment(day.at(Time::new(12, 0).context("no noon")?))?.format("%d-%b-%Y")))
+fn named(word: &str, at: DateTime) -> Result<String> {
+    Ok(format!("{word} {} ", moment(at)?.format("%d-%b-%Y")))
+}
+
+fn noon(day: Date) -> Option<DateTime> {
+    Some(day.at(Time::new(12, 0)?))
 }
 
 fn set(numbers: &[u32]) -> String {
-    numbers.iter().map(u32::to_string).collect::<Vec<_>>().join(",")
+    numbers.iter().join(",")
 }
 
 /// Puts words in quotes. They can't hold a line end, or they could start another command.
@@ -189,7 +194,7 @@ fn addresses(all: Option<&Address>) -> String {
         (Some(name), Some(address)) => format!("{name} <{address}>"),
         (name, address) => address.or(name).unwrap_or_default().to_owned(),
     };
-    all.into_iter().flat_map(|a| a.iter()).map(one).collect::<Vec<_>>().join(", ")
+    all.into_iter().flat_map(|a| a.iter()).map(one).join(", ")
 }
 
 fn is_read(fetched: &Fetch) -> bool {
@@ -247,12 +252,12 @@ impl Imap {
         let wanted = Search { from: days.0, to: days.1, ..Search::default() };
         // The mail server can count days in another time zone, so ask for a day more on each side.
         let until = days.1.and_then(|d| d.plus_days(2));
-        let before = until.map(|d| named("BEFORE", d)).transpose()?.unwrap_or_default();
-        let last = days.1.unwrap_or(DateTime::parse(&chrono::Local::now().format("%Y-%m-%dT%H:%M:%S").to_string()).context("no clock")?.date);
+        let before = until.and_then(noon).map(|d| named("BEFORE", d)).transpose()?.unwrap_or_default();
+        let last = days.1.unwrap_or_else(|| now().date);
         let mut numbers: Vec<u32> = Vec::new();
         for back in RECENT.map(Some).into_iter().chain([None]) {
             let start = back.and_then(|d| last.plus_days(-d)).max(days.0.and_then(|d| d.plus_days(-1)));
-            let since = start.map(|d| named("SINCE", d)).transpose()?.unwrap_or_default();
+            let since = start.and_then(noon).map(|d| named("SINCE", d)).transpose()?.unwrap_or_default();
             // The character set has to come first.
             let (charset, rest) = search.strip_prefix(UTF8).map_or(("", search), |rest| (UTF8, rest));
             numbers = session.uid_search(format!("{charset}{since}{before}{rest}")).await?.into_iter().collect();
@@ -276,14 +281,17 @@ impl Imap {
         Ok(found)
     }
 
+    async fn list(session: &mut Open) -> Result<Vec<Name>> {
+        Ok(session.list(Some(""), Some("*")).await?.try_collect().await?)
+    }
+
     async fn all_folders(session: &mut Open) -> Result<Vec<Folder>> {
-        let all: Vec<_> = session.list(Some(""), Some("*")).await?.try_collect().await?;
-        Ok(all.iter().map(Folder::new).collect())
+        Ok(Imap::list(session).await?.iter().map(Folder::new).collect())
     }
 
     /// The folder with this use, such as Drafts.
     async fn folder(session: &mut Open, wanted: &NameAttribute<'_>, names: &[&str]) -> Result<Option<String>> {
-        let all: Vec<_> = session.list(Some(""), Some("*")).await?.try_collect().await?;
+        let all = Imap::list(session).await?;
         let by_use = all.iter().find(|n| n.attributes().contains(wanted));
         let found = by_use.or_else(|| all.iter().find(|n| names.iter().any(|w| n.name().eq_ignore_ascii_case(w))));
         Ok(found.map(|n| n.name().to_owned()))
@@ -299,8 +307,7 @@ impl Imap {
     pub async fn since(&self, at: DateTime) -> Result<Vec<Email>> {
         let mut session = self.open().await?;
         session.examine("INBOX").await?;
-        let day = moment(at)?.format("%d-%b-%Y");
-        let found = Imap::headers(&mut session, &format!("SINCE {day}"), (None, None), MOST).await?;
+        let found = Imap::headers(&mut session, &named("SINCE", at)?, (None, None), MOST).await?;
         _ = session.logout().await;
         Ok(found)
     }
@@ -377,12 +384,7 @@ impl Imap {
         };
         // What is in the right folder already needs no move. Most of the rest is in the inbox.
         let others = all.iter().filter(|f| f.has_mail && !f.is_view && !f.is_going).map(|f| f.raw.as_str());
-        let mut places: Vec<&str> = target.as_deref().into_iter().chain(["INBOX"]).collect();
-        for place in others {
-            if !places.iter().any(|p| p.eq_ignore_ascii_case(place)) {
-                places.push(place);
-            }
-        }
+        let places = target.as_deref().into_iter().chain(["INBOX"]).chain(others).unique_by(|p| p.to_ascii_lowercase());
         let mut left: Vec<&str> = change.emails.iter().map(|e| e.id.as_str()).collect();
         for place in places {
             if left.is_empty() {
@@ -420,8 +422,7 @@ impl Imap {
 
     pub async fn save_draft(&self, draft: &Draft) -> Result<()> {
         // Headers can't hold a line end, or the text could add its own.
-        let clean = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
-        let to = MessageParser::default().parse(format!("To: {}\r\n\r\n", clean(&draft.to)).as_bytes()).map(|m| m.to().cloned().map(Address::into_owned));
+        let to = MessageParser::default().parse(format!("To: {}\r\n\r\n", one_line(&draft.to)).as_bytes()).map(|m| m.to().cloned().map(Address::into_owned));
         let to: Vec<(String, String)> = to
             .flatten()
             .into_iter()
@@ -430,9 +431,9 @@ impl Imap {
         if to.is_empty() || to.iter().any(|(_, address)| address.is_empty()) {
             bail!("\"{}\" isn't an email address", draft.to);
         }
-        let mut message = MessageBuilder::new().from(self.address.clone()).to(to).subject(clean(&draft.subject)).text_body(draft.text.clone());
+        let mut message = MessageBuilder::new().from(self.address.clone()).to(to).subject(one_line(&draft.subject)).text_body(draft.text.clone());
         if let Some(id) = &draft.reply_to {
-            message = message.in_reply_to(clean(id)).references(clean(id));
+            message = message.in_reply_to(one_line(id)).references(one_line(id));
         }
         let bytes = message.write_to_vec()?;
         let mut session = self.open().await?;

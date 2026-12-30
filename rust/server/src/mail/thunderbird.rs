@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
+use itertools::Itertools;
 use mail_parser::decoders::html::html_to_text;
 use orgzly::{Date, DateTime, Time};
 use rules::thoughty::{Draft, Email, MailChange, Search};
@@ -10,8 +11,8 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
-use super::{local, moment};
 use crate::bridge;
+use crate::clock::{local, moment};
 
 const MOST: usize = 200;
 
@@ -85,7 +86,7 @@ impl Thunderbird {
     /// The text, and whether the user has read it.
     pub async fn read(&self, id: &str) -> Result<(String, bool)> {
         let Opened { is_read, parts } = self.ask(json!({ "ask": "read", "email": id })).await?;
-        let of = |kind: &str| parts.iter().filter(|p| p.kind == kind).map(|p| p.text.as_str()).collect::<Vec<_>>().join("\n");
+        let of = |kind: &str| parts.iter().filter(|p| p.kind == kind).map(|p| &p.text).join("\n");
         // An email often holds the same text twice, as plain text and as a web page.
         let plain = of("text/plain");
         Ok((if plain.trim().is_empty() { html_to_text(&of("text/html")) } else { plain }, is_read))

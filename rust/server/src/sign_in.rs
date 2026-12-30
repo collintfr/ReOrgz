@@ -2,16 +2,17 @@
 //! Thunderbird, or with the questions of Proton Mail Bridge, and passes on what the user types. It keeps none of it.
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, Result};
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
+use parking_lot::Mutex;
 use rules::programs::MailProgram;
 use serde_json::json;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -19,6 +20,8 @@ use tokio::net::UnixStream;
 use tokio::sync::Notify;
 use tokio::time::Instant;
 use tower_http::services::ServeDir;
+
+use crate::setup::new_token;
 
 /// A sign-in with a code from another device takes a while.
 const OPEN_FOR: Duration = Duration::from_secs(10 * 60);
@@ -64,11 +67,9 @@ impl SignIns {
         let way = self.0.ways.iter().find(|(p, _)| *p == program).context("this server doesn't run that email program")?.1.clone();
         let is_new = |address: &String| !known.iter().any(|k| k.eq_ignore_ascii_case(address));
         let address = self.0.wanted.iter().find(|(p, a)| *p == program && is_new(a)).map(|(_, a)| a.clone()).unwrap_or_default();
-        let mut bytes = [0; 32];
-        getrandom::fill(&mut bytes).map_err(|e| anyhow!("can't make a random address: {e}"))?;
-        let ticket: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+        let ticket = new_token()?;
         let path = format!("/sign-in/{ticket}/");
-        *self.0.open.lock().unwrap_or_else(PoisonError::into_inner) = Some(Open { ticket, address, way, until: Instant::now() + OPEN_FOR });
+        *self.0.open.lock() = Some(Open { ticket, address, way, until: Instant::now() + OPEN_FOR });
         Ok(path)
     }
 
@@ -78,14 +79,14 @@ impl SignIns {
     }
 
     fn find(&self, ticket: &str) -> Option<(Way, Instant)> {
-        let open = self.0.open.lock().unwrap_or_else(PoisonError::into_inner);
+        let open = self.0.open.lock();
         open.as_ref().filter(|o| o.ticket == ticket && o.until > Instant::now()).map(|o| (o.way.clone(), o.until))
     }
 
     /// The address to fill in on the page of this ticket.
     fn address(&self, ticket: &str) -> Option<String> {
         self.find(ticket)?;
-        self.0.open.lock().unwrap_or_else(PoisonError::into_inner).as_ref().map(|o| o.address.clone())
+        self.0.open.lock().as_ref().map(|o| o.address.clone())
     }
 
     /// These need no token, because the ticket in the path is one.

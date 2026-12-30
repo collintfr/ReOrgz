@@ -4,9 +4,10 @@
 use std::collections::HashMap;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
+use parking_lot::Mutex;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
@@ -71,7 +72,7 @@ async fn serve(stream: UnixStream, id: u64, waiting: Waiting, questions: mpsc::S
     let mut question: Value = serde_json::from_str(&line)?;
     question.as_object_mut().context("a question is an object")?.insert("id".to_owned(), id.into());
     let (sender, answer) = oneshot::channel();
-    waiting.lock().unwrap().insert(id, sender);
+    waiting.lock().insert(id, sender);
     questions.send(question).await?;
     Ok(to.write_all(answer.await?.to_string().as_bytes()).await?)
 }
@@ -92,7 +93,7 @@ pub async fn run(socket: &Path, mut from: impl AsyncRead + Unpin + Send + 'stati
     let answered = waiting.clone();
     let listen = async move {
         while let Some(answer) = next(&mut from).await? {
-            let waits = answer["id"].as_u64().and_then(|id| answered.lock().unwrap().remove(&id));
+            let waits = answer["id"].as_u64().and_then(|id| answered.lock().remove(&id));
             if let Some(waits) = waits {
                 _ = waits.send(answer);
             }
@@ -113,7 +114,7 @@ pub async fn run(socket: &Path, mut from: impl AsyncRead + Unpin + Send + 'stati
                 if let Err(e) = serve(stream, id, waiting.clone(), questions).await {
                     eprintln!("a question failed: {e:#}");
                 }
-                waiting.lock().unwrap().remove(&id);
+                waiting.lock().remove(&id);
             });
         }
         anyhow::Ok(())

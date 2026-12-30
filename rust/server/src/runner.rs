@@ -3,13 +3,15 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex as Shared, MutexGuard, PoisonError};
+use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow};
 use futures_util::StreamExt;
 use futures_util::future::join_all;
-use orgzly::{DateTime, Document};
+use itertools::Itertools;
+use orgzly::Document;
+use parking_lot::Mutex as Shared;
 use rules::Notebook;
 use rules::calendar::refresh;
 use rules::link::{Act, MailState, Phone, Plans, ServerState};
@@ -18,13 +20,14 @@ use rules::programs::{Download, MailProgram, ProgramState};
 use rules::thoughty::tools::{LOOK, OUTSIDE};
 use rules::thoughty::{
     Approval, Asks, CardStatus, Chat, ChatEffect, ChatEvent, Draft, Email, MailChange, Message, Phase, Reply, ScheduledTask, Search, SentReminder, Settings,
-    Sorting, Thoughty, ToolCall, Tools, batches, remember, reminder_chat, review_chat, task_chat, with,
+    Setup, Sorting, Thoughty, ToolCall, Tools, batches, remember, reminder_chat, review_chat, task_chat, with,
 };
 use serde_json::Value;
 use tokio::sync::{Mutex, broadcast};
 use tokio::task::AbortHandle;
 
 use crate::calendars;
+use crate::clock::now;
 use crate::config::Config;
 use crate::files::{self, Chats};
 use crate::mail::{Account, Accounts, Look, MOST_NEW, Programs};
@@ -34,7 +37,6 @@ use crate::notes::{Notes, Saved};
 const PUSH_TRIES: usize = 4;
 /// Mail servers allow only a few connections at once.
 const READS_AT_ONCE: usize = 4;
-/// How often the model may try to sort the same emails.
 /// How often the server looks for work that is due.
 const TICK: Duration = Duration::from_secs(15);
 
@@ -80,9 +82,17 @@ struct Inner {
     has_new_account: bool,
 }
 
-fn now() -> DateTime {
-    let text = chrono::Local::now().format("%Y-%m-%dT%H:%M:%S%.6f").to_string();
-    DateTime::parse(&text).expect("the clock shows a valid time")
+/// Everything that Thoughty needs to decide something.
+struct Scene {
+    books: Vec<Notebook>,
+    settings: Settings,
+    setup: Setup,
+}
+
+impl Scene {
+    fn thoughty(&self) -> Thoughty<'_> {
+        Thoughty { notebooks: &self.books, settings: &self.settings, now: now(), setup: &self.setup }
+    }
 }
 
 type Later<T> = Pin<Box<dyn Future<Output = T> + Send>>;
@@ -134,12 +144,8 @@ impl Runner {
         Ok(Arc::new(runner))
     }
 
-    fn typing(&self) -> MutexGuard<'_, String> {
-        self.typing.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
     fn mail(&self) -> Arc<Accounts> {
-        self.mail.lock().unwrap_or_else(PoisonError::into_inner).clone()
+        self.mail.lock().clone()
     }
 
     /// The addresses that are signed in to a program.
@@ -157,7 +163,7 @@ impl Runner {
         let state = Arc::new(ServerState {
             at: chrono::Local::now().timestamp_millis(),
             chat: inner.chat.clone(),
-            typing: self.typing().clone(),
+            typing: self.typing.lock().clone(),
             chats: inner.chats.list(&inner.chat),
             tasks: inner.plans.tasks.clone(),
             coming: inner.plans.coming.clone(),
@@ -169,7 +175,7 @@ impl Runner {
             problem: inner.problem.clone(),
             settings: Some(settings),
         });
-        *self.latest.lock().unwrap_or_else(PoisonError::into_inner) = state.clone();
+        *self.latest.lock() = state.clone();
         // Nobody may be listening, and that's fine.
         _ = self.news.send(News::State(state.clone()));
         state
@@ -196,7 +202,7 @@ impl Runner {
         // A slow Git server must not make this one look dead.
         match self.inner.try_lock() {
             Ok(inner) => self.show(&inner),
-            Err(_) => self.latest.lock().unwrap_or_else(PoisonError::into_inner).clone(),
+            Err(_) => self.latest.lock().clone(),
         }
     }
 
@@ -237,8 +243,13 @@ impl Runner {
         Ok(())
     }
 
-    fn step(&self, chat: &Chat, event: ChatEvent, books: &[Notebook], plans: &Plans) -> (Chat, Vec<ChatEffect>) {
-        Thoughty { notebooks: books, settings: &plans.settings(&self.settings), now: now(), setup: &plans.setup() }.step(chat, event)
+    fn scene(&self, books: Vec<Notebook>, plans: &Plans) -> Scene {
+        Scene { books, settings: plans.settings(&self.settings), setup: plans.setup() }
+    }
+
+    /// The notes and the settings as they are now.
+    async fn look(&self, inner: &mut Inner) -> Result<Scene> {
+        Ok(self.scene(with_brain(inner.notes.books().await?), &inner.plans))
     }
 
     pub async fn act(self: &Arc<Self>, act: Act) -> Result<Arc<ServerState>> {
@@ -286,7 +297,7 @@ impl Runner {
         if let Some(request) = inner.request.take() {
             request.abort();
         }
-        self.typing().clear();
+        self.typing.lock().clear();
     }
 
     /// Puts the open chat away and shows `next` in its place.
@@ -315,7 +326,7 @@ impl Runner {
             }
             // Until now, the app shows what the model typed. The chat takes its place in one step.
             if matches!(event, ChatEvent::Replied(_) | ChatEvent::Failed(_) | ChatEvent::NoToolSupport) {
-                me.typing().clear();
+                me.typing.lock().clear();
             }
             let effects = match &event {
                 ChatEvent::Approve { .. } | ChatEvent::ApproveMany { .. } => me.approve_all(&mut inner, event).await,
@@ -323,9 +334,9 @@ impl Runner {
                     if matches!(event, ChatEvent::Said { .. } | ChatEvent::SayAgain(_) | ChatEvent::Retry | ChatEvent::Reject { .. }) {
                         me.pull(&mut inner).await;
                     }
-                    let books = with_brain(inner.notes.books().await?);
+                    let scene = me.look(&mut inner).await?;
                     let before = inner.chat.cards.len();
-                    let (chat, effects) = me.step(&inner.chat, event, &books, &inner.plans);
+                    let (chat, effects) = scene.thoughty().step(&inner.chat, event);
                     inner.chat = me.save_drafts(chat, before).await;
                     Ok(effects)
                 }
@@ -354,10 +365,11 @@ impl Runner {
     /// has to approve it first. If one fails, its card stays open, and the user can try again.
     async fn save_drafts(&self, mut chat: Chat, before: usize) -> Chat {
         let new: Vec<_> = chat.cards.iter().skip(before).filter(|c| c.status == CardStatus::Open).map(|c| (c.id, c.asks.clone())).collect();
+        let scene = self.scene(Vec::new(), &Plans::default());
         for (card, asks) in new {
             let Asks::Draft(draft) = asks else { continue };
             match self.save_draft(&draft).await {
-                Ok(()) => chat = self.step(&chat, ChatEvent::Approve { card, edited: None }, &[], &Plans::default()).0,
+                Ok(()) => chat = scene.thoughty().step(&chat, ChatEvent::Approve { card, edited: None }).0,
                 Err(e) => tracing::warn!("can't save a draft in {}: {e:#}", draft.account),
             }
         }
@@ -380,8 +392,7 @@ impl Runner {
         let (mail, notes): (Vec<_>, Vec<_>) = approve.into_iter().partition(is_mail);
         let mut effects = self.approve(inner, ChatEvent::ApproveMany { approve: notes, reject }).await?;
         for Approval { card, edited } in mail {
-            let books = with_brain(inner.notes.books().await?);
-            let (chat, more) = self.step(&inner.chat, ChatEvent::Approve { card, edited }, &books, &inner.plans);
+            let (chat, more) = self.look(inner).await?.thoughty().step(&inner.chat, ChatEvent::Approve { card, edited });
             for effect in &more {
                 let (what, done) = match effect {
                     ChatEffect::SaveDraft(draft) => ("save the draft", self.save_draft(draft).await),
@@ -403,8 +414,7 @@ impl Runner {
     async fn approve(&self, inner: &mut Inner, event: ChatEvent) -> Result<Vec<ChatEffect>> {
         for _ in 0..PUSH_TRIES {
             let is_fresh = self.pull(inner).await;
-            let books = with_brain(inner.notes.books().await?);
-            let (chat, effects) = self.step(&inner.chat, event.clone(), &books, &inner.plans);
+            let (chat, effects) = self.look(inner).await?.thoughty().step(&inner.chat, event.clone());
             let documents: BTreeMap<String, Document> =
                 effects.iter().filter_map(|e| if let ChatEffect::Write(d) = e { Some(d.clone()) } else { None }).flatten().collect();
             let saved = if documents.is_empty() {
@@ -429,11 +439,11 @@ impl Runner {
     }
 
     fn call(self: &Arc<Self>, inner: &mut Inner, system: String, messages: Vec<Message>, native_tools: bool) {
-        self.typing().clear();
+        self.typing.lock().clear();
         let (me, first_id) = (self.clone(), inner.chat.messages.len());
         let work = async move {
             let on_text = |text: &str| {
-                me.typing().push_str(text);
+                me.typing.lock().push_str(text);
                 _ = me.news.send(News::Typing(text.to_owned()));
             };
             let event = me.ask(Call { system: &system, messages: &messages, tools: Tools::of(native_tools), first_id }, on_text).await;
@@ -494,25 +504,24 @@ impl Runner {
         inner.running += 1;
         let me = self.clone();
         tokio::spawn(async move {
-            let mut chats = Vec::new();
-            let mut done = Ok(());
-            match me.sort_new_mail().await {
-                Ok(sorted) => {
-                    for chat in sorted {
-                        chats.push(me.save_drafts(chat, 0).await);
-                    }
-                }
-                Err(e) => done = Err(e),
+            let mut done = me.sort_new_mail().await;
+            for chat in done.iter_mut().flatten() {
+                *chat = me.save_drafts(std::mem::take(chat), 0).await;
             }
             let mut inner = me.inner.lock().await;
             inner.is_sorting = false;
-            inner.running -= 1;
-            let saved = done.and_then(|()| chats.iter().try_for_each(|chat| inner.chats.save(chat)));
-            if let Err(e) = saved.and_then(|()| me.save(&inner)) {
-                tracing::error!("can't sort the new email: {e:#}");
-                me.show(&inner);
-            }
+            me.put_away(&mut inner, done, "can't sort the new email");
         });
+    }
+
+    /// Puts the chats of work that is done with the others.
+    fn put_away(&self, inner: &mut Inner, done: Result<Vec<Chat>>, trouble: &str) {
+        inner.running -= 1;
+        let saved = done.and_then(|chats| chats.iter().try_for_each(|chat| inner.chats.save(chat)));
+        if let Err(e) = saved.and_then(|()| self.save(inner)) {
+            tracing::error!("{trouble}: {e:#}");
+            self.show(inner);
+        }
     }
 
     /// True if the app is open or something is about to change.
@@ -543,16 +552,16 @@ impl Runner {
             all.extend(accounts.unwrap_or_else(|| old.0.iter().filter(|a| a.program == Some(state.program)).cloned().collect()));
             programs.push(state);
         }
-        let was_running = inner.programs.iter().any(|p| matches!(p.download, Download::Running { .. }));
-        let is_running = programs.iter().any(|p| matches!(p.download, Download::Running { .. }));
+        let is_running = |all: &[ProgramState]| all.iter().any(|p| matches!(p.download, Download::Running { .. }));
+        let is_done = is_running(&inner.programs) && !is_running(&programs);
         // After a restart of the server, nothing is new.
         let is_new = |a: &Account| old.get(&a.name).is_err() && !inner.plans.marks.contains_key(&a.name);
-        inner.has_new_account = inner.has_new_account || all.iter().any(is_new) || (was_running && !is_running);
+        inner.has_new_account = inner.has_new_account || all.iter().any(is_new) || is_done;
         let all = Accounts(all);
         let is_same = all.names() == old.names() && programs == inner.programs;
         inner.plans.accounts = all.names();
         inner.programs = programs;
-        *self.mail.lock().unwrap_or_else(PoisonError::into_inner) = Arc::new(all);
+        *self.mail.lock() = Arc::new(all);
         let is_ready = inner.programs.iter().all(|p| p.program != MailProgram::Proton || p.is_ready && p.download.has_newest());
         if inner.has_new_account && is_ready && !inner.is_sorting {
             inner.has_new_account = false;
@@ -572,7 +581,7 @@ impl Runner {
         let rest = Accounts(self.mail().0.iter().filter(|a| !is_gone(a)).cloned().collect());
         inner.plans.accounts = rest.names();
         inner.mail_problems.remove(name);
-        *self.mail.lock().unwrap_or_else(PoisonError::into_inner) = Arc::new(rest);
+        *self.mail.lock() = Arc::new(rest);
         self.save(&inner)
     }
 
@@ -626,9 +635,9 @@ impl Runner {
             loop {
                 let mut inner = self.inner.lock().await;
                 self.pull(&mut inner).await;
-                let (books, setup) = (with_brain(inner.notes.books().await?), inner.plans.setup());
+                let scene = Scene { settings: settings.clone(), ..self.look(&mut inner).await? };
                 drop(inner);
-                let thoughty = Thoughty { notebooks: &books, settings: &settings, now: now(), setup: &setup };
+                let thoughty = scene.thoughty();
                 let call = Call { system: &thoughty.mail_system(), messages: &sorting.messages, tools: Tools::look(native), first_id: sorting.messages.len() };
                 match self.model.ask(&call, |_| {}).await {
                     Answer::Good(mut reply) => {
@@ -656,21 +665,16 @@ impl Runner {
             inner.plans.marks.entry(email.account.clone()).or_default().finish(email, now());
             remember(&mut inner.plans.known_mail, std::slice::from_ref(email));
         }
-        let books = with_brain(inner.notes.books().await?);
-        let setup = inner.plans.setup();
-        Ok(Sorting::chats(sorted, &inner.chat, &Thoughty { notebooks: &books, settings: &self.settings(&inner), now: now(), setup: &setup }))
+        let scene = self.look(&mut inner).await?;
+        Ok(Sorting::chats(sorted, &inner.chat, &scene.thoughty()))
     }
 
     /// Gets every calendar that Thoughty may see, and saves the ones that changed. Returns a report for the model.
     async fn sync_calendars(&self) -> Result<String> {
-        let calendars = |books: &[Notebook], plans: &Plans| -> Vec<Notebook> {
-            let visible = Thoughty { notebooks: books, settings: &plans.settings(&self.settings), now: now(), setup: &plans.setup() }.visible();
-            visible.into_iter().filter(|n| n.calendar_link().is_some()).collect()
-        };
+        let calendars = |scene: Scene| scene.thoughty().visible().into_iter().filter(|n| n.calendar_link().is_some()).collect_vec();
         let mut inner = self.inner.lock().await;
         self.pull(&mut inner).await;
-        let books = with_brain(inner.notes.books().await?);
-        let found = calendars(&books, &inner.plans);
+        let found = calendars(self.look(&mut inner).await?);
         // Nobody waits for the lock while the calendars answer.
         drop(inner);
         if found.is_empty() {
@@ -684,9 +688,8 @@ impl Runner {
             if !self.pull(&mut inner).await {
                 return Err(anyhow!("{}", inner.problem));
             }
-            let books = with_brain(inner.notes.books().await?);
             let (mut documents, mut problems) = (BTreeMap::new(), Vec::new());
-            for n in calendars(&books, &inner.plans) {
+            for n in calendars(self.look(&mut inner).await?) {
                 let new = match texts.get(n.name.as_str()) {
                     None => continue,
                     Some(Err(e)) => Err(format!("{e:#}")),
@@ -701,7 +704,7 @@ impl Runner {
             let saved = if documents.is_empty() { Saved::Done } else { inner.notes.save(&documents).await? };
             inner.commit = inner.notes.commit().await;
             if matches!(saved, Saved::Done) {
-                let names = documents.into_keys().collect::<Vec<_>>().join(", ");
+                let names = documents.into_keys().join(", ");
                 let news = if names.is_empty() { "Nothing in the calendars changed.".to_owned() } else { format!("These have new events: {names}.") };
                 return Ok([vec![news], problems].concat().join("\n"));
             }
@@ -720,34 +723,27 @@ impl Runner {
         tokio::spawn(async move {
             let done = me.run_alone(start).await;
             let mut inner = me.inner.lock().await;
-            inner.running -= 1;
-            let saved = done.and_then(|chat| {
-                // The daily limit on reminders counts the ones from every chat.
-                for reminder in &chat.reminders {
-                    if !inner.chat.reminders.contains(reminder) {
-                        inner.chat.reminders.push(reminder.clone());
-                    }
+            // The daily limit on reminders counts the ones from every chat.
+            for reminder in done.iter().flat_map(|chat| &chat.reminders) {
+                if !inner.chat.reminders.contains(reminder) {
+                    inner.chat.reminders.push(reminder.clone());
                 }
-                inner.chats.save(&chat)
-            });
-            if let Err(e) = saved.and_then(|()| me.save(&inner)) {
-                tracing::error!("a scheduled chat stopped: {e:#}");
-                me.show(&inner);
             }
+            me.put_away(&mut inner, done.map(|chat| vec![chat]), "a scheduled chat stopped");
         });
     }
 
     async fn run_alone(&self, start: impl FnOnce(&Chat, &Thoughty) -> (Chat, ChatEvent)) -> Result<Chat> {
         let mut inner = self.inner.lock().await;
         self.pull(&mut inner).await;
-        let books = with_brain(inner.notes.books().await?);
-        let (mut chat, first) = start(&inner.chat, &Thoughty { notebooks: &books, settings: &self.settings(&inner), now: now(), setup: &inner.plans.setup() });
+        let scene = self.look(&mut inner).await?;
+        let (mut chat, first) = start(&inner.chat, &scene.thoughty());
         let mut event = Some(first);
         while let Some(next) = event.take() {
-            let books = with_brain(inner.notes.books().await?);
+            let scene = self.look(&mut inner).await?;
             let effects;
             let before = chat.cards.len();
-            (chat, effects) = self.step(&chat, next, &books, &inner.plans);
+            (chat, effects) = scene.thoughty().step(&chat, next);
             chat = self.save_drafts(chat, before).await;
             for effect in effects {
                 match effect {

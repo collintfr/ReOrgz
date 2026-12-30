@@ -10,6 +10,8 @@ use std::process::Command;
 
 use anyhow::{Context, Result, anyhow, bail};
 use dialoguer::{Confirm, Input, Password, Select};
+use etcetera::BaseStrategy;
+use etcetera::base_strategy::Xdg;
 
 use crate::bridge;
 use crate::check;
@@ -34,7 +36,8 @@ pub fn write(file: &Path, text: &str) -> Result<()> {
     Ok(out.write_all(text.as_bytes())?)
 }
 
-fn new_token() -> Result<String> {
+/// 64 random letters and digits, which nobody can guess.
+pub fn new_token() -> Result<String> {
     let mut bytes = [0; 32];
     getrandom::fill(&mut bytes).map_err(|e| anyhow!("can't make a random token: {e}"))?;
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
@@ -81,17 +84,13 @@ fn replace(file: &Path, text: &str) -> Result<()> {
     write(file, text)
 }
 
-fn home(variable: &str, rest: &str) -> Result<PathBuf> {
-    // XDG folders must be absolute, or they don't count.
-    if let Some(folder) = std::env::var_os(variable).map(PathBuf::from).filter(|p| p.is_absolute()) {
-        return Ok(folder);
-    }
-    Ok(std::env::home_dir().context("this user has no home folder")?.join(rest))
+fn homes() -> Result<Xdg> {
+    Xdg::new().context("this user has no home folder")
 }
 
 /// Where the settings are if the user names no other file.
 pub fn usual_file() -> Result<PathBuf> {
-    Ok(home("XDG_CONFIG_HOME", ".config")?.join("reorgz/settings.toml"))
+    Ok(homes()?.config_dir().join("reorgz/settings.toml"))
 }
 
 fn ask(question: &str, first: &str) -> Result<String> {
@@ -147,12 +146,6 @@ async fn ask_git(folder: &Path, data: &Path) -> Result<Git> {
             Err(e) => println!("That didn't work: {e:#}\nCheck your answers, and try again."),
         }
     }
-}
-
-/// Tailscale's own address for this machine, if it runs here.
-fn tailscale() -> Option<IpAddr> {
-    let output = Command::new("tailscale").args(["ip", "-4"]).output().ok()?;
-    String::from_utf8(output.stdout).ok()?.lines().next()?.trim().parse().ok()
 }
 
 async fn ask_model() -> Result<(String, String, String, i32)> {
@@ -238,7 +231,7 @@ async fn ask_mail(folder: &Path) -> Result<BTreeMap<String, Mailbox>> {
 
 /// Writes a service for systemd that runs as this user.
 fn service(file: &Path) -> Result<()> {
-    let folder = home("XDG_CONFIG_HOME", ".config")?.join("systemd/user");
+    let folder = homes()?.config_dir().join("systemd/user");
     std::fs::create_dir_all(&folder)?;
     // systemd reads % and $ as the start of a variable.
     let quoted = |path: &Path| format!("\"{}\"", path.display().to_string().replace('\\', r"\\").replace('"', "\\\"").replace('%', "%%").replace('$', "$$"));
@@ -270,12 +263,12 @@ pub async fn run(file: &Path) -> Result<()> {
     }
     DirBuilder::new().recursive(true).mode(0o700).create(folder)?;
     println!("This sets up Thoughty on this machine. It tries each answer before it saves anything final.");
-    let data = home("XDG_DATA_HOME", ".local/share")?.join("reorgz");
+    let data = homes()?.data_dir().join("reorgz");
     let git = ask_git(folder, &data).await?;
     let (model_url, model, model_key, context_tokens) = ask_model().await?;
     let mail = ask_mail(folder).await?;
     println!("\nYour phone\nUse this machine's address in your private network, such as Tailscale. Never use one on the open internet.");
-    let first = SocketAddr::new(tailscale().unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST)), 8630);
+    let first = SocketAddr::new(check::tailscale().unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST)), 8630);
     let listen = Input::new().with_prompt("Address and port for the app").default(first).interact_text()?;
     save(Answers { listen, data, git, model_url, model, model_key, context_tokens, mail }, folder)?;
     println!("\nSaved {}.", file.display());
