@@ -21,6 +21,8 @@ They approved [92 to 105](#the-move-to-rust), and changed 97.
 
 They approved 116 to 128, about calendar links and email, and changed 124.
 
+They approved [154 to 156](#the-cleanup-of-the-code), about less code of our own.
+
 ## The ones that affect you most
 
 ### 1. Every note change by Thoughty needs a card
@@ -1322,7 +1324,7 @@ You asked for less code of our own, no repeated code, and code that is easy to r
 - **What goes:** Six entries in the list of versions that nothing used.
 - **Other option:** Keep the code by hand and have fewer libraries to update.
 - **To change it later:** Easy
-- **Status:** Waiting for your approval
+- **Status:** Approved
 
 ### 155. Screens share one set of parts
 
@@ -1330,7 +1332,7 @@ You asked for less code of our own, no repeated code, and code that is easy to r
 - **Why:** You asked for this. A change to a part now reaches every screen.
 - **Other option:** Keep each screen on its own. Then the same fix needs many edits.
 - **To change it later:** Easy
-- **Status:** Waiting for your approval
+- **Status:** Approved
 
 ### 156. Two small changes that you can notice
 
@@ -1338,4 +1340,4 @@ You asked for less code of our own, no repeated code, and code that is easy to r
 - **Why:** The rest of the app already did this, so these two places were mistakes.
 - **Other option:** Keep both as they were.
 - **To change it later:** Easy
-- **Status:** Waiting for your approval
+- **Status:** Approved
