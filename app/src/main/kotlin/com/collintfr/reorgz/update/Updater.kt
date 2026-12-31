@@ -11,15 +11,13 @@ import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
-import androidx.work.PeriodicWorkRequestBuilder
-import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.collintfr.reorgz.alarm.Notifications
 import com.collintfr.reorgz.app
 import com.collintfr.orgzly.*
 import com.collintfr.reorgz.core.*
 import com.collintfr.reorgz.data.*
-import com.collintfr.reorgz.data.Store
+import com.collintfr.reorgz.work.repeatWork
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,10 +26,12 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.Serializable
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okio.HashingSink
+import okio.buffer
+import okio.sink
 import java.io.File
 import java.io.IOException
-import java.security.MessageDigest
-import java.util.concurrent.TimeUnit
+import java.time.Duration
 
 /** [told] is the version that the user got a notification about, so that each one tells them once. */
 @Serializable
@@ -53,7 +53,7 @@ class Updater(private val http: OkHttpClient, private val data: Store<UpdateData
         if (step.value in BUSY) return@withContext
         step.value = UpdateStep.CHECKING
         step.value = try {
-            http.newCall(Request.Builder().url(address).header("Accept", "application/vnd.github+json").build()).execute().use { r ->
+            http.ask(Request.Builder().url(address).header("Accept", "application/vnd.github+json").build()) { r ->
                 // GitHub answers 404 until the first release.
                 if (!r.isSuccessful && r.code != 404) throw IOException("GitHub answered ${r.code}")
                 val found = if (r.code == 404) null else findUpdate(r.body.string(), current)
@@ -71,24 +71,22 @@ class Updater(private val http: OkHttpClient, private val data: Store<UpdateData
         progress.value = 0f
         step.value = UpdateStep.DOWNLOADING
         try {
-            val hash = MessageDigest.getInstance("SHA-256")
             var done = 0L
-            http.newCall(Request.Builder().url(update.url).build()).execute().use { r ->
+            val sha = http.ask(Request.Builder().url(update.url).build()) { r ->
                 if (!r.isSuccessful) throw IOException("GitHub answered ${r.code}")
-                file.outputStream().use { out ->
-                    val input = r.body.byteStream()
-                    val part = ByteArray(1 shl 16)
+                val hashing = HashingSink.sha256(file.sink())
+                hashing.buffer().use { out ->
                     while (true) {
                         ensureActive()
-                        val n = input.read(part)
+                        val n = r.body.source().read(out.buffer, 1 shl 16)
                         if (n < 0) break
-                        out.write(part, 0, n); hash.update(part, 0, n)
+                        out.emitCompleteSegments()
                         done += n
                         progress.value = (done.toFloat() / update.size.coerceAtLeast(1)).coerceAtMost(1f)
                     }
                 }
+                hashing.hash.hex()
             }
-            val sha = hash.digest().joinToString("") { "%02x".format(it) }
             if (done == update.size && (update.sha256.isEmpty() || update.sha256.equals(sha, true))) file
             else { file.delete(); step.value = UpdateStep.BAD_FILE; null }
         } catch (e: IOException) { Log.w("ReOrgz", "Can't download the update", e); file.delete(); step.value = UpdateStep.NO_ANSWER; null }
@@ -140,12 +138,9 @@ class UpdateWorker(context: Context, parameters: WorkerParameters) : CoroutineWo
 
     companion object {
         fun schedule(context: Context, on: Boolean) {
-            val work = WorkManager.getInstance(context)
-            if (!on) work.cancelUniqueWork("update") else work.enqueueUniquePeriodicWork(
-                "update", ExistingPeriodicWorkPolicy.KEEP,
-                PeriodicWorkRequestBuilder<UpdateWorker>(1, TimeUnit.DAYS).setInitialDelay(1, TimeUnit.MINUTES)
-                    .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build(),
-            )
+            repeatWork<UpdateWorker>(context, "update", if (on) Duration.ofDays(1) else null, ExistingPeriodicWorkPolicy.KEEP) {
+                setInitialDelay(Duration.ofMinutes(1)).setConstraints(Constraints(requiredNetworkType = NetworkType.CONNECTED))
+            }
         }
     }
 }

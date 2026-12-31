@@ -56,14 +56,18 @@ fn problem(status: StatusCode, text: &str) -> Response {
     (status, Json(json!({ "problem": text }))).into_response()
 }
 
-fn answer(result: Result<Arc<ServerState>>) -> Response {
-    match result {
-        Ok(state) => Json(&*state).into_response(),
-        Err(e) => {
+fn answer(result: Result<impl IntoResponse>, if_not: StatusCode) -> Response {
+    result.map_or_else(
+        |e| {
             tracing::warn!("{e:#}");
-            problem(StatusCode::BAD_GATEWAY, &e.to_string())
-        }
-    }
+            problem(if_not, &e.to_string())
+        },
+        IntoResponse::into_response,
+    )
+}
+
+fn new_state(result: Result<Arc<ServerState>>) -> Response {
+    answer(result.map(|state| Json(&*state).into_response()), StatusCode::BAD_GATEWAY)
 }
 
 async fn state(Shared(runner): Shared<Arc<Runner>>) -> Response {
@@ -72,11 +76,11 @@ async fn state(Shared(runner): Shared<Arc<Runner>>) -> Response {
 
 async fn act(Shared(runner): Shared<Arc<Runner>>, Json(act): Json<Act>) -> Response {
     // A phone that loses its connection must not stop a commit halfway.
-    answer(tokio::spawn(async move { runner.act(act).await }).await.unwrap_or_else(|e| Err(e.into())))
+    new_state(tokio::spawn(async move { runner.act(act).await }).await.unwrap_or_else(|e| Err(e.into())))
 }
 
 async fn phone(Shared(runner): Shared<Arc<Runner>>, Json(phone): Json<Phone>) -> Response {
-    answer(runner.set_phone(phone).await)
+    new_state(runner.set_phone(phone).await)
 }
 
 /// Keeps up with the accounts in the email programs: often while the app is open, and now and then if not.
@@ -102,21 +106,13 @@ struct Key {
 /// Lets the app sync its notes with the repository.
 async fn git(Shared(phones): Shared<Arc<Phones>>, headers: HeaderMap, Json(given): Json<Key>) -> Response {
     let host = headers.get(header::HOST).and_then(|h| h.to_str().ok()).unwrap_or_default();
-    match phones.add(&given.key, host).await {
-        Ok(place) => Json(place).into_response(),
-        Err(e) => {
-            tracing::warn!("{e:#}");
-            problem(StatusCode::BAD_REQUEST, &e.to_string())
-        }
-    }
+    answer(phones.add(&given.key, host).await.map(Json), StatusCode::BAD_REQUEST)
 }
 
 /// Opens the page where the user signs in to an email account.
 async fn sign_in(Shared((runner, sign_ins)): Shared<(Arc<Runner>, SignIns)>, Path(program): Path<MailProgram>) -> Response {
-    match sign_ins.open(program, &runner.addresses(program)) {
-        Ok(path) => Json(json!({ "path": path })).into_response(),
-        Err(e) => problem(StatusCode::NOT_FOUND, &e.to_string()),
-    }
+    let path = sign_ins.open(program, &runner.addresses(program));
+    answer(path.map(|path| Json(json!({ "path": path }))), StatusCode::NOT_FOUND)
 }
 
 fn event(news: &News) -> Event {

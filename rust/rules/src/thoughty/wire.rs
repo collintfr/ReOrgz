@@ -2,32 +2,23 @@
 
 use std::collections::BTreeMap;
 use std::fmt::Write;
-use std::sync::LazyLock;
 
-use orgzly::text::{compile, is_blank, trim};
-use regex::{Captures, Regex};
+use itertools::Itertools;
+use orgzly::text::{is_blank, pattern, trim};
+use regex::Captures;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use super::tools::{self, LOOK, TOOLS};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, strum::Display)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+#[strum(serialize_all = "lowercase")]
 #[cfg_attr(feature = "phone", derive(uniffi::Enum))]
 pub enum Role {
     User,
     Assistant,
     Tool,
-}
-
-impl Role {
-    fn name(self) -> &'static str {
-        match self {
-            Role::User => "user",
-            Role::Assistant => "assistant",
-            Role::Tool => "tool",
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -148,7 +139,7 @@ fn message(m: &Message, native_tools: bool) -> Value {
             let _ = write!(content, "\n```json\n{{\"tool\": \"{}\", \"arguments\": {}}}\n```", c.name, c.arguments);
         }
     }
-    let mut value = json!({ "role": m.role.name(), "content": content });
+    let mut value = json!({ "role": m.role.to_string(), "content": content });
     if let Some(id) = &m.call_id {
         value["tool_call_id"] = id.as_str().into();
     }
@@ -170,7 +161,7 @@ Tools:
     .to_owned();
     for t in tools.all() {
         let param = |p: &tools::Param| format!("{}{}: {}", p.name, if p.required { " (required)" } else { "" }, p.about);
-        let params = tools::or_none(t.params.iter().map(param).collect::<Vec<_>>().join("; "));
+        let params = tools::or_none(t.params.iter().map(param).join("; "));
         let _ = writeln!(guide, "- {}: {} Arguments: {params}", t.name, t.about);
     }
     guide
@@ -178,7 +169,7 @@ Tools:
 
 /// Finds tool calls that a model wrote as text.
 pub fn read_text_calls(said: &str, first_id: usize) -> Reply {
-    static BLOCK: LazyLock<Regex> = LazyLock::new(|| compile(r"(?s)```(?:json)?{S}*(\{.*?\}){S}*```"));
+    pattern!(BLOCK, r"(?s)```(?:json)?{S}*(\{.*?\}){S}*```");
     let mut calls: Vec<ToolCall> = Vec::new();
     let mut read = |source: &str| {
         let Some(mut o) = object(source) else { return false };
@@ -194,8 +185,11 @@ pub fn read_text_calls(said: &str, first_id: usize) -> Reply {
     Reply { text, calls, ..Reply::default() }
 }
 
-/// Some servers leave the reasoning in the text, between these marks. The last part may still be coming.
-static THINK: LazyLock<Regex> = LazyLock::new(|| compile(r"(?s)<think>(.*?)(?:</think>|\z)"));
+pattern!(
+    /// Some servers leave the reasoning in the text, between these marks. The last part may still be coming.
+    THINK,
+    r"(?s)<think>(.*?)(?:</think>|\z)"
+);
 
 /// The text without any reasoning in it.
 pub fn visible(text: &str) -> String {
@@ -226,8 +220,8 @@ fn number(value: &Value) -> Option<i32> {
 impl Collector {
     /// The model's reasoning so far, if the server sends it.
     pub fn reasoning(&self) -> String {
-        let inside: Vec<&str> = THINK.captures_iter(&self.text).filter_map(|c| c.get(1)).map(|m| m.as_str()).collect();
-        trim(&(self.thoughts.clone() + &inside.join("\n"))).to_owned()
+        let inside = THINK.captures_iter(&self.text).filter_map(|c| c.get(1)).map(|m| m.as_str()).join("\n");
+        trim(&(self.thoughts.clone() + &inside)).to_owned()
     }
 
     /// Takes one line from the server. Returns new text to show, if any.

@@ -6,7 +6,7 @@ use orgzly::{Date, DateTime, Repeater};
 
 use super::change::{Change, ChangeKind};
 use crate::alarms::{self, ALARM, ALARM_DAYS, ALARM_LEAD, NotifyStyle, ReminderSettings, StopMethod};
-use crate::notebook::{Notebook, find};
+use crate::notebook::{Found, Notebook, find};
 
 /// How the phone reminds the user of one note. It comes from the alarm plan, so it is what really happens.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -42,7 +42,7 @@ impl Effect {
 impl Effect {
     pub fn of(change: &Change, notebooks: &[Notebook], reminders: &ReminderSettings, now: DateTime) -> Option<Effect> {
         let target = change.target.as_ref().and_then(|t| find(notebooks, t));
-        let old = target.and_then(|f| reminding(f.notebook, f.index, reminders, now));
+        let old = target.and_then(|f| reminding(f, reminders, now));
         let done = change.apply(notebooks, now).ok()?;
         let place = match change.kind {
             ChangeKind::Archive | ChangeKind::Delete => None,
@@ -51,18 +51,18 @@ impl Effect {
         };
         let new = place.and_then(|(name, index)| {
             let doc = done.documents.get(&name)?.clone();
-            reminding(&Notebook { name, doc }, index, reminders, now)
+            (index < doc.entries().len()).then_some(())?;
+            reminding(Found { notebook: &Notebook { name, doc }, index }, reminders, now)
         });
         (old != new).then_some(Effect { old, new })
     }
 }
 
-fn reminding(n: &Notebook, index: usize, s: &ReminderSettings, now: DateTime) -> Option<Reminding> {
-    let e = n.doc.entries().get(index)?;
-    let entry_ref = n.entry_ref(index);
-    let first = alarms::build(std::slice::from_ref(n), now, s, 1).into_iter().find(|r| r.entry_ref == entry_ref);
+fn reminding(f: Found, s: &ReminderSettings, now: DateTime) -> Option<Reminding> {
+    let (e, entry_ref) = (f.entry(), f.entry_ref());
+    let first = alarms::build(std::slice::from_ref(f.notebook), now, s, 1).into_iter().find(|r| r.entry_ref == entry_ref);
     // An alarm that never rings is worth a warning. Other notes just have no reminder.
-    if first.is_none() && (e.is_done() || !e.tags().iter().any(|t| t == ALARM)) {
+    if first.is_none() && (e.is_done() || !e.has_tag(ALARM)) {
         return None;
     }
     let (style, stop, sound, snooze) = match &first {

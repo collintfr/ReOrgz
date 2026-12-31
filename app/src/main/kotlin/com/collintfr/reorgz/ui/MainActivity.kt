@@ -3,17 +3,13 @@ package com.collintfr.reorgz.ui
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.material.icons.filled.Alarm
-import android.Manifest
+import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.os.Bundle
-import android.os.Environment
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Box
@@ -96,6 +92,10 @@ class MainActivity : ComponentActivity() {
         const val UPDATES = "updates"
         const val CAPTURE = "capture"
         const val VOICE = "voice"
+
+        /** Opens the app from outside, in the window that it has already. */
+        fun intent(context: Context): Intent =
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
     }
 }
 

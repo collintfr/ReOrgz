@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use super::ids::Shift;
 use super::when;
-use crate::notebook::{EntryRef, Notebook, find};
+use crate::notebook::{EntryRef, Notebook, find, named};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -95,7 +95,7 @@ impl Change {
     }
 
     fn apply_now(&self, notebooks: &[Notebook], now: DateTime) -> Result<Done, Refused> {
-        let home = notebooks.iter().find(|n| n.name == self.notebook).ok_or(Refused::Expired)?;
+        let home = named(notebooks, &self.notebook).ok_or(Refused::Expired)?;
         if self.kind == ChangeKind::Create {
             return self.create(home);
         }
@@ -122,7 +122,7 @@ impl Change {
             }
             ChangeKind::Archive => {
                 let target = doc.archive_target(found.index, name).file_name;
-                let moved = doc.archive(found.index, name, notebooks.iter().find(|n| n.name == target).map(|n| &n.doc), now);
+                let moved = doc.archive(found.index, name, named(notebooks, &target).map(|n| &n.doc), now);
                 done(vec![(&target, moved.archive), (name, moved.source)], went(Some(target.clone()), moved.at))
             }
             ChangeKind::Move => {
@@ -139,7 +139,7 @@ impl Change {
                 };
                 let left = doc.remove(found.index);
                 let into = if home.name == *name { &left } else { &home.doc };
-                let at = under.map_or(into.entries().len(), |u| into.subtree(u).end);
+                let at = into.end(under);
                 let joined = into.append(under, doc.subtree_entries(found.index));
                 done(vec![(name, left), (&home.name, joined)], went(Some(home.name.clone()), at))
             }
@@ -152,7 +152,7 @@ impl Change {
             return Err(Refused::NotAnEntry);
         }
         let under = self.parent.as_ref().map(|p| home.find(p).ok_or(Refused::Expired)).transpose()?;
-        let at = under.map_or(home.doc.entries().len(), |u| home.doc.subtree(u).end);
+        let at = home.doc.end(under);
         Ok(Done {
             documents: BTreeMap::from([(home.name.clone(), home.doc.append(under, added.entries()))]),
             shift: Shift { source: home.name.clone(), from: 0..0, to: Some(home.name.clone()), at },

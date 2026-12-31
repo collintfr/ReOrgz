@@ -4,22 +4,12 @@ import android.annotation.SuppressLint
 import com.collintfr.orgzly.*
 import com.collintfr.reorgz.core.*
 import com.collintfr.reorgz.data.*
-import com.collintfr.reorgz.data.Notes
-import com.collintfr.reorgz.data.Store
-import com.collintfr.reorgz.data.SyncthingSettings
-import com.collintfr.reorgz.data.hash
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.doubleOrNull
-import kotlinx.serialization.json.jsonObject
 import okhttp3.HttpUrl
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -48,7 +38,7 @@ class Syncthing(
 
     suspend fun mergeConflictFiles() {
         val names = notes.access { folder.list() }?.map { it.name }?.filter { n -> conflictOf(n)?.let(Notes::isOurs) == true }?.sorted()
-            ?: throw SyncFailure(Failure.SETUP, "ReOrgz can't open your notebooks folder.")
+            ?: throw noFolder()
         for (name in names) notes.access {
             val notebook = conflictOf(name)!!
             val theirs = Notes.decode(folder.read(name)).first
@@ -68,28 +58,26 @@ class Syncthing(
     fun status(rescan: Boolean): SyncthingStatus {
         val folders = get("rest/config/folders") as? JsonArray ?: throw SyncFailure(Failure.SERVER, "Syncthing sent an unexpected answer.")
         val path = folder()?.canonicalFile ?: throw SyncFailure(Failure.SETUP, "Syncthing can't use this notebooks folder. Choose one in your phone's storage.")
-        val match = folders.map { it.jsonObject }.firstOrNull { f ->
-            val shared = f["path"].string()?.let { File(it.replaceFirst(Regex("^~"), System.getProperty("user.home").orEmpty())).canonicalFile }
+        val match = folders.firstOrNull { f ->
+            val shared = f.at("path").words?.let { File(it.replaceFirst(Regex("^~"), System.getProperty("user.home").orEmpty())).canonicalFile }
             shared != null && (path == shared || path.startsWith(shared))
         }
-        val connections = ((get("rest/system/connections") as? JsonObject)?.get("connections") as? JsonObject).orEmpty()
-        val devices = connections.values.count { ((it as? JsonObject)?.get("connected") as? JsonPrimitive)?.booleanOrNull == true }
-        val id = match?.get("id").string() ?: return SyncthingStatus("", 0, devices, folderFound = false)
+        val connections = (get("rest/system/connections").at("connections") as? JsonObject).orEmpty()
+        val devices = connections.values.count { it.at("connected").words == "true" }
+        val id = match.at("id").words ?: return SyncthingStatus("", 0, devices, folderFound = false)
         if (rescan) request("rest/db/scan", id, post = true)
         val s = get("rest/db/status", id) as JsonObject
-        val all = (s["globalBytes"] as? JsonPrimitive)?.doubleOrNull ?: 0.0
-        val need = (s["needBytes"] as? JsonPrimitive)?.doubleOrNull ?: 0.0
-        return SyncthingStatus(s["state"].string().orEmpty(), if (all <= 0) 100 else ((all - need) * 100 / all).toInt(), devices, folderFound = true)
+        val (all, need) = listOf("globalBytes", "needBytes").map { s.at(it).words?.toDoubleOrNull() ?: 0.0 }
+        return SyncthingStatus(s.at("state").words.orEmpty(), if (all <= 0) 100 else ((all - need) * 100 / all).toInt(), devices, folderFound = true)
     }
 
-    private fun JsonElement?.string() = (this as? JsonPrimitive)?.contentOrNull
     private fun get(path: String, folderId: String? = null): JsonElement = Store.json.parseToJsonElement(request(path, folderId, post = false))
 
     private fun request(path: String, folderId: String?, post: Boolean): String {
-        val root = (settings().url.trim().trimEnd('/') + "/").toHttpUrlOrNull() ?: throw SyncFailure(Failure.SETUP, "The Syncthing address isn't valid.")
+        val root = webAddress(settings().url, "/") ?: throw SyncFailure(Failure.SETUP, "The Syncthing address isn't valid.")
         val url = root.newBuilder().addPathSegments(path).apply { folderId?.let { addQueryParameter("folder", it) } }.build()
         val request = Request.Builder().url(url).header("X-API-Key", key()).apply { if (post) post(ByteArray(0).toRequestBody()) }.build()
-        return client(root).newCall(request).execute().use { r ->
+        return client(root).ask(request) { r ->
             when {
                 r.isSuccessful -> r.body.string()
                 r.code == 401 || r.code == 403 -> throw SyncFailure(Failure.SIGN_IN, "Syncthing refused the API key.")

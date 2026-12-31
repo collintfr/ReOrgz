@@ -10,26 +10,19 @@ import com.burgstaller.okhttp.digest.DigestAuthenticator
 import com.collintfr.orgzly.*
 import com.collintfr.reorgz.core.*
 import com.collintfr.reorgz.data.*
-import com.collintfr.reorgz.data.Notes
-import com.collintfr.reorgz.data.Store
-import com.collintfr.reorgz.data.WebDavSettings
-import com.collintfr.reorgz.data.hash
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import okhttp3.tls.HandshakeCertificates
 import org.w3c.dom.Element
-import java.security.KeyStore
 import java.security.cert.CertificateFactory
+import java.security.cert.X509Certificate
 import java.util.concurrent.ConcurrentHashMap
-import javax.net.ssl.SSLContext
-import javax.net.ssl.TrustManagerFactory
-import javax.net.ssl.X509TrustManager
 import javax.xml.parsers.DocumentBuilderFactory
 
 /** Syncs each notebook with a WebDAV folder, and never writes over a version it hasn't seen. */
@@ -54,16 +47,12 @@ class WebDav(
     private suspend fun pass(server: Server): Boolean {
         val there = server.list()
         val here = notes.access { notebooks.associate { it.name to it.doc.text() } }
-            ?: throw SyncFailure(Failure.SETUP, "ReOrgz can't open your notebooks folder.")
+            ?: throw noFolder()
         val plan = (here.keys + there.keys + data.value.shared.keys).sorted().associateWith { name ->
             fileAction(data.value.shared[name], here[name]?.let(::hash), there[name]?.revision)
         }
         val deletes = plan.values.count { it == FileAction.DELETE_HERE || it == FileAction.DELETE_THERE }
-        if (looksLikeMistake(plan.values.toList()) && !data.value.deletesAllowed) {
-            data.update { it.copy(deletesWaiting = deletes, deletesFrom = service) }
-            throw SyncFailure(Failure.SETUP, "Sync would delete $deletes notebooks. Open Sync to check this.")
-        }
-        data.update { it.deletesDone(service) }
+        data.checkDeletes(service, deletes, "notebooks", isOdd = looksLikeMistake(plan.values.toList()))
         var again = false
         for ((name, action) in plan) {
             val mine = here[name]
@@ -112,8 +101,7 @@ class WebDav(
     suspend fun test(candidate: WebDavSettings, secret: String) = withContext(Dispatchers.IO) { Server(candidate, secret).list(); Unit }
 
     private inner class Server(s: WebDavSettings, password: String) {
-        private val root: HttpUrl = (s.url.trim().trimEnd('/') + "/").toHttpUrlOrNull()
-            ?: throw SyncFailure(Failure.SETUP, "The WebDAV address isn't valid.")
+        private val root: HttpUrl = webAddress(s.url, "/") ?: throw SyncFailure(Failure.SETUP, "The WebDAV address isn't valid.")
         private val client = http.newBuilder().apply {
             if (s.user.isNotEmpty()) {
                 val credentials = Credentials(s.user, password)
@@ -128,7 +116,7 @@ class WebDav(
 
         private fun url(name: String) = root.newBuilder().apply { name.trimEnd('/').split('/').forEach { addPathSegment(it) }; if (name.endsWith("/")) addPathSegment("") }.build()
 
-        private fun <T> call(request: Request.Builder, use: (Response) -> T): T = client.newCall(request.build()).execute().use(use)
+        private fun <T> call(request: Request.Builder, use: (Response) -> T): T = client.ask(request.build(), use)
 
         private fun Response.check(allow: Set<Int> = emptySet()): Response {
             if (isSuccessful || code in allow) return this
@@ -188,7 +176,7 @@ class WebDav(
         /** Saves the file and returns its new revision. Returns null if someone else changed it first. */
         fun put(name: String, text: String, expected: String?): String? {
             if (expected != null && revision(name)?.etag != expected) return null
-            name.split('/').dropLast(1).runningReduce { a, b -> "$a/$b" }.forEach { folder ->
+            foldersOf(name).forEach { folder ->
                 call(Request.Builder().url(url("$folder/")).method("MKCOL", null)) { it.check(setOf(405)) }
             }
             val body: RequestBody = text.toByteArray().toRequestBody()
@@ -206,11 +194,9 @@ class WebDav(
     }
 
     private fun OkHttpClient.Builder.trust(pem: String) {
-        val store = KeyStore.getInstance(KeyStore.getDefaultType()).apply { load(null) }
         val certificates = runCatching { CertificateFactory.getInstance("X.509").generateCertificates(pem.byteInputStream()) }.getOrNull().orEmpty()
         if (certificates.isEmpty()) throw SyncFailure(Failure.SETUP, "The certificate isn't valid.")
-        certificates.forEachIndexed { i, c -> store.setCertificateEntry("c$i", c) }
-        val manager = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(store) }.trustManagers.filterIsInstance<X509TrustManager>().first()
-        sslSocketFactory(SSLContext.getInstance("TLS").apply { init(null, arrayOf(manager), null) }.socketFactory, manager)
+        val trusted = HandshakeCertificates.Builder().apply { certificates.forEach { addTrustedCertificate(it as X509Certificate) } }.build()
+        sslSocketFactory(trusted.sslSocketFactory(), trusted.trustManager)
     }
 }

@@ -195,6 +195,7 @@ dependencies {
 
     implementation(libs.okhttp)
     implementation(libs.okhttp.sse)
+    implementation(libs.okhttp.tls)
     implementation(libs.okhttp.digest)
     implementation(libs.jgit)
     implementation(libs.jgit.ssh) { exclude(group = "org.apache.sshd", module = "sshd-sftp") }

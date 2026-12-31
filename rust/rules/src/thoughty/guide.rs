@@ -1,5 +1,6 @@
 //! What Thoughty knows about ReOrgz. The model gets a short guide each time, and asks for more by topic.
 
+use itertools::Itertools;
 use orgzly::text::trim;
 
 use super::mail::Email;
@@ -48,21 +49,11 @@ fn usual(s: &ReminderSettings) -> &'static str {
     }
 }
 
-fn style_name(style: NotifyStyle) -> &'static str {
-    match style {
-        NotifyStyle::Silent => "silent",
-        NotifyStyle::Standard => "standard",
-        NotifyStyle::Persistent => "persistent",
-        NotifyStyle::Nag => "nag",
-        NotifyStyle::Alarm => "alarm",
-    }
-}
-
 pub fn brief(setup: &Setup) -> String {
     let s = &setup.reminders;
     let (usual, nine, nag, saved) = (usual(s), s.all_day_time, s.nag_minutes, setup.saved());
     let things = objects::IDS.len();
-    let tasks = or_none(setup.tasks.iter().map(ScheduledTask::line).collect::<Vec<_>>().join(", "));
+    let tasks = or_none(setup.tasks.iter().map(ScheduledTask::line).join(", "));
     format!(
         "What ReOrgz can do:
 - An entry is a note. With a state such as TODO, it is a task. 'scheduled' is the day to start, and 'deadline' is the day it is due.
@@ -111,9 +102,9 @@ The Alarms screen, in the bar at the bottom, lists the alarms from every noteboo
         "reminders" => {
             let rule = |r: &NotifyRule| {
                 let place = if r.tag.is_empty() { format!("notebook {}", r.notebook) } else { format!("tag {}", r.tag) };
-                format!("{place} uses {}", style_name(r.style))
+                format!("{place} uses {}", r.style)
             };
-            let (usual, rules) = (usual(s), or_none(s.rules.iter().map(rule).collect::<Vec<_>>().join("; ")));
+            let (usual, rules) = (usual(s), or_none(s.rules.iter().map(rule).join("; ")));
             format!(
                 "The usual reminder is {usual}. The user can set rules for a tag or a notebook in Settings > Reminders and alarms. The tags nag, notify and silent also work on a parent, for every entry under it.
 Rules now: {rules}."
@@ -139,7 +130,7 @@ Tag names hold letters, numbers and _."
         "search" => "Words find entries with those words. b.home is a notebook, t.work a tag, i.todo a state, it.todo open tasks, it.done finished tasks. s.today and d.7d find start and due dates up to that day. p.a is a priority, o.d sorts by due date. A dot in front, as in .it.done, means the opposite. 'or' takes either side."
             .to_owned(),
         "scheduled tasks" => {
-            let tasks = or_none(setup.tasks.iter().map(|t| format!("{}: {}", t.line(), t.prompt)).collect::<Vec<_>>().join("; "));
+            let tasks = or_none(setup.tasks.iter().map(|t| format!("{}: {}", t.line(), t.prompt)).join("; "));
             format!(
                 "schedule_task runs a prompt at set times, each time in a new chat. 'at' is the first time, with a repeat if it should run again: '2026-12-25 07:00 ++1d' for every day, ' ++1w' for every week, ' ++3h' for every three hours. 'days' keeps only some weekdays. The prompt must make sense on its own, because the new chat knows nothing about this one. In that chat you can read notes, suggest changes and write to the user. To change a task, call schedule_task with the same name. To remove one, call remove_task. The user sees them all under Thoughty > menu > Scheduled tasks, and can run, change or turn off each one.
 Scheduled tasks now: {tasks}"

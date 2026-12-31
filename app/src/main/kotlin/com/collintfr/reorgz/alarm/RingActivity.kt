@@ -1,6 +1,5 @@
 package com.collintfr.reorgz.alarm
 
-import android.app.KeyguardManager
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -53,6 +52,8 @@ import com.collintfr.reorgz.data.AppSettings
 import com.collintfr.reorgz.ui.CameraView
 import com.collintfr.reorgz.ui.Hint
 import com.collintfr.reorgz.ui.ReOrgzTheme
+import com.collintfr.reorgz.ui.Trouble
+import com.collintfr.reorgz.ui.WideButton
 import com.collintfr.reorgz.ui.plain
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -96,6 +97,10 @@ class RingActivity : ComponentActivity() {
     }
 }
 
+/** Large buttons are easier to press for a person who just woke up. */
+private val BIG = Modifier.fillMaxWidth().heightIn(min = 64.dp)
+private val TALL = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+
 @Composable
 fun RingScreen(ring: Ring, data: AlarmData, onStop: (Proof, Boolean) -> Unit, onSnooze: () -> Unit) {
     var time by remember { mutableStateOf(LocalDateTime.now()) }
@@ -124,7 +129,7 @@ fun RingScreen(ring: Ring, data: AlarmData, onStop: (Proof, Boolean) -> Unit, on
                 method == StopMethod.Button -> Finish(ring) { onStop(Proof.Pressed, it) }
                 choosing || !isHere -> {
                     Text(stringResource(if (isHere) R.string.choose_way_out else R.string.missing_stop_way), textAlign = TextAlign.Center)
-                    data.waysOut.offered().forEach { w -> OutlinedButton({ way = w }, Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(wayName(w)) } }
+                    data.waysOut.offered().forEach { w -> OutlinedButton({ way = w }, TALL) { Text(wayName(w)) } }
                     if (isHere) TextButton({ choosing = false }) { Text(stringResource(R.string.back)) }
                 }
                 checking -> {
@@ -135,10 +140,10 @@ fun RingScreen(ring: Ring, data: AlarmData, onStop: (Proof, Boolean) -> Unit, on
                 }
                 else -> {
                     Text(stringResource(R.string.show_to_stop, target(method)), textAlign = TextAlign.Center)
-                    Button({ checking = true }, Modifier.fillMaxWidth().heightIn(min = 64.dp)) { Text(stringResource(R.string.open_camera)) }
+                    Button({ checking = true }, BIG) { Text(stringResource(R.string.open_camera)) }
                 }
             }
-            if (ring.snoozeMinutes > 0 && done == null) OutlinedButton(onSnooze, Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.snooze_minutes, ring.snoozeMinutes)) }
+            if (ring.snoozeMinutes > 0 && done == null) OutlinedButton(onSnooze, TALL) { Text(stringResource(R.string.snooze_minutes, ring.snoozeMinutes)) }
         }
     }
 }
@@ -197,9 +202,9 @@ private fun target(m: StopMethod): String = when (m) { is StopMethod.Code -> m.n
 @Composable
 private fun Finish(ring: Ring, onStop: (Boolean) -> Unit) {
     if (ring.hasTask) {
-        Button({ onStop(true) }, Modifier.fillMaxWidth().heightIn(min = 64.dp)) { Text(stringResource(R.string.stop_and_done)) }
-        OutlinedButton({ onStop(false) }, Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.stop_alarm)) }
-    } else Button({ onStop(false) }, Modifier.fillMaxWidth().heightIn(min = 64.dp)) { Text(stringResource(R.string.stop_alarm)) }
+        Button({ onStop(true) }, BIG) { Text(stringResource(R.string.stop_and_done)) }
+        OutlinedButton({ onStop(false) }, TALL) { Text(stringResource(R.string.stop_alarm)) }
+    } else Button({ onStop(false) }, BIG) { Text(stringResource(R.string.stop_alarm)) }
 }
 
 @Composable
@@ -224,7 +229,7 @@ private fun Check(method: StopMethod, data: AlarmData, onProof: (Proof) -> Unit)
     Text(stringResource(R.string.show_to_stop, target(method)))
     CameraView(reader, Modifier.fillMaxWidth().height(340.dp))
     if (method !is StopMethod.Code) LinearProgressIndicator({ progress }, Modifier.fillMaxWidth())
-    hint?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
+    hint?.let { Trouble(it) }
 }
 
 /** This takes real effort on purpose. */
@@ -235,6 +240,6 @@ private fun Reason(words: Int, onDone: () -> Unit) {
     Text(stringResource(R.string.reason_text, words, result.mostWords), textAlign = TextAlign.Center)
     OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), minLines = 6, label = { Text(stringResource(R.string.your_reason)) })
     Hint(pluralStringResource(R.plurals.words, result.words, result.words))
-    if (!result.isValid && result.words >= words) Text(stringResource(R.string.reason_problem), color = MaterialTheme.colorScheme.error)
-    Button(onDone, Modifier.fillMaxWidth(), enabled = result.isValid) { Text(stringResource(R.string.use_reason)) }
+    if (!result.isValid && result.words >= words) Trouble(R.string.reason_problem)
+    WideButton(R.string.use_reason, result.isValid) { onDone() }
 }

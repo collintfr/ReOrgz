@@ -1,14 +1,15 @@
 //! Joins two edited copies of a notebook.
 
 use std::collections::HashMap;
-use std::fmt;
 use std::sync::Arc;
+
+use itertools::Itertools;
 
 use crate::actions::LAST_REPEAT;
 use crate::diff;
 use crate::document::Document;
 use crate::entry::{Entry, Heading, Keywords, Plan};
-use crate::text::{compare, distinct, is_blank, split_lines, trim, trim_end};
+use crate::text::{compare, ended, is_blank, split_lines, trim, trim_end};
 use crate::timestamp::Timestamp;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,7 +20,9 @@ pub enum Keep {
     Both,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// These names are part of each conflict's id, so they must never change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::Display)]
+#[strum(serialize_all = "SCREAMING_SNAKE_CASE")]
 #[cfg_attr(feature = "phone", derive(uniffi::Enum))]
 pub enum Part {
     Heading,
@@ -29,21 +32,6 @@ pub enum Part {
     RemovedHere,
     RemovedThere,
     FileStart,
-}
-
-/// These names are part of each conflict's id, so they must never change.
-impl fmt::Display for Part {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Part::Heading => "HEADING",
-            Part::Dates => "DATES",
-            Part::Properties => "PROPERTIES",
-            Part::Text => "TEXT",
-            Part::RemovedHere => "REMOVED_HERE",
-            Part::RemovedThere => "REMOVED_THERE",
-            Part::FileStart => "FILE_START",
-        })
-    }
 }
 
 /// Two edits of the same text that can't be joined. `id` stays the same when you merge the same
@@ -186,11 +174,6 @@ fn pick<T: PartialEq>(base: T, mine: T, theirs: T) -> (T, bool) {
     }
 }
 
-fn ended(text: &str) -> String {
-    let gap = if text.is_empty() || text.ends_with('\n') { "" } else { "\n" };
-    format!("{text}{gap}")
-}
-
 struct Merger<'a> {
     choices: &'a HashMap<String, Keep>,
     conflicts: Vec<Conflict>,
@@ -306,9 +289,8 @@ impl Merger<'_> {
         let (state, state_clash) = pick(o.and_then(Entry::state), a.state(), b.state());
         let (priority, priority_clash) = pick(o.and_then(Entry::priority), a.priority(), b.priority());
         let (title, title_clash) = pick(o.map(Entry::title), Some(a.title()), Some(b.title()));
-        let mut tags = distinct(a.tags().iter().chain(b.tags()).cloned());
-        let kept = |t: &String| a.tags().contains(t) && b.tags().contains(t);
-        tags.retain(|t| kept(t) || !o.is_some_and(|o| o.tags().contains(t)));
+        let kept = |t: &String| a.has_tag(t) && b.has_tag(t) || !o.is_some_and(|o| o.has_tag(t));
+        let tags = a.tags().iter().chain(b.tags()).filter(|t| kept(t)).unique().cloned().collect();
         let picked = title.unwrap_or_default().to_owned();
         let joined = a.with_heading(Heading { level: a.level(), state: state.map(str::to_owned), priority, title: picked.clone(), tags });
         if !state_clash && !priority_clash && !title_clash {
@@ -364,7 +346,7 @@ impl Merger<'_> {
         let mut result = target;
         let mut clashes: Vec<(String, &str)> = Vec::new();
         let names = [Some(a), Some(b), o].into_iter().flatten().flat_map(Entry::properties).map(|p| p.name.to_uppercase());
-        for name in distinct(names) {
+        for name in names.unique() {
             let (mine, theirs) = (a.property(&name), b.property(&name));
             let (value, clash) = pick(o.and_then(|o| o.property(&name)), mine, theirs);
             if !clash {

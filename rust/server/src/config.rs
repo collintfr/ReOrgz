@@ -71,16 +71,18 @@ fn main_branch() -> String {
     "main".to_owned()
 }
 
+fn text(file: &Path) -> Result<String> {
+    std::fs::read_to_string(file).with_context(|| format!("can't read {}", file.display()))
+}
+
 /// Reads a secret, without the line end that editors add.
 pub fn secret(file: &Path) -> Result<String> {
-    let text = std::fs::read_to_string(file).with_context(|| format!("can't read {}", file.display()))?;
-    Ok(text.trim().to_owned())
+    Ok(text(file)?.trim().to_owned())
 }
 
 impl Config {
     pub fn read(file: &Path) -> Result<Config> {
-        let text = std::fs::read_to_string(file).with_context(|| format!("can't read {}", file.display()))?;
-        let config: Config = toml::from_str(&text).with_context(|| format!("{} isn't valid", file.display()))?;
+        let config: Config = toml::from_str(&text(file)?).with_context(|| format!("{} isn't valid", file.display()))?;
         if config.programs.proton.is_none() && config.mail.values().any(|m| matches!(m, Mailbox::Proton { .. })) {
             bail!("this server doesn't run Proton Mail Bridge itself. Use the kind \"imap\" for Proton. docs/SERVER.md says how");
         }

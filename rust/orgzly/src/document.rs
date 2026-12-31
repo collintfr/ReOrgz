@@ -3,8 +3,10 @@
 use std::ops::Range;
 use std::sync::Arc;
 
+use itertools::Itertools;
+
 use crate::entry::{Entry, Keywords, is_headline};
-use crate::text::{distinct, is_blank, lines, split_lines, starts_with_ignore_case, trim, trim_start};
+use crate::text::{ended, is_blank, lines, split_lines, starts_with_ignore_case, trim, trim_start};
 
 /// An org file. The entries are in file order, and each one keeps its exact source text, so
 /// [`Document::text`] returns the original bytes when nothing has changed.
@@ -60,6 +62,11 @@ fn cut<T: Clone>(items: &[T], run: Range<usize>, to: usize) -> Vec<T> {
 
 fn is_setting(line: &str, name: &str) -> bool {
     starts_with_ignore_case(trim_start(line), &format!("#+{name}:"))
+}
+
+/// The name of a notebook without ".org".
+pub fn stem(file: &str) -> &str {
+    file.strip_suffix(".org").unwrap_or(file)
 }
 
 impl Document {
@@ -177,11 +184,11 @@ impl Document {
     }
 
     pub fn inherited_tags(&self, index: usize) -> Vec<String> {
-        distinct(self.file_tags().into_iter().chain(self.ancestors_of(index).into_iter().flat_map(|i| self.entries[i].tags().to_vec())))
+        self.file_tags().into_iter().chain(self.ancestors_of(index).into_iter().flat_map(|i| self.entries[i].tags().to_vec())).unique().collect()
     }
 
     pub fn all_tags(&self, index: usize) -> Vec<String> {
-        distinct(self.inherited_tags(index).into_iter().chain(self.entries[index].tags().to_vec()))
+        self.inherited_tags(index).into_iter().chain(self.entries[index].tags().to_vec()).unique().collect()
     }
 
     pub fn inherited_property(&self, index: usize, name: &str) -> Option<&str> {
@@ -204,10 +211,7 @@ impl Document {
     pub fn splice(&self, range: Range<usize>, replacement: Vec<Entry>) -> Document {
         let mut entries = self.entries.clone();
         entries.splice(range, replacement);
-        let mut head = self.preamble.clone();
-        if !entries.is_empty() && !head.is_empty() && !head.ends_with('\n') {
-            head.push('\n');
-        }
+        let head = if entries.is_empty() { self.preamble.clone() } else { ended(&self.preamble) };
         let words = words(&head, &self.defaults);
         let last = entries.len().saturating_sub(1);
         for (i, e) in entries.iter_mut().enumerate() {
@@ -217,8 +221,7 @@ impl Document {
     }
 
     pub fn with_preamble(&self, value: &str) -> Document {
-        let gap = if value.is_empty() || value.ends_with('\n') || self.entries.is_empty() { "" } else { "\n" };
-        let mut text = format!("{value}{gap}");
+        let mut text = if self.entries.is_empty() { value.to_owned() } else { ended(value) };
         text.extend(self.entries.iter().map(Entry::raw));
         Document::parse_with(&text, self.defaults.clone())
     }
@@ -252,10 +255,7 @@ impl Document {
 
     /// Only the entries that aren't inside another one in `indices`, in order.
     pub fn tops(&self, indices: &[usize]) -> Vec<usize> {
-        let mut found: Vec<usize> = indices.iter().copied().filter(|&i| !self.ancestors_of(i).iter().any(|a| indices.contains(a))).collect();
-        found.sort_unstable();
-        found.dedup();
-        found
+        indices.iter().copied().filter(|&i| !self.ancestors_of(i).iter().any(|a| indices.contains(a))).sorted().dedup().collect()
     }
 
     /// Moves several entries together, each with everything under it. An entry at the edge of its

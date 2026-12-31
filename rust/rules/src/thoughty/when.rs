@@ -2,9 +2,8 @@
 
 use std::sync::LazyLock;
 
-use orgzly::text::{S, compile, trim};
+use orgzly::text::{S, pattern, trim};
 use orgzly::{DateTime, Timestamp};
-use regex::Regex;
 
 const PART: &str = r"([0-9]+(?:\.[0-9]+)?){S}*(s|sec|secs|seconds?|m|min|mins|minutes?|h|hr|hrs|hours?|d|days?|w|weeks?)(?![a-z])";
 static PARTS: LazyLock<fancy_regex::Regex> = LazyLock::new(|| fancy("PART"));
@@ -37,8 +36,8 @@ pub fn whole_minute(at: DateTime) -> DateTime {
 /// Accepts dates with or without org brackets and weekday names. With `asked`, the time of the
 /// user's message, it also accepts times such as "in 5 min", "+2h" and "in 3 days".
 pub fn parse(text: &str, asked: Option<DateTime>) -> Option<Timestamp> {
-    static T: LazyLock<Regex> = LazyLock::new(|| compile(r"\A([0-9]{4}-[0-9]{2}-[0-9]{2})T"));
-    static SECONDS: LazyLock<Regex> = LazyLock::new(|| compile(r"([0-9]{1,2}:[0-9]{2}):[0-9]{2}(?:\.[0-9]+)?Z?"));
+    pattern!(T, r"\A([0-9]{4}-[0-9]{2}-[0-9]{2})T");
+    pattern!(SECONDS, r"([0-9]{1,2}:[0-9]{2}):[0-9]{2}(?:\.[0-9]+)?Z?");
     if let Some((asked, (length, repeat))) = asked.and_then(|asked| Some((asked, from_now(text)?))) {
         return after(asked, &length, trim(&repeat));
     }

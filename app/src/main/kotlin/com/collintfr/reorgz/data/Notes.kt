@@ -37,6 +37,8 @@ class Notes(private val folder: () -> Folder?) {
     private val canUndoState = MutableStateFlow(0)
 
     val notebooks: StateFlow<List<Notebook>> get() = state
+    fun notebook(name: String?): Notebook? = state.value.named(name)
+    fun find(ref: EntryRef): Found? = findEntry(state.value, ref)
     val loaded = MutableStateFlow(false)
     /** True if the folder can't be opened. The app then keeps showing the last notes it read. */
     val missing = MutableStateFlow(false)
@@ -69,7 +71,7 @@ class Notes(private val folder: () -> Folder?) {
         /** Saves a file from another place, byte for byte. */
         fun writeBytes(name: String, bytes: ByteArray) {
             val item = folder.write(name, bytes)
-            if (isOurs(name)) decode(bytes).let { (text, charset) -> known[name] = Known(item.modified, item.length, charset, Notebook(name, Document.parse(text))) }
+            if (isOurs(name)) decode(bytes).let { (text, charset) -> keep(item, text, charset) }
         }
 
         fun charset(name: String): Charset? = known[name]?.charset
@@ -89,8 +91,11 @@ class Notes(private val folder: () -> Folder?) {
         }
 
         internal fun save(name: String, text: String, charset: Charset) {
-            val item = folder.write(name, text.toByteArray(charset))
-            known[name] = Known(item.modified, item.length, charset, Notebook(name, Document.parse(text)))
+            keep(folder.write(name, text.toByteArray(charset)), text, charset)
+        }
+
+        private fun keep(item: Folder.Item, text: String, charset: Charset) {
+            known[item.name] = Known(item.modified, item.length, charset, Notebook(item.name, Document.parse(text)))
         }
 
         fun delete(name: String) {
@@ -175,8 +180,7 @@ class Notes(private val folder: () -> Folder?) {
 
     /** Changes one notebook. */
     suspend fun edit(name: String, change: (Notebook) -> Document?): Boolean = edit { all ->
-        val n = all.firstOrNull { it.name == name }
-        val doc = n?.let(change)
+        val doc = all.named(name)?.let(change)
         if (doc == null) emptyMap() else mapOf(name to doc)
     }
 

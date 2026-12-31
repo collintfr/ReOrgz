@@ -2,11 +2,7 @@ package com.collintfr.reorgz.agent
 
 import android.util.Log
 import com.collintfr.reorgz.core.*
-import com.collintfr.reorgz.data.AppSettings
-import com.collintfr.reorgz.data.Notes
-import com.collintfr.reorgz.data.SavedServerState
-import com.collintfr.reorgz.data.Secrets
-import com.collintfr.reorgz.data.Store
+import com.collintfr.reorgz.data.*
 import com.collintfr.reorgz.sync.Git
 import com.collintfr.reorgz.sync.Service
 import com.collintfr.reorgz.sync.SyncData
@@ -26,8 +22,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -37,6 +31,7 @@ import okhttp3.sse.EventSource
 import okhttp3.sse.EventSourceListener
 import okhttp3.sse.EventSources
 import java.io.IOException
+import java.time.LocalDateTime
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 
@@ -85,18 +80,18 @@ class Thoughty(
     val isOn: Boolean get() = settings.value.server.isNotBlank()
 
     private fun request(path: String, address: String = settings.value.server, token: String = secrets[Secrets.SERVER]): Request.Builder {
-        val url = (address.trim().trimEnd('/') + "/v1/" + path).toHttpUrlOrNull() ?: throw LinkFailure(LinkProblem.ADDRESS, "")
+        val url = webAddress(address, "/v1/$path") ?: throw LinkFailure(LinkProblem.ADDRESS, "")
         return Request.Builder().url(url).header("Authorization", "Bearer $token")
     }
 
     private fun failed(code: Int, body: String): LinkFailure {
-        val words = runCatching { ((Json.parseToJsonElement(body) as JsonObject)["problem"] as JsonPrimitive).contentOrNull }.getOrNull()
+        val words = runCatching { Json.parseToJsonElement(body).at("problem").words }.getOrNull()
         return LinkFailure(if (code == 401) LinkProblem.TOKEN else LinkProblem.OTHER, words ?: "HTTP $code")
     }
 
     private suspend fun words(request: Request.Builder): String = withContext(Dispatchers.IO) {
         try {
-            http.newCall(request.build()).execute().use { r -> r.body.string().also { if (!r.isSuccessful) throw failed(r.code, it) } }
+            http.ask(request.build()) { r -> r.body.string().also { if (!r.isSuccessful) throw failed(r.code, it) } }
         } catch (e: LinkFailure) {
             throw e
         } catch (e: IOException) {
@@ -113,9 +108,9 @@ class Thoughty(
     /** Opens the server's page for an email program. Its address works for a few minutes. */
     suspend fun signIn(program: MailProgram): String = watched {
         val text = words(request("sign-in/${program.name.lowercase()}").post("".toRequestBody()))
-        val path = runCatching { ((Json.parseToJsonElement(text) as JsonObject)["path"] as JsonPrimitive).content }.getOrNull()
+        val path = runCatching { Json.parseToJsonElement(text).at("path").words }.getOrNull()
         if (path == null || !path.startsWith("/sign-in/")) throw LinkFailure(LinkProblem.OTHER, text.take(200))
-        settings.value.server.trim().trimEnd('/') + path
+        settings.value.server.address + path
     }
 
     /** Runs [work], and remembers whether the server can be reached. */
@@ -165,7 +160,7 @@ class Thoughty(
         val key = secrets[Secrets.GIT_KEY].takeIf { Git.publicLine(it) != null } ?: Git.newKey()
         val text = words(request("git").post(JsonObject(mapOf("key" to JsonPrimitive(Git.publicLine(key)))).toString().toRequestBody(JSON)))
         val place = runCatching { Json.parseToJsonElement(text) as JsonObject }.getOrElse { throw LinkFailure(LinkProblem.OTHER, text.take(200)) }
-        fun word(name: String) = (place[name] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        fun word(name: String) = place.at(name).words.orEmpty()
         val ready = word("ready") == "true"
         if (word("address").isEmpty()) return false
         secrets[Secrets.GIT_KEY] = key
@@ -257,7 +252,7 @@ class Thoughty(
 
     /** Decides what to tell the user now. It gives each thing once. */
     @Synchronized
-    fun news(now: java.time.LocalDateTime): News? {
+    fun news(now: LocalDateTime): News? {
         if (!isOn) return null
         val d = saved.value
         val news = serverNews(d.state, d.told, failure.value == null, now)
@@ -266,7 +261,7 @@ class Thoughty(
     }
 
     /** True if a task or a review on the server may be done by now. */
-    fun isDue(now: java.time.LocalDateTime): Boolean = isOn && serverNews(state, saved.value.told, failure.value == null, now).look
+    fun isDue(now: LocalDateTime): Boolean = isOn && serverNews(state, saved.value.told, failure.value == null, now).look
 
     private companion object {
         val JSON = "application/json".toMediaType()

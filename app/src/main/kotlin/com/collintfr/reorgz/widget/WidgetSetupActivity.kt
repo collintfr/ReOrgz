@@ -7,18 +7,12 @@ import android.appwidget.AppWidgetManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -35,11 +29,14 @@ import com.collintfr.reorgz.R
 import com.collintfr.reorgz.app
 import com.collintfr.reorgz.data.SavedSearch
 import com.collintfr.reorgz.data.WidgetLook
+import com.collintfr.reorgz.ui.Chips
+import com.collintfr.reorgz.ui.Choice
 import com.collintfr.reorgz.ui.Heading
 import com.collintfr.reorgz.ui.Hint
 import com.collintfr.reorgz.ui.ReOrgzTheme
 import com.collintfr.reorgz.ui.Stepper
 import com.collintfr.reorgz.ui.Toggle
+import com.collintfr.reorgz.ui.WideButton
 
 /** Sets how one agenda or calendar widget looks. */
 class WidgetSetupActivity : ComponentActivity() {
@@ -68,7 +65,6 @@ class WidgetSetupActivity : ComponentActivity() {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WidgetSetup(start: WidgetLook, searches: List<SavedSearch>, isCalendar: Boolean = false, onSave: (WidgetLook) -> Unit) {
     var look by remember { mutableStateOf(start) }
@@ -86,12 +82,12 @@ fun WidgetSetup(start: WidgetLook, searches: List<SavedSearch>, isCalendar: Bool
             Toggle(R.string.show_background, look.showBackground) { look = look.copy(showBackground = it) }
             if (searches.isNotEmpty()) {
                 Heading(R.string.show_only)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(look.search.isEmpty(), { look = look.copy(search = "") }, { Text(stringResource(R.string.all)) })
-                    searches.forEach { s -> FilterChip(look.search == s.query, { look = look.copy(search = s.query) }, { Text(s.name) }) }
+                Chips {
+                    Choice(look.search.isEmpty(), R.string.all) { look = look.copy(search = "") }
+                    searches.forEach { s -> Choice(look.search == s.query, s.name) { look = look.copy(search = s.query) } }
                 }
             }
         }
-        Button({ onSave(look) }, Modifier.fillMaxWidth().padding(top = 20.dp)) { Text(stringResource(R.string.save_widget)) }
+        WideButton(R.string.save_widget, modifier = Modifier.padding(top = 20.dp)) { onSave(look) }
     }
 }

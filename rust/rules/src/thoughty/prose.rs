@@ -3,8 +3,8 @@
 use std::sync::LazyLock;
 
 use fancy_regex::Regex as Fancy;
-use orgzly::text::{compile, is_blank, lines, trim, trim_start};
-use regex::{Captures, Regex};
+use orgzly::text::{is_blank, lines, pattern, trim, trim_start};
+use regex::Captures;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "phone", derive(uniffi::Enum))]
@@ -21,8 +21,8 @@ pub enum Block {
 }
 
 pub fn blocks(text: &str) -> Vec<Block> {
-    static ITEM: LazyLock<Regex> = LazyLock::new(|| compile(r"\A({S}*)(?:[-*+•]|([0-9]+[.)])){S}+({DOT}*){END}"));
-    static HEADING: LazyLock<Regex> = LazyLock::new(|| compile(r"\A#{1,6}{S}+({DOT}*){END}"));
+    pattern!(ITEM, r"\A({S}*)(?:[-*+•]|([0-9]+[.)])){S}+({DOT}*){END}");
+    pattern!(HEADING, r"\A#{1,6}{S}+({DOT}*){END}");
     let mut result: Vec<Block> = Vec::new();
     let mut plain: Vec<String> = Vec::new();
     let mut code: Option<Vec<&str>> = None;
@@ -70,8 +70,8 @@ pub fn blocks(text: &str) -> Vec<Block> {
 
 /// Changes Markdown's marks to org's, because the app already shows those.
 fn inline(text: &str) -> String {
-    static BOLD: LazyLock<Regex> = LazyLock::new(|| compile(r"\*\*({DOT}+?)\*\*|__({DOT}+?)__"));
-    static CODE: LazyLock<Regex> = LazyLock::new(|| compile(r"`([^`\n]+)`"));
+    pattern!(BOLD, r"\*\*({DOT}+?)\*\*|__({DOT}+?)__");
+    pattern!(CODE, r"`([^`\n]+)`");
     static LINK: LazyLock<Fancy> = LazyLock::new(|| Fancy::new(r"(?<!\[)\[([^\]\[\n]+)\]\(([^) \t\n\x0B\f\r]+)\)").expect("the pattern is fixed and valid"));
     let bold = BOLD.replace_all(text, |c: &Captures| format!("*{}*", c.get(1).or(c.get(2)).map_or("", |m| m.as_str())));
     let code = CODE.replace_all(&bold, "~$1~");

@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
 use futures_util::future::join_all;
+use itertools::Itertools;
 use orgzly::DateTime;
 use rules::programs::MailProgram;
 use rules::thoughty::{Draft, Email, MailChange, Search, is_going};
@@ -95,6 +96,19 @@ async fn in_time<T>(work: impl Future<Output = Result<T>>) -> Result<T> {
     tokio::time::timeout(PATIENCE, work).await.map_err(|_| anyhow!("the mailbox takes too long to answer"))?
 }
 
+/// Asks either kind of mailbox the same thing.
+macro_rules! ask {
+    ($account:ident, $what:ident($($given:expr),*)) => {
+        in_time(async {
+            match &$account.reach {
+                Reach::Thunderbird(it) => it.$what($($given),*).await,
+                Reach::Imap(it) => it.$what($($given),*).await,
+            }
+        })
+        .await
+    };
+}
+
 impl Account {
     /// An account that the settings describe in full. For Proton Mail Bridge, they give only a name.
     pub fn new(name: &str, mailbox: &Mailbox) -> Option<Account> {
@@ -115,13 +129,7 @@ impl Account {
 
     /// The headers of the mail in the inbox since a time, or maybe a bit before.
     pub async fn since(&self, at: DateTime) -> Result<Vec<Email>> {
-        let work = async {
-            match &self.reach {
-                Reach::Thunderbird(it) => it.since(at).await,
-                Reach::Imap(it) => it.since(at).await,
-            }
-        };
-        Ok(self.own(in_time(work).await?))
+        Ok(self.own(ask!(self, since(at))?))
     }
 
     /// The newest mail in the inbox, to see that the account works.
@@ -131,46 +139,22 @@ impl Account {
 
     /// Mail that fits, newest first. Without words or dates, it is the newest in the inbox.
     async fn find(&self, search: &Search, most: usize) -> Result<Vec<Email>> {
-        let work = async {
-            match &self.reach {
-                Reach::Thunderbird(it) => it.find(search, most).await,
-                Reach::Imap(it) => it.find(search, most).await,
-            }
-        };
-        Ok(self.own(in_time(work).await?))
+        Ok(self.own(ask!(self, find(search, most))?))
     }
 
     /// The email with its text.
     pub async fn read(&self, email: &Email) -> Result<Email> {
-        let work = async {
-            match &self.reach {
-                Reach::Thunderbird(it) => it.read(&email.id).await,
-                Reach::Imap(it) => it.read(&email.id).await,
-            }
-        };
-        let (text, is_read) = in_time(work).await?;
+        let (text, is_read) = ask!(self, read(&email.id))?;
         Ok(Email { text, is_read: Some(is_read), ..email.clone() })
     }
 
     pub async fn save_draft(&self, draft: &Draft) -> Result<()> {
-        let work = async {
-            match &self.reach {
-                Reach::Thunderbird(it) => it.save_draft(draft).await,
-                Reach::Imap(it) => it.save_draft(draft).await,
-            }
-        };
-        in_time(work).await
+        ask!(self, save_draft(draft))
     }
 
     /// The folders that email can go to.
     async fn folders(&self) -> Result<Vec<String>> {
-        let work = async {
-            match &self.reach {
-                Reach::Thunderbird(it) => it.folders().await,
-                Reach::Imap(it) => it.folders().await,
-            }
-        };
-        let mut all = in_time(work).await?;
+        let mut all = ask!(self, folders())?;
         all.retain(|f| !is_going(f));
         all.sort_by_key(|f| f.to_lowercase());
         Ok(all)
@@ -181,13 +165,7 @@ impl Account {
         if change.folder.as_deref().is_some_and(is_going) {
             bail!("only you can delete email or call it junk");
         }
-        let work = async {
-            match &self.reach {
-                Reach::Thunderbird(it) => it.change(change).await,
-                Reach::Imap(it) => it.change(change).await,
-            }
-        };
-        in_time(work).await
+        ask!(self, change(change))
     }
 }
 
@@ -219,7 +197,7 @@ impl Accounts {
             Ok(folders) => format!("{}: {}", account.name, folders.join(", ")),
             Err(e) => format!("Error: {}: {e:#}", account.name),
         };
-        Ok(accounts.iter().zip(join_all(accounts.iter().map(|a| a.folders())).await).map(line).collect::<Vec<_>>().join("\n"))
+        Ok(accounts.iter().zip(join_all(accounts.iter().map(|a| a.folders())).await).map(line).join("\n"))
     }
 
     /// Returns what works and what doesn't, and whether older email fits too.
@@ -238,19 +216,4 @@ impl Accounts {
         found.truncate(most);
         Ok((found, problems, more))
     }
-}
-
-/// The server's own local time for a moment.
-fn local(at: chrono::DateTime<chrono::Utc>) -> Option<DateTime> {
-    DateTime::parse(&at.with_timezone(&chrono::Local).format("%Y-%m-%dT%H:%M:%S").to_string())
-}
-
-/// The moment for the server's own local time. A clock change can skip or repeat it, so take the earlier one.
-fn moment(at: DateTime) -> Result<chrono::DateTime<chrono::Local>> {
-    let naive = chrono::NaiveDateTime::parse_from_str(&format!("{} {}", at.date, &at.time.to_string()[..5]), "%Y-%m-%d %H:%M")?;
-    naive
-        .and_local_timezone(chrono::Local)
-        .earliest()
-        .or_else(|| (naive - chrono::TimeDelta::hours(1)).and_local_timezone(chrono::Local).earliest())
-        .context("this time doesn't exist")
 }

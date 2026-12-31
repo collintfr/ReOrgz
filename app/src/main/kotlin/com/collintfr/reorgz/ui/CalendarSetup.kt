@@ -5,7 +5,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.Button
 import androidx.compose.material3.ListItem
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -18,7 +17,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.core.net.toUri
 import com.collintfr.reorgz.R
-import com.collintfr.reorgz.core.Trigger
 import com.collintfr.reorgz.core.calendarLink
 import com.collintfr.reorgz.core.readCalendarLink
 import com.collintfr.reorgz.sync.Service
@@ -48,7 +46,7 @@ fun CalendarsScreen(start: String) {
         }
         if (mine.isNotEmpty()) {
             data.health[Service.CALENDARS]?.let { Hint(healthText(it)) }
-            OutlinedButton({ ui.run { ui.graph.syncer.run(Trigger.YOU, Service.CALENDARS) } }, enabled = running == null) { Text(stringResource(R.string.refresh_calendars)) }
+            OutlinedButton({ ui.sync(Service.CALENDARS) }, enabled = running == null) { Text(stringResource(R.string.refresh_calendars)) }
         }
         Heading(R.string.add_calendar)
         Field(R.string.name, title) { title = it }
@@ -63,6 +61,6 @@ fun CalendarsScreen(start: String) {
                 } catch (e: IOException) { trouble = ui.text(R.string.calendar_problem) + "\n" + Syncer.explain(e).detail } finally { busy = false }
             }
         }, enabled = !busy && title.isNotBlank() && address != null) { Text(stringResource(R.string.add_calendar)) }
-        if (trouble.isNotEmpty()) Text(trouble, color = MaterialTheme.colorScheme.error)
+        if (trouble.isNotEmpty()) Trouble(trouble)
     }
 }

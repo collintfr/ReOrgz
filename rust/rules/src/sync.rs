@@ -1,9 +1,6 @@
 //! When to sync, and what to do with each file. The app does the sync itself.
 
-use std::sync::LazyLock;
-
-use orgzly::text::compile;
-use regex::Regex;
+use orgzly::text::pattern;
 use serde::{Deserialize, Serialize};
 
 pub const FIRST_WAIT: i64 = 30_000;
@@ -164,6 +161,6 @@ pub fn looks_like_mistake(actions: &[FileAction]) -> bool {
 
 /// The notebook that a Syncthing conflict file belongs to.
 pub fn conflict_of(name: &str) -> Option<String> {
-    static CONFLICT: LazyLock<Regex> = LazyLock::new(|| compile(r"\A({DOT}*)\.sync-conflict-[0-9]{8}-[0-9]{6}(?:-[A-Z0-9]+)?(\.[^./]+)\z"));
+    pattern!(CONFLICT, r"\A({DOT}*)\.sync-conflict-[0-9]{8}-[0-9]{6}(?:-[A-Z0-9]+)?(\.[^./]+)\z");
     CONFLICT.captures(name).map(|c| c[1].to_owned() + &c[2])
 }

@@ -4,6 +4,7 @@
 mod bridge;
 mod calendars;
 mod check;
+mod clock;
 mod config;
 mod files;
 mod mail;

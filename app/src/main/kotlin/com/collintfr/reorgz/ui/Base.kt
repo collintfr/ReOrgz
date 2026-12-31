@@ -1,5 +1,31 @@
 package com.collintfr.reorgz.ui
 
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.FlowRowScope
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
+import com.collintfr.reorgz.alarm.Notifications
+import com.collintfr.reorgz.sync.Service
+import java.time.DayOfWeek
+import java.time.LocalDateTime
+import java.time.format.TextStyle as NameStyle
+import java.util.Locale
 import kotlinx.coroutines.withTimeoutOrNull
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -148,10 +174,25 @@ class Ui(val graph: Graph, val context: Context, val scope: CoroutineScope) {
 
     private fun view(intent: Intent) = try { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: ActivityNotFoundException) { say(R.string.link_no_app) }
 
+    /** Returns what [work] gets from the server. If that fails, it gives [onFail] the reason and returns null. */
+    suspend fun <T> ask(onFail: (String) -> Unit = ::tell, work: suspend () -> T): T? =
+        try { work() } catch (e: LinkFailure) { onFail(graph.explain(e)); null }
+
     /** Asks the server to do something. If that fails, it says why and doesn't call [onDone]. */
-    fun act(act: Act, onDone: () -> Unit = {}) = run {
-        try { graph.thoughty.act(act); onDone() } catch (e: LinkFailure) { tell(graph.explain(e)) }
+    fun act(act: Act, onDone: () -> Unit = {}) = run { ask { graph.thoughty.act(act); onDone() } }
+
+    fun sync(only: Service? = null) = run { graph.syncer.run(Trigger.YOU, only) }
+
+    fun delete(ref: EntryRef, inside: Int = 0) = run { graph.actions.delete(ref); offerUndo(R.string.deleted, inside) }
+
+    /** Archives a note, or brings it back from an archive. */
+    fun archive(ref: EntryRef, inside: Int = 0) = run {
+        if (ref.isArchived) graph.actions.restore(ref) else graph.actions.archive(ref)
+        offerUndo(if (ref.isArchived) R.string.restored else R.string.archived, inside)
     }
+
+    private fun offerUndo(done: Int, inside: Int) =
+        offerUndo(text(done) + if (inside == 0) "" else ", " + context.resources.getQuantityString(R.plurals.with_notes_inside, inside, inside))
 
     fun text(id: Int, vararg values: Any): String = context.getString(id, *values)
     fun tell(words: String) { scope.launch { show(words, null) } }
@@ -215,7 +256,7 @@ fun Page(title: String, back: Boolean = true, lead: (@Composable () -> Unit)? = 
             TopAppBar(
                 title = {
                     Row(if (onTitle == null) Modifier else Modifier.clickable(onClick = onTitle), verticalAlignment = Alignment.CenterVertically) {
-                        Text(title, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (onTitle != null) Icon(Icons.Default.ArrowDropDown, null)
                     }
                 },
@@ -270,30 +311,97 @@ fun Toggle(label: Int, on: Boolean, hint: Int? = null, enabled: Boolean = true, 
 fun Field(label: Int, value: String, hint: Int? = null, secret: Boolean = false, lines: Int = 1, mono: Boolean = false, number: Boolean = false, onChange: (String) -> Unit) = OutlinedTextField(
     value, onChange, Modifier.fillMaxWidth().padding(vertical = 4.dp), label = { Text(stringResource(label)) }, singleLine = lines == 1, minLines = lines, maxLines = if (lines == 1) 1 else 12,
     supportingText = hint?.let { { Text(stringResource(it)) } }, visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
-    textStyle = if (mono) MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace) else MaterialTheme.typography.bodyLarge,
+    textStyle = if (mono) MaterialTheme.typography.bodyMedium.mono() else MaterialTheme.typography.bodyLarge,
     keyboardOptions = if (number) KeyboardOptions(keyboardType = KeyboardType.Number) else KeyboardOptions.Default,
 )
+
+/** The name of one part of a page. */
+@Composable
+fun Label(text: Int, modifier: Modifier = Modifier) = Text(stringResource(text), modifier, style = MaterialTheme.typography.titleSmall)
+
+@Composable
+fun Trouble(text: String, modifier: Modifier = Modifier) = Text(text, modifier, MaterialTheme.colorScheme.error)
+
+@Composable
+fun Trouble(text: Int, modifier: Modifier = Modifier) = Trouble(stringResource(text), modifier)
+
+/** Small buttons side by side. They go on in a new line when the first one is full. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun Chips(modifier: Modifier = Modifier, content: @Composable FlowRowScope.() -> Unit) = FlowRow(modifier, Arrangement.spacedBy(8.dp), content = content)
+
+/** A small button that is on or off. */
+@Composable
+fun Choice(on: Boolean, label: String, onClick: () -> Unit) = FilterChip(on, onClick, { Text(label) })
+
+@Composable
+fun Choice(on: Boolean, label: Int, onClick: () -> Unit) = Choice(on, stringResource(label), onClick)
+
+/** A small button that does something. */
+@Composable
+fun Offer(label: String, icon: ImageVector? = null, tint: Color = Color.Unspecified, onClick: () -> Unit) =
+    AssistChip(onClick, { Text(label) }, leadingIcon = icon?.let { { Icon(it, null, Modifier.size(18.dp), if (tint == Color.Unspecified) LocalContentColor.current else tint) } })
+
+@Composable
+fun Offer(label: Int, onClick: () -> Unit) = Offer(stringResource(label), onClick = onClick)
+
+/** The main button of a page. It is as wide as the page. */
+@Composable
+fun WideButton(label: Int, enabled: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) =
+    Button(onClick, modifier.fillMaxWidth(), enabled = enabled) { Text(stringResource(label)) }
+
+@Composable
+fun Cancel(onClick: () -> Unit) = TextButton(onClick) { Text(stringResource(R.string.cancel)) }
+
+/** A menu that closes when the user picks something. */
+@Composable
+fun Menu(open: Boolean, onClose: () -> Unit, items: @Composable MenuItems.() -> Unit) = DropdownMenu(open, onClose) { MenuItems(onClose).items() }
+
+class MenuItems(private val close: () -> Unit) {
+    @Composable
+    fun Item(label: Int, onClick: () -> Unit) = Item(stringResource(label), onClick)
+
+    @Composable
+    fun Item(label: String, onClick: () -> Unit) = DropdownMenuItem({ Text(label) }, { close(); onClick() })
+}
+
+/** Something that the user saved, with a button to delete it. */
+@Composable
+fun SavedRow(name: String, about: String, lines: Int = Int.MAX_VALUE, onDelete: () -> Unit) =
+    ListItem({ Text(name) }, supportingContent = { Text(about, maxLines = lines) }, trailingContent = { Press(Icons.Default.Delete, R.string.delete, onClick = onDelete) })
+
+/** A card that opens with a tap, with a switch at its end. [turn] names the switch for a screen reader. */
+@Composable
+fun SwitchCard(turn: String, on: Boolean, onTurn: (Boolean) -> Unit, onOpen: () -> Unit, enabled: Boolean = true, content: @Composable ColumnScope.() -> Unit) =
+    Surface(Modifier.fillMaxWidth(), RoundedCornerShape(16.dp), MaterialTheme.colorScheme.surfaceContainer) {
+        Row(Modifier.clickable(onClick = onOpen).padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp), content = content)
+            Switch(on, onTurn, Modifier.semantics { contentDescription = turn }, enabled = enabled)
+        }
+    }
+
+fun TextStyle.mono() = copy(fontFamily = FontFamily.Monospace)
 
 /** Asks before an action that is hard to take back. */
 @Composable
 fun Ask(title: String, text: String, yes: Int, onNo: () -> Unit, onYes: () -> Unit) = AlertDialog(
-    onNo, { TextButton({ onNo(); onYes() }) { Text(stringResource(yes)) } }, dismissButton = { TextButton(onNo) { Text(stringResource(R.string.cancel)) } },
+    onNo, { TextButton({ onNo(); onYes() }) { Text(stringResource(yes)) } }, dismissButton = { Cancel(onNo) },
     title = { Text(title) }, text = { Text(text) },
 )
 
 /** Asks for one line of text. */
 @Composable
 fun AskText(title: Int, label: Int, start: String, yes: Int, onNo: () -> Unit, onYes: (String) -> Unit) {
-    val value = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(start) }
+    val value = remember { mutableStateOf(start) }
     AlertDialog(
         onNo, { TextButton({ onNo(); onYes(value.value.trim()) }, enabled = value.value.isNotBlank()) { Text(stringResource(yes)) } },
-        dismissButton = { TextButton(onNo) { Text(stringResource(R.string.cancel)) } }, title = { Text(stringResource(title)) },
+        dismissButton = { Cancel(onNo) }, title = { Text(stringResource(title)) },
         text = { OutlinedTextField(value.value, { value.value = it }, label = { Text(stringResource(label)) }, singleLine = true) },
     )
 }
 
 @Composable
-fun Row2(content: @Composable RowScope.() -> Unit) = Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically, content)
+fun Row2(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) = Row(modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically, content)
 
 private val LONG_DAY = DateTimeFormatter.ofPattern("EEEE, d MMMM")
 
@@ -305,3 +413,14 @@ fun dayName(day: LocalDate, today: LocalDate = LocalDate.now()): String = when (
 }
 
 fun shortDay(day: LocalDate, today: LocalDate = LocalDate.now()): String = day.format(DateTimeFormatter.ofPattern(if (day.year == today.year) "EEE d MMM" else "d MMM yyyy"))
+
+fun shortTime(at: LocalDateTime): String = shortDay(at.toLocalDate()) + ", " + Notifications.clock(at)
+
+/** A day, and its time if it has one. */
+fun dayAndTime(t: Timestamp, between: String = ", "): String = listOfNotNull(shortDay(t.date), t.time?.let { Notifications.clock(t.start) }).joinToString(between)
+
+@Composable
+fun locale(): Locale = LocalConfiguration.current.locales[0]
+
+@Composable
+fun shortName(day: DayOfWeek): String = day.getDisplayName(NameStyle.SHORT, locale())

@@ -7,8 +7,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -24,8 +22,6 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.RemoveCircleOutline
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -43,14 +39,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
@@ -62,7 +57,6 @@ import com.collintfr.reorgz.R
 import com.collintfr.reorgz.alarm.Notifications
 import java.time.LocalDate
 import java.time.LocalDateTime
-import java.time.format.TextStyle
 
 private fun titleOf(c: Change): String = plain(Document.parse(c.after.ifEmpty { c.before }).let { if (it.size() > 0) it.entry(0).title else c.target?.title.orEmpty() })
 
@@ -95,12 +89,11 @@ fun ClosedCard(c: Card) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun QuestionCard(card: Card, onAnswer: (String) -> Unit) = CardFrame {
     var text by rememberSaveable(card.id) { mutableStateOf("") }
     Text(card.question.orEmpty(), style = MaterialTheme.typography.titleMedium)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { (card.asks as Asks.Question).choices.forEach { c -> OutlinedButton({ onAnswer(c) }) { Text(c) } } }
+    Chips { (card.asks as Asks.Question).choices.forEach { c -> OutlinedButton({ onAnswer(c) }) { Text(c) } } }
     OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.your_answer)) }, shape = RoundedCornerShape(16.dp))
     Button({ onAnswer(text) }, enabled = text.isNotBlank()) { Text(stringResource(R.string.send_answer)) }
 }
@@ -142,7 +135,7 @@ fun BatchCard(cards: List<Card>, send: (Act) -> Unit) = CardFrame {
         else ChangePart(c, ticked, onTick, edits[c.id], { v -> if (v == null) edits.remove(c.id) else edits[c.id] = v }, { why -> send(Act.Reject(c.id, why)) })
     }
     val valid = on.all { c -> edits[c.id]?.let { t -> if (c.draft != null) t.isNotBlank() else Document.parse(t).let { it.size() == 1 && it.preamble().isBlank() } } != false }
-    if (!valid) Text(stringResource(if (on.any { c -> c.draft != null && edits[c.id]?.isBlank() == true }) R.string.draft_empty else R.string.edit_not_a_note), color = MaterialTheme.colorScheme.error)
+    if (!valid) Trouble(if (on.any { c -> c.draft != null && edits[c.id]?.isBlank() == true }) R.string.draft_empty else R.string.edit_not_a_note)
     Row2 {
         Button({ send(Act.Approve(on.map { Approval(it.id, edits[it.id]) }, off.filter { id -> cards.any { it.id == id } })) }, enabled = valid && on.isNotEmpty()) {
             Text(if (one) stringResource(R.string.approve) else pluralStringResource(R.plurals.approve_changes, on.size, on.size))
@@ -164,14 +157,20 @@ private fun mailTitle(change: MailChange): String {
     return pluralStringResource(if (change.read == true) R.plurals.mail_read else R.plurals.mail_unread, count, count)
 }
 
+/** One suggestion, with a tick box if there are more. [name] names the box for a screen reader. */
+@Composable
+private fun Suggestion(name: String, ticked: Boolean?, onTick: (Boolean) -> Unit, content: @Composable ColumnScope.() -> Unit) = Row(Modifier.fillMaxWidth()) {
+    if (ticked != null) Checkbox(ticked, onTick, Modifier.semantics { contentDescription = name })
+    Column(Modifier.weight(1f).padding(top = if (ticked == null) 0.dp else 12.dp), Arrangement.spacedBy(6.dp), content = content)
+}
+
 /** Emails to mark or to move. The mailbox changes only after the user approves it. */
 @Composable
-private fun MailPart(card: Card, ticked: Boolean?, onTick: (Boolean) -> Unit) = Row(Modifier.fillMaxWidth()) {
+private fun MailPart(card: Card, ticked: Boolean?, onTick: (Boolean) -> Unit) {
     val change = card.mail!!
     val title = mailTitle(change)
     var all by rememberSaveable(card.id) { mutableStateOf(false) }
-    if (ticked != null) Checkbox(ticked, onTick, Modifier.semantics { contentDescription = title })
-    Column(Modifier.weight(1f).padding(top = if (ticked == null) 0.dp else 12.dp), Arrangement.spacedBy(6.dp)) {
+    Suggestion(title, ticked, onTick) {
         Text(stringResource(R.string.mail_change, change.account), color = LocalMarks.current.thoughty, style = MaterialTheme.typography.titleSmall)
         if (card.why.isNotBlank()) Hint(card.why)
         Text(title, style = MaterialTheme.typography.titleMedium)
@@ -184,10 +183,9 @@ private const val FEW_EMAILS = 5
 
 /** A draft that the server couldn't save. Approval tries again. Only the user can send it. */
 @Composable
-private fun DraftPart(card: Card, ticked: Boolean?, onTick: (Boolean) -> Unit, text: String, onText: (String) -> Unit) = Row(Modifier.fillMaxWidth()) {
+private fun DraftPart(card: Card, ticked: Boolean?, onTick: (Boolean) -> Unit, text: String, onText: (String) -> Unit) {
     val draft = card.draft!!
-    if (ticked != null) Checkbox(ticked, onTick, Modifier.semantics { contentDescription = draft.subject })
-    Column(Modifier.weight(1f).padding(top = if (ticked == null) 0.dp else 12.dp), Arrangement.spacedBy(6.dp)) {
+    Suggestion(draft.subject, ticked, onTick) {
         Text(stringResource(R.string.draft_new), color = LocalMarks.current.thoughty, style = MaterialTheme.typography.titleSmall)
         if (card.why.isNotBlank()) Hint(card.why)
         Text(draft.subject, style = MaterialTheme.typography.titleMedium)
@@ -211,42 +209,35 @@ private fun ChangePart(card: Card, ticked: Boolean?, onTick: (Boolean) -> Unit, 
     var menu by remember { mutableStateOf(false) }
     val canEdit = change.kind == ChangeKind.CREATE || change.kind == ChangeKind.UPDATE
     val effect = remember(change, books, reminders) { runCatching { effectOf(change, books, reminders, LocalDateTime.now()) }.getOrNull() }
-    Row(Modifier.fillMaxWidth()) {
-        if (ticked != null) {
-            val name = titleOf(change)
-            Checkbox(ticked, onTick, Modifier.semantics { contentDescription = name })
+    Suggestion(titleOf(change), ticked, onTick) {
+        val kind = stringResource(when (change.kind) { ChangeKind.CREATE -> R.string.change_create; ChangeKind.UPDATE -> R.string.change_update; ChangeKind.MOVE -> R.string.change_move; ChangeKind.ARCHIVE -> R.string.change_archive; ChangeKind.DELETE -> R.string.change_delete })
+        fun place(notebook: String, path: List<String>) = (listOf(notebook.removeSuffix(".org")) + path.map { plain(it) }).joinToString(" › ")
+        val from = change.target?.let { place(it.notebook, it.path.dropLast(1)) }
+        val to = place(change.notebook, change.parent?.path.orEmpty())
+        Row(verticalAlignment = Alignment.Top) {
+            Column(Modifier.weight(1f)) {
+                Text(kind, color = if (change.kind == ChangeKind.DELETE) MaterialTheme.colorScheme.error else LocalMarks.current.thoughty, style = MaterialTheme.typography.titleSmall)
+                Hint(if (change.kind == ChangeKind.MOVE && from != null) stringResource(R.string.from_to, from, to) else if (change.kind == ChangeKind.CREATE) to else from ?: to)
+            }
+            Box {
+                Press(Icons.Default.MoreVert, R.string.more_actions) { menu = true }
+                Menu(menu, { menu = false }) {
+                    if (canEdit) Item(if (editing) R.string.show_note else R.string.edit) { editing = !editing }
+                    if (edit != null && edit != original.after) Item(R.string.undo_edit) { onEdit(null); editing = false }
+                    if (!editing) Item(if (showOrg) R.string.hide_org else R.string.show_org) { showOrg = !showOrg }
+                    Item(R.string.reject_why) { rejecting = true }
+                }
+            }
         }
-        Column(Modifier.weight(1f).padding(top = if (ticked == null) 0.dp else 12.dp), Arrangement.spacedBy(6.dp)) {
-            val kind = stringResource(when (change.kind) { ChangeKind.CREATE -> R.string.change_create; ChangeKind.UPDATE -> R.string.change_update; ChangeKind.MOVE -> R.string.change_move; ChangeKind.ARCHIVE -> R.string.change_archive; ChangeKind.DELETE -> R.string.change_delete })
-            fun place(notebook: String, path: List<String>) = (listOf(notebook.removeSuffix(".org")) + path.map { plain(it) }).joinToString(" › ")
-            val from = change.target?.let { place(it.notebook, it.path.dropLast(1)) }
-            val to = place(change.notebook, change.parent?.path.orEmpty())
-            Row(verticalAlignment = Alignment.Top) {
-                Column(Modifier.weight(1f)) {
-                    Text(kind, color = if (change.kind == ChangeKind.DELETE) MaterialTheme.colorScheme.error else LocalMarks.current.thoughty, style = MaterialTheme.typography.titleSmall)
-                    Hint(if (change.kind == ChangeKind.MOVE && from != null) stringResource(R.string.from_to, from, to) else if (change.kind == ChangeKind.CREATE) to else from ?: to)
-                }
-                Box {
-                    Press(Icons.Default.MoreVert, R.string.more_actions) { menu = true }
-                    DropdownMenu(menu, { menu = false }) {
-                        @Composable fun item(label: Int, block: () -> Unit) = DropdownMenuItem({ Text(stringResource(label)) }, { menu = false; block() })
-                        if (canEdit) item(if (editing) R.string.show_note else R.string.edit) { editing = !editing }
-                        if (edit != null && edit != original.after) item(R.string.undo_edit) { onEdit(null); editing = false }
-                        if (!editing) item(if (showOrg) R.string.hide_org else R.string.show_org) { showOrg = !showOrg }
-                        item(R.string.reject_why) { rejecting = true }
-                    }
-                }
-            }
-            if (card.why.isNotBlank()) Hint(card.why)
-            val preview = remember(change) { previewOf(change) }
-            if (editing) Field(R.string.org_text, change.after, lines = 4, mono = true) { onEdit(it) }
-            else if (preview != null) PreviewNote(preview, hideReminder = effect != null) { effect?.let { EffectText(it) } }
-            if (showOrg && !editing) DiffView(change.before, if (canEdit) change.after else change.before)
-            if (preview != null && preview.inside > 0) Hint(pluralStringResource(R.plurals.with_inside, preview.inside, preview.inside))
-            if (rejecting) {
-                OutlinedTextField(reason, { reason = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.reject_reason)) })
-                Row2 { Button({ onReject(reason) }) { Text(stringResource(R.string.reject)) }; TextButton({ rejecting = false }) { Text(stringResource(R.string.cancel)) } }
-            }
+        if (card.why.isNotBlank()) Hint(card.why)
+        val preview = remember(change) { previewOf(change) }
+        if (editing) Field(R.string.org_text, change.after, lines = 4, mono = true) { onEdit(it) }
+        else if (preview != null) PreviewNote(preview, hideReminder = effect != null) { effect?.let { EffectText(it) } }
+        if (showOrg && !editing) DiffView(change.before, if (canEdit) change.after else change.before)
+        if (preview != null && preview.inside > 0) Hint(pluralStringResource(R.plurals.with_inside, preview.inside, preview.inside))
+        if (rejecting) {
+            OutlinedTextField(reason, { reason = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.reject_reason)) })
+            Row2 { Button({ onReject(reason) }) { Text(stringResource(R.string.reject)) }; Cancel { rejecting = false } }
         }
     }
 }
@@ -259,7 +250,7 @@ private fun EffectText(effect: Effect) {
     val head = stringResource(when {
         new == null -> if (alarm) R.string.effect_alarm_gone else R.string.effect_reminder_gone
         // A plain reminder that becomes an alarm is a new alarm for the user.
-        effect.old == null || alarm && effect.old?.style != NotifyStyle.ALARM -> if (alarm) R.string.effect_alarm_new else R.string.effect_reminder_new
+        effect.old == null || alarm && effect.old.style != NotifyStyle.ALARM -> if (alarm) R.string.effect_alarm_new else R.string.effect_reminder_new
         else -> if (alarm) R.string.effect_alarm_changed else R.string.effect_reminder_changed
     })
     val details = mutableListOf<String>()
@@ -271,7 +262,7 @@ private fun EffectText(effect: Effect) {
         val day = when (at.toLocalDate()) { today -> stringResource(R.string.today_at, clock); today.plusDays(1) -> stringResource(R.string.tomorrow_at, clock); else -> stringResource(R.string.day_at, shortDay(at.toLocalDate()), clock) }
         val early = new.leads.filter { it > 0 }.map { leadName(it) }
         details += stringResource(if (alarm) R.string.effect_rings else R.string.effect_comes, (listOf(day) + early + listOfNotNull(new.repeat?.takeIf { new.days.isEmpty() || it.unit != TimeUnit.DAY || it.value != 1 }?.let { repeatText(it).lowercase() })).joinToString(", "))
-        if (new.days.isNotEmpty()) { val locale = LocalConfiguration.current.locales[0]; details += stringResource(R.string.effect_days, new.days.sorted().joinToString(", ") { it.getDisplayName(TextStyle.SHORT, locale) }) }
+        if (new.days.isNotEmpty()) details += stringResource(R.string.effect_days, new.days.sorted().map { shortName(it) }.joinToString(", "))
         new.until?.let { details += stringResource(R.string.effect_until, shortDay(it)) }
         if (alarm) {
             when (val stop = new.stop) {
@@ -299,7 +290,6 @@ private fun EffectText(effect: Effect) {
 }
 
 /** The note as it looks in the app. Old values are crossed out, and new ones have a color. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PreviewNote(p: Preview, hideReminder: Boolean, effect: @Composable () -> Unit) {
     // The effect says these in words.
@@ -316,9 +306,7 @@ private fun PreviewNote(p: Preview, hideReminder: Boolean, effect: @Composable (
     }
     val note = stringResource(R.string.plain_note)
     @Composable fun state(s: String?) = if (s == null) note else stateName(s)
-    @Composable fun stamp(s: Timestamp?): String = s?.let { t ->
-        listOfNotNull(shortDay(t.date), t.time?.let { com.collintfr.reorgz.alarm.Notifications.clock(t.date.atTime(it)) }, t.repeater?.let { repeatText(it).lowercase() }).joinToString(", ")
-    }.orEmpty()
+    @Composable fun stamp(s: Timestamp?): String = s?.let { stampText(it) }.orEmpty()
     @Composable fun line(label: Int, v: Values) { if (v.old.isNotEmpty() || v.new.isNotEmpty()) Text(buildAnnotatedString { append(stringResource(label) + ": "); append(marked(v)) }, style = MaterialTheme.typography.bodyMedium) }
 
     Text(marked(Values(plain(p.old.title), plain(p.new.title))), style = MaterialTheme.typography.titleMedium)
@@ -353,10 +341,10 @@ private fun PreviewNote(p: Preview, hideReminder: Boolean, effect: @Composable (
 fun DiffView(before: String, after: String) = Surface(Modifier.fillMaxWidth(), RoundedCornerShape(8.dp), MaterialTheme.colorScheme.surfaceContainer) {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.padding(8.dp)) {
-        val lines = if (before.isEmpty()) after.trimEnd().lines().map { com.collintfr.orgzly.DiffLine(Side.ADDED, it) } else diffLines(before, after)
+        val lines = if (before.isEmpty()) after.trimEnd().lines().map { DiffLine(Side.ADDED, it) } else diffLines(before, after)
         lines.forEach { l ->
             val (mark, color) = when (l.side) { Side.ADDED -> "+ " to colors.primary; Side.REMOVED -> "− " to colors.error; Side.SAME -> "  " to colors.onSurfaceVariant }
-            Text(mark + l.text.trimEnd('\n'), Modifier.fillMaxWidth().background(if (l.side == Side.SAME) androidx.compose.ui.graphics.Color.Transparent else color.copy(alpha = 0.12f)), color, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
+            Text(mark + l.text.trimEnd('\n'), Modifier.fillMaxWidth().background(if (l.side == Side.SAME) Color.Transparent else color.copy(alpha = 0.12f)), color, style = MaterialTheme.typography.bodySmall.mono())
         }
     }
 }

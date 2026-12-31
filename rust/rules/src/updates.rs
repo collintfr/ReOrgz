@@ -1,11 +1,10 @@
 //! Finds a newer version of the app in GitHub's answer.
 
-use std::sync::LazyLock;
-
-use orgzly::text::{compile, lines, trim};
-use regex::Regex;
+use itertools::Itertools;
+use orgzly::text::{lines, pattern, trim};
 use semver::Version;
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
+use serde_with::{As, DefaultOnNull};
 
 /// Reads a version such as "v1.2.3". A test version such as "1.2.3-beta" doesn't count.
 pub fn version(text: &str) -> Option<Version> {
@@ -26,33 +25,24 @@ pub struct Update {
 }
 
 /// GitHub leaves some fields out and gives null for others. Both mean the default.
-fn or_default<'d, D: Deserializer<'d>, T: Default + Deserialize<'d>>(value: D) -> Result<T, D::Error> {
-    Ok(Option::deserialize(value)?.unwrap_or_default())
-}
-
-#[derive(Deserialize)]
+#[serde_with::apply(_ => #[serde(deserialize_with = "As::<DefaultOnNull>::deserialize")])]
+#[derive(Default, Deserialize)]
+#[serde(default)]
 struct Release {
-    #[serde(default, deserialize_with = "or_default")]
     tag_name: String,
-    #[serde(default, deserialize_with = "or_default")]
     body: String,
-    #[serde(default, deserialize_with = "or_default")]
     draft: bool,
-    #[serde(default, deserialize_with = "or_default")]
     prerelease: bool,
-    #[serde(default, deserialize_with = "or_default")]
     assets: Vec<Asset>,
 }
 
-#[derive(Deserialize)]
+#[serde_with::apply(_ => #[serde(deserialize_with = "As::<DefaultOnNull>::deserialize")])]
+#[derive(Default, Deserialize)]
+#[serde(default)]
 struct Asset {
-    #[serde(default, deserialize_with = "or_default")]
     name: String,
-    #[serde(default, deserialize_with = "or_default")]
     browser_download_url: String,
-    #[serde(default, deserialize_with = "or_default")]
     size: i64,
-    #[serde(default, deserialize_with = "or_default")]
     digest: String,
 }
 
@@ -75,16 +65,16 @@ pub fn is_newer(new: &str, current: &str) -> bool {
 
 /// Turns the Markdown of the release notes into plain text.
 fn plain(markdown: &str) -> String {
-    static COMMIT: LazyLock<Regex> = LazyLock::new(|| compile(r"{S}*\(\[[0-9a-f]{7,}\]\([^)]*\)\)"));
-    static LINK: LazyLock<Regex> = LazyLock::new(|| compile(r"\[([^\]]*)\]\([^)]*\)"));
-    static HEADING: LazyLock<Regex> = LazyLock::new(|| compile(r"\A#+ "));
-    static BULLET: LazyLock<Regex> = LazyLock::new(|| compile(r"\A[*-] "));
-    static GAPS: LazyLock<Regex> = LazyLock::new(|| compile(r"\n{2,}"));
+    pattern!(COMMIT, r"{S}*\(\[[0-9a-f]{7,}\]\([^)]*\)\)");
+    pattern!(LINK, r"\[([^\]]*)\]\([^)]*\)");
+    pattern!(HEADING, r"\A#+ ");
+    pattern!(BULLET, r"\A[*-] ");
+    pattern!(GAPS, r"\n{2,}");
     let line = |line: &&str| {
         let line = COMMIT.replace_all(line, "");
         let line = LINK.replace_all(&line, "$1").replace("**", "");
         BULLET.replace(&HEADING.replace(&line, ""), "• ").into_owned()
     };
-    let kept: Vec<String> = lines(markdown).iter().filter(|l| !l.starts_with("# ") && !l.starts_with("## ")).map(line).collect();
-    trim(&GAPS.replace_all(&kept.join("\n"), "\n")).to_owned()
+    let kept = lines(markdown).iter().filter(|l| !l.starts_with("# ") && !l.starts_with("## ")).map(line).join("\n");
+    trim(&GAPS.replace_all(&kept, "\n")).to_owned()
 }

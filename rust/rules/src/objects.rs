@@ -2,10 +2,9 @@
 //! Things that the camera can recognize, to stop an alarm.
 
 use std::cmp::Reverse;
-use std::sync::LazyLock;
 
-use orgzly::text::{trim, utf16_len};
-use regex::Regex;
+use itertools::Itertools;
+use orgzly::text::{pattern, trim, utf16_len};
 
 /// The names from the label map of the camera model, in order. Never save the text that a screen shows.
 pub const IDS: [&str; 80] = [
@@ -152,7 +151,11 @@ const KINDS: [(&str, &str); 15] = [
     ("child toy", "teddy bear, kite, frisbee, sports ball"),
 ];
 
-static WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\p{L}\p{N}]+").expect("the pattern is fixed and valid"));
+/// The words that have more letters than `longer_than`.
+pub(crate) fn words(text: &str, longer_than: usize) -> impl Iterator<Item = &str> {
+    pattern!(WORD, r"[\p{L}\p{N}]+");
+    WORD.find_iter(text).map(|m| m.as_str()).filter(move |w| utf16_len(w) > longer_than)
+}
 
 /// The word itself, and the word without a plural ending.
 fn forms(word: &str) -> [&str; 3] {
@@ -162,12 +165,7 @@ fn forms(word: &str) -> [&str; 3] {
 /// Every thing that fits a word in `text`, the closest first. The words can be names, everyday names, places or kinds.
 pub fn search(text: &str) -> Vec<&'static str> {
     let lower = text.to_lowercase();
-    let mut words: Vec<&str> = Vec::new();
-    for word in WORD.find_iter(&lower).map(|m| m.as_str()).filter(|w| utf16_len(w) > 1).flat_map(forms) {
-        if !words.contains(&word) {
-            words.push(word);
-        }
-    }
+    let words: Vec<&str> = words(&lower, 1).flat_map(forms).unique().collect();
     // "living room" and "coffee mug" are two words, so compare the whole text too.
     let (whole, typed) = (format!(" {} ", words.join(" ")), format!(" {lower} "));
     let named = find(text);

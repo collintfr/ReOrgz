@@ -1,9 +1,10 @@
 //! Where an org link leads.
 
+use itertools::Itertools;
 use orgzly::Entry;
 use orgzly::text::{eq_ignore_case, is_blank, starts_with_ignore_case, trim, utf16_len};
 
-use crate::notebook::{EntryRef, Notebook, is_notebook};
+use crate::notebook::{EntryRef, Notebook, is_notebook, named};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "phone", derive(uniffi::Enum))]
@@ -35,7 +36,7 @@ pub fn resolve(link: &str, from: &str, notebooks: &[Notebook]) -> Option<LinkTar
     }
     let after_file = Some(text).filter(|t| starts_with_ignore_case(t, "file:")).and_then(|t| t.split_once(':')).map(|(_, path)| path);
     let is_file = after_file.is_some() || ["./", "../", "/", "~/"].iter().any(|s| text.starts_with(s));
-    if !is_file && let Some(found) = notebooks.iter().find(|n| n.name == from).and_then(|here| search(here, text)) {
+    if !is_file && let Some(found) = named(notebooks, from).and_then(|here| search(here, text)) {
         return Some(found);
     }
     let path = after_file.map_or(text, |p| p.strip_prefix("//").unwrap_or(p));
@@ -45,20 +46,11 @@ pub fn resolve(link: &str, from: &str, notebooks: &[Notebook]) -> Option<LinkTar
         return None;
     }
     // An address from another computer has other folders above the notebook, so look at its last part too.
-    let above = || {
-        let mut best: Option<&Notebook> = None;
-        for n in notebooks.iter().filter(|n| name.strip_suffix(n.name.as_str()).is_some_and(|start| start.ends_with('/'))) {
-            if best.is_none_or(|b| utf16_len(&n.name) > utf16_len(&b.name)) {
-                best = Some(n);
-            }
-        }
-        best
-    };
-    let alike = || {
-        let mut same = notebooks.iter().filter(|n| path.starts_with(['/', '~']) && last_part(&n.name) == last_part(&name));
-        same.next().filter(|_| same.next().is_none())
-    };
-    match notebooks.iter().find(|n| n.name == name).or_else(above).or_else(alike) {
+    let ends_name = |n: &&Notebook| name.strip_suffix(n.name.as_str()).is_some_and(|start| start.ends_with('/'));
+    let above = || notebooks.iter().rev().filter(ends_name).max_by_key(|n| utf16_len(&n.name));
+    let is_alike = |n: &&Notebook| path.starts_with(['/', '~']) && last_part(&n.name) == last_part(&name);
+    let alike = || notebooks.iter().filter(is_alike).exactly_one().ok();
+    match named(notebooks, &name).or_else(above).or_else(alike) {
         Some(book) => {
             let found = if is_blank(inside) { None } else { search(book, inside) };
             Some(found.unwrap_or_else(|| LinkTarget::Book(book.name.clone())))
@@ -94,5 +86,5 @@ fn search(notebook: &Notebook, text: &str) -> Option<LinkTarget> {
 }
 
 fn entry(notebook: &Notebook, matches: impl Fn(&Entry) -> bool) -> Option<LinkTarget> {
-    notebook.doc.entries().iter().position(matches).map(|i| LinkTarget::Note(notebook.entry_ref(i)))
+    notebook.places().find(|f| matches(f.entry())).map(|f| LinkTarget::Note(f.entry_ref()))
 }

@@ -1,27 +1,26 @@
 //! The tools that Thoughty can call: what the model reads about each one, and what it does.
 
-use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::fmt::Write;
 use std::sync::LazyLock;
 
+use itertools::Itertools;
 use orgzly::entry::clean_tag;
-use orgzly::query::Target;
-use orgzly::text::{byte_at, compile, eq_ignore_case, is_blank, is_digit, is_letter, trim, upper, utf16_len};
+use orgzly::text::{byte_at, eq_ignore_case, is_blank, one_line, pattern, trim, upper, utf16_len};
 use orgzly::{Date, DateTime, Document, Entry, Heading, Plan, Query, Time};
-use regex::Regex;
 use serde_json::{Map, Value, json};
 
+use super::agent::stamp;
 use super::change::{Change, ChangeKind};
 use super::guide::{self, REMINDERS, SOUNDS, STOPS, Setup, TOPICS, reminder_names};
-use super::ids::{IdBook, hash};
+use super::ids::{IdBook, bare, hash};
 use super::mail::{Draft, Email, MailChange};
 use super::tasks::{ScheduledTask, TaskChange};
 use super::when;
 use super::wire::{ToolCall, object, text};
-use crate::agenda::{self, AgendaDay, DateKind, Scope};
+use crate::agenda::{self, AgendaDay, Scope};
 use crate::alarms::{self, ALARM, ALARM_AT, ALARM_DAYS, ALARM_DISMISS, ALARM_LEAD, ALARM_OFF, ALARM_SNOOZE, ALARM_SOUND, DAYS, StopMethod, TAGS};
-use crate::notebook::{ARCHIVE_ENDING, EntryRef, Found, Notebook, find};
+use crate::notebook::{self, ARCHIVE_ENDING, EntryRef, Found, Notebook, current, find};
 use crate::objects;
 
 const MAX_RESULT: usize = 12_000;
@@ -225,8 +224,13 @@ pub static TOOLS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
     ]
 });
 
+/// The text, or `other` if it is empty.
+fn or(text: String, other: &str) -> String {
+    if text.is_empty() { other.to_owned() } else { text }
+}
+
 pub(super) fn or_none(text: String) -> String {
-    if text.is_empty() { "none".to_owned() } else { text }
+    or(text, "none")
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -297,13 +301,8 @@ fn whole(text: &str) -> Option<i32> {
 pub fn split(call: &ToolCall) -> Vec<ToolCall> {
     let takes_many = TOOLS.iter().any(|t| t.name == call.name && t.params.iter().any(|p| p.name == "ids"));
     let Some(mut args) = object(&call.arguments).filter(|_| takes_many).map(Args) else { return vec![call.clone()] };
-    let mut ids: Vec<String> = Vec::new();
-    for id in args.list("ids").into_iter().chain(args.list("id")) {
-        let id = id.trim_matches([' ', '[', ']']).to_owned();
-        if !id.is_empty() && !ids.contains(&id) {
-            ids.push(id);
-        }
-    }
+    let given = args.list("ids").into_iter().chain(args.list("id"));
+    let ids: Vec<String> = given.map(|id| id.trim_matches([' ', '[', ']']).to_owned()).filter(|id| !id.is_empty()).unique().collect();
     if ids.is_empty() {
         return vec![call.clone()];
     }
@@ -348,8 +347,8 @@ pub fn run<'a>(call: &ToolCall, context: &Context<'a>, ids: &mut IdBook<'a>) -> 
 
 const NO_ENTRY: &str = "no entry has this id. It may be deleted. Use search to find the entry.";
 
-fn names<'n>(notebooks: impl Iterator<Item = &'n Notebook>) -> String {
-    notebooks.map(|n| n.name.as_str()).collect::<Vec<_>>().join(", ")
+pub(super) fn names<'n>(notebooks: impl IntoIterator<Item = &'n Notebook>) -> String {
+    notebooks.into_iter().map(|n| &n.name).join(", ")
 }
 
 impl<'a> Context<'a> {
@@ -360,9 +359,7 @@ impl<'a> Context<'a> {
             return Err(format!("'{}' is missing.", p.name));
         }
         let arg = |name: &str| a.get(name).unwrap_or_default();
-        let entry = |ids: &IdBook<'a>, name: &str| {
-            ids.find(arg(name).trim_matches(|c: char| orgzly::text::is_space(c)).trim_matches(['[', ']'])).ok_or(NO_ENTRY.to_owned())
-        };
+        let entry = |ids: &IdBook<'a>, name: &str| ids.find(bare(&arg(name))).ok_or(NO_ENTRY.to_owned());
         Ok(match tool {
             "app_help" => ToolResult::Info(guide::help(&arg("topic"), self.setup).unwrap_or_else(|| format!("Error: the topics are: {}.", TOPICS.join(", ")))),
             "find_alarm_stop" => ToolResult::Info(find_stops(&arg("query"), self.setup)),
@@ -370,8 +367,8 @@ impl<'a> Context<'a> {
             "read_notebook" => ToolResult::Info(self.read_notebook(self.notebook(a)?, a.number("skip").unwrap_or(0), ids)),
             "read_entry" => {
                 let f = entry(ids, "id")?;
-                let children: Vec<String> = f.notebook.doc.subtree(f.index).skip(1).map(|i| line(ids, f.notebook, i, true)).collect();
-                let below = if children.is_empty() { String::new() } else { format!("\nEntries under it:\n{}", children.join("\n")) };
+                let children = f.notebook.doc.subtree(f.index).skip(1).map(|index| line(ids, Found { index, ..f }, true)).join("\n");
+                let below = if children.is_empty() { children } else { format!("\nEntries under it:\n{children}") };
                 ToolResult::Info(short(format!("Notebook: {}\n{}{below}", f.notebook.name, f.entry().raw())))
             }
             "search" => ToolResult::Info(self.search(&arg("query"), eq_ignore_case(&arg("archives"), "true"), ids)),
@@ -385,8 +382,7 @@ impl<'a> Context<'a> {
             }
             "draft_mail" => self.draft(a)?,
             "change_mail" => {
-                let email = |id: &String| self.email(id);
-                let emails = a.list("emails").iter().map(email).collect::<Result<Vec<_>, _>>()?;
+                let emails = a.list("emails").iter().map(|id| self.email(id)).collect::<Result<Vec<_>, _>>()?;
                 let read = match a.filled("read").map(|t| trim(&t).to_lowercase()).as_deref() {
                     None => None,
                     Some("true") => Some(true),
@@ -398,8 +394,7 @@ impl<'a> Context<'a> {
             "create_entry" => {
                 let n = self.notebook(a)?;
                 let parent = self.parent(a, n, ids)?;
-                let heading = Heading { level: 1, state: None, priority: None, title: String::new(), tags: Vec::new() };
-                let blank = Entry::create(heading, "").with_keywords(&n.doc.keywords());
+                let blank = Entry::create(Heading::titled(""), "").with_keywords(&n.doc.keywords());
                 let after = self.edit(&blank, a)?.raw().to_owned();
                 ToolResult::Propose(Change {
                     kind: ChangeKind::Create,
@@ -455,10 +450,9 @@ impl<'a> Context<'a> {
             "remove_task" => {
                 let tasks = &self.setup.tasks;
                 let known = tasks.iter().find(|t| eq_ignore_case(&t.name, trim(&arg("name"))));
-                let task = known.cloned().ok_or_else(|| {
-                    let names = tasks.iter().map(|t| t.name.as_str()).collect::<Vec<_>>().join(", ");
-                    format!("no scheduled task has this name. The tasks are: {}.", or_none(names))
-                })?;
+                let task = known
+                    .cloned()
+                    .ok_or_else(|| format!("no scheduled task has this name. The tasks are: {}.", or_none(tasks.iter().map(|t| &t.name).join(", "))))?;
                 ToolResult::Schedule(TaskChange { task, removes: true, replaces: false })
             }
             "ask_user" => ToolResult::Ask { question: trim(&arg("question")).to_owned(), choices: a.list("choices").into_iter().take(4).collect() },
@@ -467,7 +461,7 @@ impl<'a> Context<'a> {
     }
 
     fn email(&self, id: &str) -> Result<&'a Email, String> {
-        let id = trim(id).trim_matches(['[', ']']);
+        let id = bare(id);
         self.setup.mail.iter().find(|e| e.handle() == id).ok_or_else(|| format!("no email has the id {id}. Use find_mail to find it."))
     }
 
@@ -484,7 +478,7 @@ impl<'a> Context<'a> {
         };
         let account = account.ok_or_else(|| format!("'account' must be one of: {}.", or_none(accounts.join(", "))))?.clone();
         let to = a.trimmed("to").filter(|to| to.contains('@') && !to.contains(['\n', '\r'])).ok_or("'to' must be an email address.")?;
-        let subject = a.trimmed("subject").unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ");
+        let subject = one_line(&a.trimmed("subject").unwrap_or_default());
         Ok(ToolResult::Draft(Draft { account, to, subject, text: trim(&text).to_owned(), reply_to: None }))
     }
 
@@ -503,11 +497,10 @@ impl<'a> Context<'a> {
     }
 
     fn notebook(&self, a: &Args) -> Result<&'a Notebook, String> {
-        static ARCHIVE_NAME: LazyLock<Regex> = LazyLock::new(|| compile(r"(?i)\A({DOT}+?)(?:\.org)?[ _]archive\z"));
+        pattern!(ARCHIVE_NAME, r"(?i)\A({DOT}+?)(?:\.org)?[ _]archive\z");
         let wanted = a.trimmed("notebook").unwrap_or_default();
         let is = |name: &str, wanted: &str| eq_ignore_case(name, wanted);
-        let short = |n: &'a Notebook| n.name.strip_suffix(".org").unwrap_or(&n.name);
-        let named = self.notebooks.iter().find(|n| is(&n.name, &wanted) || is(short(n), &wanted) || is(&n.label(), &wanted));
+        let named = self.notebooks.iter().find(|n| is(&n.name, &wanted) || is(n.stem(), &wanted) || is(&n.label(), &wanted));
         // Small models also write "home archive" or "home_archive".
         let archive = || {
             let name = format!("{}.org{ARCHIVE_ENDING}", &ARCHIVE_NAME.captures(&wanted)?[1]);
@@ -515,18 +508,18 @@ impl<'a> Context<'a> {
         };
         named.or_else(archive).ok_or_else(|| {
             let (archives, current): (Vec<_>, Vec<_>) = self.notebooks.iter().partition(|n| n.is_archive());
-            let archives = or_none(names(archives.into_iter()));
-            format!("no notebook has this name. The notebooks are: {}. The archives are: {archives}.", names(current.into_iter()))
+            let archives = or_none(names(archives));
+            format!("no notebook has this name. The notebooks are: {}. The archives are: {archives}.", names(current))
         })
     }
 
     fn parent(&self, a: &Args, n: &Notebook, ids: &IdBook) -> Result<Option<EntryRef>, String> {
         let Some(id) = a.filled("parent_id") else { return Ok(None) };
-        let parent = ids.find(trim(&id).trim_matches(['[', ']'])).ok_or(NO_ENTRY)?;
+        let parent = ids.find(bare(&id)).ok_or(NO_ENTRY)?;
         if parent.notebook.name != n.name {
             return Err(format!("the parent is in {}, not in {}.", parent.notebook.name, n.name));
         }
-        Ok(Some(parent.notebook.entry_ref(parent.index)))
+        Ok(Some(parent.entry_ref()))
     }
 
     fn list_notebooks(&self) -> String {
@@ -542,8 +535,7 @@ impl<'a> Context<'a> {
             };
             format!("{}: {} entries, {last}", n.name, entries.len())
         };
-        let lines: Vec<String> = current.into_iter().chain(archives).map(line).collect();
-        if lines.is_empty() { "There are no notebooks yet.".to_owned() } else { lines.join("\n") }
+        or(current.into_iter().chain(archives).map(line).join("\n"), "There are no notebooks yet.")
     }
 
     fn read_notebook(&self, n: &Notebook, skip: i32, ids: &mut IdBook) -> String {
@@ -554,7 +546,7 @@ impl<'a> Context<'a> {
         let from = usize::try_from(skip).unwrap_or(0).min(size);
         let (mut lines, mut length, mut end) = (Vec::new(), 0, from);
         while end < size && length < MAX_RESULT {
-            let line = line(ids, n, end, true);
+            let line = line(ids, Found { notebook: n, index: end }, true);
             length += utf16_len(&line) + 1;
             lines.push(line);
             end += 1;
@@ -569,22 +561,15 @@ impl<'a> Context<'a> {
     }
 
     fn search(&self, query: &str, with_archives: bool, ids: &mut IdBook) -> String {
-        let query = Query::parse(query);
-        let targets = self
-            .notebooks
-            .iter()
-            .flat_map(|n| (0..n.doc.entries().len()).map(move |index| (n, Target { doc: &n.doc, index, notebook: &n.name, today: self.now.date })));
-        let mut hits: Vec<_> = targets.filter(|t| query.matches(&t.1)).collect();
-        hits.sort_by(|a, b| query.compare(&a.1, &b.1));
-        let (old, mut hits): (Vec<_>, Vec<_>) = hits.into_iter().partition(|t| t.0.is_archive());
+        let hits = notebook::search(self.notebooks.iter(), &Query::parse(query), self.now.date);
+        let (old, mut hits): (Vec<_>, Vec<_>) = hits.into_iter().partition(|f| f.notebook.is_archive());
         let mut more = String::new();
         if with_archives {
             hits.extend(old);
         } else if !old.is_empty() {
             more = format!("\n(The archives hold {} more. To see them, search again with archives set to true.)", old.len());
         }
-        let lines: Vec<String> = hits.iter().map(|(n, t)| format!("{} in {}", line(ids, n, t.index, false), n.name)).collect();
-        short(if lines.is_empty() { "Nothing matches.".to_owned() } else { lines.join("\n") }) + &more
+        short(or(lines_with_place(ids, hits), "Nothing matches.")) + &more
     }
 
     fn schedule(&self, a: &Args) -> Result<ToolResult, String> {
@@ -596,10 +581,7 @@ impl<'a> Context<'a> {
         if days.is_empty() && a.filled("days").is_some() {
             return Err("'days' must look like 'mon tue wed thu fri'.".to_owned());
         }
-        let new_id = || {
-            let time: String = self.now.to_string().chars().filter(|&c| is_letter(c) || is_digit(c)).collect();
-            format!("task-{time}-{:x}", hash(&arg("name")))
-        };
+        let new_id = || format!("task-{}-{:x}", stamp(self.now).replace('-', ""), hash(&arg("name")));
         let task = ScheduledTask {
             id: old.map_or_else(new_id, |t| t.id.clone()),
             name,
@@ -639,13 +621,7 @@ impl<'a> Context<'a> {
         if a.0.contains_key("tags") {
             // Only 'reminder' turns a reminder off, so new tags never drop an alarm by accident.
             let kept = entry.tags().iter().filter(|t| TAGS.contains(&t.as_str())).cloned();
-            let mut tags: Vec<String> = Vec::new();
-            for tag in a.list("tags").iter().filter_map(|t| clean_tag(t)).chain(kept) {
-                if !tags.contains(&tag) {
-                    tags.push(tag);
-                }
-            }
-            e = e.with_heading(Heading { tags, ..e.heading().clone() });
+            e = e.with_tags(a.list("tags").iter().filter_map(|t| clean_tag(t)).chain(kept).unique().collect());
         }
         for (name, plan) in [("scheduled", Plan::Scheduled), ("deadline", Plan::Deadline)] {
             if a.get(name).is_some() {
@@ -666,15 +642,14 @@ impl<'a> Context<'a> {
         if let Some(state) = a.trimmed("state") {
             let word = e.keywords().all().find(|k| eq_ignore_case(k, &state)).cloned();
             if word.is_none() && !state.is_empty() {
-                let words: Vec<&str> = e.keywords().all().map(String::as_str).collect();
-                return Err(format!("'state' must be one of: {}.", words.join(", ")));
+                return Err(format!("'state' must be one of: {}.", e.keywords().all().join(", ")));
             }
             e = if is_new { e.with_state(word.as_deref()) } else { e.change_state(word.as_deref(), self.now).entry };
         }
         e = self.remind(e, is_new, a)?;
         // A small model often gets the clock wrong, and an alarm in the past would never ring.
         let sets_alarm =
-            has_alarm(&e) && !e.is_done() && ["scheduled", "deadline", "reminder", "remind_before", "alarm_at"].iter().any(|n| a.filled(n).is_some());
+            e.has_tag(ALARM) && !e.is_done() && ["scheduled", "deadline", "reminder", "remind_before", "alarm_at"].iter().any(|n| a.filled(n).is_some());
         let mut due = [e.scheduled(), e.deadline()].into_iter().flatten().filter(|t| t.repeater.is_none());
         if sets_alarm && !a.is_timer() && due.next().is_some() {
             let notebook = Notebook { name: "x.org".to_owned(), doc: Document::parse(e.raw()) };
@@ -692,12 +667,12 @@ impl<'a> Context<'a> {
     fn remind(&self, mut e: Entry, is_new: bool, a: &Args) -> Result<Entry, String> {
         let for_alarm = ["alarm_stop", "alarm_sound", "alarm_snooze", "alarm_at"].iter().any(|n| a.trimmed(n).is_some_and(|v| !v.is_empty()));
         let asked = a.trimmed("reminder").map(|r| r.to_lowercase().trim_matches(':').to_owned());
-        let style = asked.or_else(|| (for_alarm && !has_alarm(&e)).then(|| "alarm".to_owned()));
+        let style = asked.or_else(|| (for_alarm && !e.has_tag(ALARM)).then(|| "alarm".to_owned()));
         let tag = style.as_ref().and_then(|s| REMINDERS.iter().find(|r| r.0 == s)).and_then(|r| r.1);
         if let Some(style) = &style {
             check(style.is_empty() || REMINDERS.iter().any(|r| r.0 == style), format!("'reminder' must be one of: {}.", reminder_names()))?;
             let tags = e.tags().iter().filter(|t| !TAGS.contains(&t.as_str())).cloned().chain(tag.map(str::to_owned)).collect();
-            e = e.with_heading(Heading { tags, ..e.heading().clone() }).with_property(ALARM_OFF, None);
+            e = e.with_tags(tags).with_property(ALARM_OFF, None);
             if tag.is_none() {
                 e = [ALARM_AT, ALARM_LEAD, ALARM_DISMISS, ALARM_SOUND, ALARM_SNOOZE, ALARM_DAYS].iter().fold(e, |e, name| e.with_property(name, None));
             }
@@ -755,16 +730,12 @@ fn check(is_fine: bool, problem: impl Into<String>) -> Result<(), String> {
     if is_fine { Ok(()) } else { Err(problem.into()) }
 }
 
-fn has_alarm(e: &Entry) -> bool {
-    e.tags().iter().any(|t| t == ALARM)
-}
-
 /// A change to an entry and everything under it.
 fn change(kind: ChangeKind, f: Found) -> Change {
     Change {
         kind,
         notebook: f.notebook.name.clone(),
-        target: Some(f.notebook.entry_ref(f.index)),
+        target: Some(f.entry_ref()),
         parent: None,
         before: f.notebook.doc.subtree_entries(f.index).iter().map(Entry::raw).collect(),
         after: String::new(),
@@ -774,14 +745,7 @@ fn change(kind: ChangeKind, f: Found) -> Change {
 
 /// The words in lower case that have more letters than `longer_than`, without doubles.
 fn words(text: &str, longer_than: usize) -> Vec<String> {
-    static WORD: LazyLock<Regex> = LazyLock::new(|| compile(r"[\p{L}\p{N}]+"));
-    let mut words: Vec<String> = Vec::new();
-    for word in WORD.find_iter(&text.to_lowercase()).map(|m| m.as_str()).filter(|w| utf16_len(w) > longer_than) {
-        if !words.iter().any(|w| w == word) {
-            words.push(word.to_owned());
-        }
-    }
-    words
+    objects::words(&text.to_lowercase(), longer_than).unique().map(str::to_owned).collect()
 }
 
 /// True if one word starts with the other, or if both start with the same long part.
@@ -794,19 +758,14 @@ fn is_alike(a: &str, b: &str) -> bool {
 /// Open notes whose titles share most of their words with `text`, such as "Prune the roses" for "pruning roses".
 pub fn related(text: &str, notebooks: &[Notebook], ids: &mut IdBook) -> String {
     let said = words(text, 3);
-    let mut found: Vec<(&Notebook, usize, f64)> = Vec::new();
-    for n in notebooks.iter().filter(|n| !n.is_archive()) {
-        for (index, e) in n.doc.entries().iter().enumerate().filter(|e| !e.1.is_done()) {
-            let title = words(e.title(), 3);
-            let hits = title.iter().filter(|t| said.iter().any(|s| is_alike(s, t))).count();
-            if hits > 0 && hits * 2 >= title.len() {
-                found.push((n, index, hits as f64 / title.len() as f64 + hits as f64));
-            }
-        }
-    }
-    found.sort_by(|a, b| b.2.partial_cmp(&a.2).unwrap_or(Ordering::Equal));
-    let lines: Vec<String> = found.into_iter().take(MAX_RELATED).map(|(n, i, _)| format!("{} in {}", line(ids, n, i, false), n.name)).collect();
-    lines.join("\n")
+    let score = |f: &Found| {
+        let title = words(f.entry().title(), 3);
+        let hits = title.iter().filter(|t| said.iter().any(|s| is_alike(s, t))).count();
+        if hits * 2 >= title.len() { hits as f64 / title.len() as f64 + hits as f64 } else { 0.0 }
+    };
+    let open = current(notebooks).flat_map(Notebook::places).filter(|f| !f.entry().is_done());
+    let best = open.map(|f| (score(&f), f)).filter(|(score, _)| *score > 0.0).sorted_by(|a, b| b.0.total_cmp(&a.0));
+    lines_with_place(ids, best.take(MAX_RELATED).map(|(_, f)| f))
 }
 
 fn find_stops(query: &str, setup: &Setup) -> String {
@@ -818,12 +777,11 @@ fn find_stops(query: &str, setup: &Setup) -> String {
     let codes = setup.codes.iter().filter(fits).map(|c| format!("code:{c}"));
     let items = setup.items.iter().filter(fits).map(|i| format!("item:{i}"));
     let things = objects::search(query).into_iter().map(|t| format!("object:{t}"));
-    let values: Vec<String> = codes.chain(items).chain(things).collect();
+    let values = codes.chain(items).chain(things).join(", ");
     if values.is_empty() {
         let all = objects::IDS.map(|id| format!("object:{id}")).join(", ");
         return format!("Nothing fits these words. {} Every common thing: {all}.", setup.saved());
     }
-    let values = values.join(", ");
     format!("Values for 'alarm_stop', the closest first: {values}. If the user left the choice to you, choose one that they have at home. Don't ask.")
 }
 
@@ -843,11 +801,15 @@ fn stop_from(text: &str, setup: &Setup) -> Option<StopMethod> {
     }
 }
 
+fn lines_with_place<'f>(ids: &mut IdBook, found: impl IntoIterator<Item = Found<'f>>) -> String {
+    found.into_iter().map(|f| format!("{} in {}", line(ids, f, false), f.notebook.name)).join("\n")
+}
+
 /// One entry in a list, with its id.
-fn line(ids: &mut IdBook, n: &Notebook, index: usize, indent: bool) -> String {
-    let e = &n.doc.entries()[index];
+fn line(ids: &mut IdBook, f: Found, indent: bool) -> String {
+    let e = f.entry();
     let mut line = if indent { "  ".repeat(e.level() - 1) } else { String::new() };
-    line += &format!("[{}] ", ids.of(n, index));
+    line += &format!("[{}] ", ids.of(f));
     if let Some(state) = e.state() {
         line += &format!("{state} ");
     }
@@ -863,7 +825,7 @@ fn line(ids: &mut IdBook, n: &Notebook, index: usize, indent: bool) -> String {
     add("DEADLINE:", e.deadline().map(|t| t.to_string()));
     add("repeats until", e.repeat_until().map(|d| d.to_string()));
     // In an archive, what matters is when something happened.
-    if n.is_archive() {
+    if f.notebook.is_archive() {
         add("CLOSED:", e.closed().map(|t| t.to_string()));
         add("archived", e.property("ARCHIVE_TIME").map(str::to_owned));
     }
@@ -880,22 +842,17 @@ pub fn agenda_text(notebooks: &[Notebook], from: Date, days: usize, today: Date,
         for i in items {
             let id = ids.of_ref(&i.entry_ref);
             let time = i.time.map_or(String::new(), |t| format!("{t} "));
-            let kind = match i.kind {
-                DateKind::Scheduled => "scheduled",
-                DateKind::Deadline => "deadline",
-                DateKind::Event => "event",
-            };
             let state = i.entry.state().map_or(String::new(), |s| format!("{s} "));
             let late = match (i.days_late, i.days_left) {
                 (late, _) if late > 0 => format!(" ({late} days late)"),
                 (_, left) if left > 0 => format!(" (due in {left} days)"),
                 _ => String::new(),
             };
-            block += &format!("\n  [{id}] {time}{kind}: {state}{}{late} in {}", i.entry.title(), i.entry_ref.notebook);
+            block += &format!("\n  [{id}] {time}{}: {state}{}{late} in {}", i.kind, i.entry.title(), i.entry_ref.notebook);
         }
         blocks.push(block);
     }
-    if blocks.is_empty() { "Nothing is planned for these days.".to_owned() } else { blocks.join("\n") }
+    or(blocks.join("\n"), "Nothing is planned for these days.")
 }
 
 fn short(text: String) -> String {

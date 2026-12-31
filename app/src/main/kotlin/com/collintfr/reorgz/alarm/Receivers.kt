@@ -8,10 +8,15 @@ import com.collintfr.reorgz.app
 import com.collintfr.orgzly.*
 import com.collintfr.reorgz.core.*
 import com.collintfr.reorgz.data.*
-import com.collintfr.reorgz.data.Store
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+
+/** Runs [work] for a few seconds after the receiver is done. */
+private fun BroadcastReceiver.inBackground(work: suspend () -> Unit) {
+    val pending = goAsync()
+    CoroutineScope(Dispatchers.Default).launch { try { work() } finally { pending.finish() } }
+}
 
 /** Wakes the app for alarms, and after a restart, an update or a clock change. */
 class WakeReceiver : BroadcastReceiver() {
@@ -28,10 +33,7 @@ class WakeReceiver : BroadcastReceiver() {
 
 /** Wakes the app for summaries, reminders, reviews and a new day. */
 class TimerReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {
-        val done = goAsync()
-        CoroutineScope(Dispatchers.Default).launch { try { context.app.whenUnlocked { it.timers.tick() } } finally { done.finish() } }
-    }
+    override fun onReceive(context: Context, intent: Intent) = inBackground { context.app.whenUnlocked { it.timers.tick() } }
 }
 
 /** Handles the buttons on notifications. */
@@ -47,14 +49,13 @@ class ActionReceiver : BroadcastReceiver() {
             SNOOZE -> app.alarms.send(AlarmEvent.SnoozeNotification(key, 60))
             DONE, TOMORROW -> {
                 app.alarms.send(AlarmEvent.Seen(key))
-                val pending = goAsync()
-                CoroutineScope(Dispatchers.Default).launch {
+                if (ref != null) inBackground {
                     try {
-                        if (ref != null) app.whenUnlocked { if (intent.action == DONE) it.actions.finish(ref) else it.actions.moveToTomorrow(ref) }
+                        app.whenUnlocked { if (intent.action == DONE) it.actions.finish(ref) else it.actions.moveToTomorrow(ref) }
                     } catch (e: LockedNotebook) {
                         // An event from a calendar has nothing to finish.
                         Log.i("ReOrgz", "Nothing to change", e)
-                    } finally { pending.finish() }
+                    }
                 }
             }
         }

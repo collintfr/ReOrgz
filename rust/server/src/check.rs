@@ -63,7 +63,7 @@ fn is_tailscale(ip: IpAddr) -> bool {
 
 /// This machine's address in Tailscale. It asks the system which address it would use to reach Tailscale's
 /// own name server, and sends nothing.
-fn tailscale() -> Option<IpAddr> {
+pub fn tailscale() -> Option<IpAddr> {
     let socket = UdpSocket::bind("0.0.0.0:0").ok()?;
     socket.connect("100.100.100.100:53").ok()?;
     socket.local_addr().ok().map(|a| a.ip()).filter(|ip| is_tailscale(*ip))

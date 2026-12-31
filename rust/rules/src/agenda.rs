@@ -4,17 +4,17 @@ use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
 use orgzly::entry::ARCHIVE_TAG;
-use orgzly::query::Target;
 use orgzly::text::compare;
 use orgzly::{Date, Entry, Query, Time, TimeUnit, Timestamp};
 use serde::{Deserialize, Serialize};
 
-use crate::notebook::{EntryRef, Notebook};
+use crate::notebook::{EntryRef, Found, Notebook, current};
 
 pub const WARNING_DAYS: i64 = 14;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, strum::Display)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+#[strum(serialize_all = "lowercase")]
 #[cfg_attr(feature = "phone", derive(uniffi::Enum))]
 pub enum DateKind {
     Scheduled,
@@ -81,11 +81,6 @@ pub struct AgendaPage {
     pub days: Vec<AgendaDay>,
 }
 
-/// This date and the ones after it, for as long as each one is later than the one before.
-fn later(first: Timestamp) -> impl Iterator<Item = Timestamp> {
-    std::iter::successors(Some(first), |s| Some(s.shift(1)).filter(|next| next.start() > s.start()))
-}
-
 /// Every date in this repeat from `from` to `to`, up to the end date of the repeat. The date
 /// in the file always counts, so a wrong end date never hides a task.
 pub fn occurrences(stamp: &Timestamp, from: Date, to: Date, until: Option<Date>) -> Vec<Timestamp> {
@@ -97,7 +92,7 @@ pub fn occurrences(stamp: &Timestamp, from: Date, to: Date, until: Option<Date>)
         Some(before) if stamp.date < from => stamp.next_after(before.at(Time::LAST)),
         _ => stamp.clone(),
     };
-    let mut found: Vec<Timestamp> = later(first).take_while(|s| s.date <= last).filter(|s| s.date >= from).collect();
+    let mut found: Vec<Timestamp> = first.onward().take_while(|s| s.date <= last).filter(|s| s.date >= from).collect();
     // An hourly repeat shows once for each day.
     if stamp.repeater.as_ref().is_some_and(|r| r.unit == TimeUnit::Hour) {
         found.dedup_by_key(|s| s.date);
@@ -133,13 +128,9 @@ impl Scope<'_> {
 pub fn build(notebooks: &[Notebook], scope: &Scope) -> Vec<AgendaDay> {
     let Some(to) = scope.days().last() else { return Vec::new() };
     let mut days: BTreeMap<Date, Vec<AgendaItem>> = scope.days().map(|d| (d, Vec::new())).collect();
-    for n in notebooks.iter().filter(|n| !n.is_archive()) {
-        for (i, entry) in n.doc.entries().iter().enumerate() {
-            for item in items(n, i, entry, scope, to) {
-                if let Some(day) = days.get_mut(&item.day) {
-                    day.push(item);
-                }
-            }
+    for item in current(notebooks).flat_map(Notebook::places).flat_map(|f| items(f, scope, to)) {
+        if let Some(day) = days.get_mut(&item.day) {
+            day.push(item);
         }
     }
     let key = |i: &AgendaItem| (i.time.unwrap_or(Time::LAST), Reverse(i.days_late), i.days_left, i.entry.priority().unwrap_or('B'));
@@ -149,8 +140,9 @@ pub fn build(notebooks: &[Notebook], scope: &Scope) -> Vec<AgendaDay> {
     days.into_iter().map(|(day, items)| AgendaDay { day, items }).collect()
 }
 
-fn items(n: &Notebook, index: usize, entry: &Entry, scope: &Scope, to: Date) -> Vec<AgendaItem> {
+fn items(f: Found, scope: &Scope, to: Date) -> Vec<AgendaItem> {
     let Scope { from, today, .. } = *scope;
+    let entry = f.entry();
     let is_done = entry.is_done();
     if is_done && !scope.show_done {
         return Vec::new();
@@ -161,9 +153,8 @@ fn items(n: &Notebook, index: usize, entry: &Entry, scope: &Scope, to: Date) -> 
     if tasks.is_empty() && events.is_empty() {
         return Vec::new();
     }
-    let tags = n.doc.all_tags(index);
-    let target = Target { doc: &n.doc, index, notebook: &n.name, today };
-    if tags.iter().any(|t| t == ARCHIVE_TAG) || scope.query.is_some_and(|q| !q.matches(&target)) {
+    let tags = f.all_tags();
+    if tags.iter().any(|t| t == ARCHIVE_TAG) || scope.query.is_some_and(|q| !q.matches(&f.target(today))) {
         return Vec::new();
     }
     let until = entry.repeat_until();
@@ -209,7 +200,7 @@ fn items(n: &Notebook, index: usize, entry: &Entry, scope: &Scope, to: Date) -> 
     if found.is_empty() {
         return Vec::new();
     }
-    let entry_ref = n.entry_ref(index);
+    let entry_ref = f.entry_ref();
     let item = |(kind, s, day, is_future): (DateKind, Timestamp, Date, bool)| AgendaItem {
         entry_ref: entry_ref.clone(),
         entry: entry.clone(),
@@ -264,5 +255,5 @@ pub fn preview(stamp: &Timestamp, until: Option<Date>, count: usize) -> Vec<Time
     if !stamp.repeats() {
         return vec![stamp.clone()];
     }
-    later(stamp.clone()).take(count).take_while(|s| until.is_none_or(|until| s.date <= until)).collect()
+    stamp.clone().onward().take(count).take_while(|s| until.is_none_or(|until| s.date <= until)).collect()
 }

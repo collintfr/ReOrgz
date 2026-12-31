@@ -135,8 +135,7 @@ fun EntryRow(
     val click = if (longPress) Modifier.combinedClickable(onLongClick = { if (onHold != null) onHold() else menu = true }, onClick = ::tap) else Modifier.clickable(onClick = ::tap)
     val fresh by ui.graph.notes.fresh.collectAsState()
     val settings by ui.graph.settings.flow.collectAsState()
-    val shape = RoundedCornerShape(14.dp)
-    Row(modifier.fillMaxWidth().then(if (box == null) Modifier else Modifier.clip(shape).background(box)).then(click).padding(end = 12.dp, top = if (dense) 0.dp else 2.dp, bottom = if (dense) 0.dp else 2.dp), verticalAlignment = if (dense) Alignment.Top else Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth().then(if (box == null) Modifier else Modifier.clip(RoundedCornerShape(14.dp)).background(box)).then(click).padding(end = 12.dp).padding(vertical = if (dense) 0.dp else 2.dp), verticalAlignment = if (dense) Alignment.Top else Alignment.CenterVertically) {
         lead()
         StateMark(entry, dense) { toggle(ui, ref, entry) }
         Column(Modifier.weight(1f).padding(vertical = if (dense) 5.dp else 6.dp)) {
@@ -166,7 +165,7 @@ fun EntryRow(
 
 fun toggle(ui: Ui, ref: EntryRef, entry: Entry) = ui.run {
     val next = ui.graph.actions.toggle(ref) ?: return@run
-    val after = ui.graph.notes.notebooks.value.let { findEntry(it, next) }?.entry
+    val after = ui.graph.notes.find(next)?.entry
     val date = after?.takeIf { !entry.isDone && !it.isDone }?.let { it.deadline ?: it.scheduled }
     // A repeating task stays open and moves to its next date.
     if (date != null) ui.sayWithUndo(R.string.done_next_date, shortDay(date.date)) else ui.sayWithUndo(if (entry.isDone) R.string.marked_open else R.string.marked_done)
@@ -194,8 +193,8 @@ fun agendaNote(i: AgendaItem, showNotebook: Boolean = true): AnnotatedString {
 
 @Composable
 fun entryNote(e: Entry): String = listOfNotNull(
-    e.scheduled?.let { stringResource(R.string.starts_when, shortDay(it.date) + (it.time?.let { t -> " " + com.collintfr.reorgz.alarm.Notifications.clock(it.date.atTime(t)) } ?: "")) },
-    e.deadline?.let { stringResource(R.string.due_when, shortDay(it.date) + (it.time?.let { t -> " " + com.collintfr.reorgz.alarm.Notifications.clock(it.date.atTime(t)) } ?: "")) },
+    e.scheduled?.let { stringResource(R.string.starts_when, dayAndTime(it, " ")) },
+    e.deadline?.let { stringResource(R.string.due_when, dayAndTime(it, " ")) },
 ).joinToString(" · ")
 
 @Composable
@@ -222,8 +221,7 @@ fun EntryMenu(entry: Entry, ref: EntryRef, canOpen: Boolean = false, onClose: ()
             Action(Icons.Default.Alarm, R.string.set_alarm) { panel = Panel.ALARM }
             Action(Icons.AutoMirrored.Filled.DriveFileMove, R.string.move) { panel = Panel.MOVE }
             Action(Icons.Default.Code, R.string.edit_org_text) { onClose(); ui.go(Place.Editor(ref.notebook, ref)) }
-            if (ref.notebook.endsWith(ORG.archiveEnding)) Action(Icons.Default.Unarchive, R.string.restore) { onClose(); ui.run { ui.graph.actions.restore(ref); ui.sayWithUndo(R.string.restored) } }
-            else Action(Icons.Default.Archive, R.string.archive) { onClose(); ui.run { ui.graph.actions.archive(ref); ui.sayWithUndo(R.string.archived) } }
+            Action(if (ref.isArchived) Icons.Default.Unarchive else Icons.Default.Archive, if (ref.isArchived) R.string.restore else R.string.archive) { onClose(); ui.archive(ref) }
             Action(Icons.Default.Delete, R.string.delete) { deleting = true }
         }
     }
@@ -234,7 +232,7 @@ fun DeleteQuestion(entry: Entry, ref: EntryRef, onClose: () -> Unit, after: () -
     val ui = LocalUi.current
     Ask(stringResource(R.string.delete_entry_title), stringResource(R.string.delete_entry_text, plain(entry.title)), R.string.delete, onClose) {
         after()
-        ui.run { ui.graph.actions.delete(ref); ui.sayWithUndo(R.string.deleted) }
+        ui.delete(ref)
     }
 }
 
@@ -243,7 +241,7 @@ fun EntryPanel(panel: Panel, entry: Entry, ref: EntryRef, onClose: () -> Unit, o
     val ui = LocalUi.current
     var alarm by remember { mutableStateOf<EntryRef?>(null) }
     alarm?.let { a ->
-        val now = ui.graph.notes.notebooks.value.let { findEntry(it, a) }?.entry ?: return onClose()
+        val now = ui.graph.notes.find(a)?.entry ?: return onClose()
         return AlarmSheet(now, onClose) { e -> ui.run { onChange(ui.graph.actions.change(a) { e(it) }) }; onClose() }
     }
     when (panel) {

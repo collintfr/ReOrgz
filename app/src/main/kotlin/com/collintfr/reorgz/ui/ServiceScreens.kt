@@ -15,7 +15,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.collintfr.reorgz.R
-import com.collintfr.reorgz.agent.LinkFailure
 import com.collintfr.reorgz.core.*
 
 /** What the user's server is connected to. Today that is only email. */
@@ -24,7 +23,7 @@ fun ServicesScreen() = ColumnPage(stringResource(R.string.services)) {
     val ui = LocalUi.current
     val link by ui.graph.thoughty.data.collectAsState()
     val problem by ui.graph.thoughty.problem.collectAsState()
-    problem?.let { Text(ui.graph.explain(it), color = MaterialTheme.colorScheme.error) }
+    problem?.let { Trouble(ui.graph.explain(it)) }
     val state = link.state
     if (state.mail.isEmpty() && state.programs.isEmpty()) return@ColumnPage Hint(R.string.no_accounts)
     Hint(R.string.email_about)
@@ -54,7 +53,7 @@ private fun ProgramPart(state: ProgramState, accounts: List<MailState>, isReacha
             Hint(R.string.getting_email_hint)
         }
         is Download.Done -> Hint(R.string.has_all_email)
-        is Download.Failed -> Text(stringResource(R.string.getting_email_failed), color = MaterialTheme.colorScheme.error)
+        is Download.Failed -> Trouble(R.string.getting_email_failed)
         is Download.Unknown -> if (accounts.isEmpty()) Hint(R.string.nobody_signed_in)
     }
     accounts.forEach { AccountPart(it, isReachable && !isThunderbird) }
@@ -73,13 +72,13 @@ private fun AccountPart(account: MailState, canSignOut: Boolean) = Card(Modifier
         Text(account.name, style = MaterialTheme.typography.titleMedium)
         if (account.address.isNotEmpty() && account.address != account.name) Text(account.address)
         if (account.problem.isEmpty()) Hint(account.last?.let { stringResource(R.string.email_checked, shortTime(it)) } ?: stringResource(R.string.email_not_checked))
-        else Text(stringResource(R.string.email_problem, account.problem), color = MaterialTheme.colorScheme.error)
+        else Trouble(stringResource(R.string.email_problem, account.problem))
         if (leaves) Hint(R.string.signing_out) else if (canSignOut) TextButton({ asks = true }) { Text(stringResource(R.string.sign_out)) }
     }
     if (asks) Ask(stringResource(R.string.sign_out_of, account.name), stringResource(R.string.sign_out_about), R.string.sign_out, { asks = false }) {
         leaves = true
         ui.run {
-            try { ui.graph.thoughty.act(Act.SignOut(account.name)); ui.say(R.string.signed_out) } catch (e: LinkFailure) { ui.tell(ui.graph.explain(e)) } finally { leaves = false }
+            try { ui.ask { ui.graph.thoughty.act(Act.SignOut(account.name)); ui.say(R.string.signed_out) } } finally { leaves = false }
         }
     }
 }
@@ -90,10 +89,10 @@ fun SignInScreen(program: MailProgram) {
     val ui = LocalUi.current
     var address by remember { mutableStateOf<String?>(null) }
     var trouble by remember { mutableStateOf("") }
-    LaunchedEffect(program) { try { address = ui.graph.thoughty.signIn(program) } catch (e: LinkFailure) { trouble = ui.graph.explain(e) } }
+    LaunchedEffect(program) { ui.ask({ trouble = it }) { address = ui.graph.thoughty.signIn(program) } }
     Page(stringResource(nameOf(program))) { inside ->
         Column(Modifier.padding(inside).fillMaxSize().imePadding()) {
-            if (trouble.isNotEmpty()) Text(trouble, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error)
+            if (trouble.isNotEmpty()) Trouble(trouble, Modifier.padding(16.dp))
             address?.let { ServerPage(it) { if (ui.here is Place.SignIn) ui.back() } }
         }
     }

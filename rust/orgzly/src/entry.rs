@@ -3,10 +3,11 @@
 use std::fmt;
 use std::sync::{Arc, LazyLock};
 
+use itertools::Itertools;
 use regex::Regex;
 
 use crate::text::{
-    before, distinct, ending, eq_ignore_case, indent, is_blank, is_line_break, lines, pad_end, pattern, split_lines, trim, trim_end, trim_start, utf16_len,
+    before, ending, eq_ignore_case, indent, is_blank, is_line_break, lines, pad_end, pattern, split_lines, trim, trim_end, trim_start, utf16_len,
 };
 use crate::timestamp::{TimeRange, Timestamp, any_date};
 
@@ -55,7 +56,7 @@ impl Keywords {
             todo.extend(open.iter().map(name));
             done.extend(closed.iter().map(name));
         }
-        (!todo.is_empty() || !done.is_empty()).then(|| Keywords { todo: distinct(todo), done: distinct(done) })
+        (!todo.is_empty() || !done.is_empty()).then(|| Keywords { todo: todo.into_iter().unique().collect(), done: done.into_iter().unique().collect() })
     }
 }
 
@@ -67,7 +68,8 @@ pub struct Property {
 }
 
 /// The three dates that org keeps on the line under a heading.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::Display)]
+#[strum(serialize_all = "UPPERCASE")]
 #[cfg_attr(feature = "phone", derive(uniffi::Enum))]
 pub enum Plan {
     Scheduled,
@@ -82,23 +84,15 @@ struct PlanPatterns {
 
 static PLANS: LazyLock<[PlanPatterns; 3]> = LazyLock::new(|| {
     [Plan::Scheduled, Plan::Deadline, Plan::Closed].map(|p| {
-        let (name, date) = (p.name(), any_date());
+        let date = any_date();
         PlanPatterns {
-            date: crate::text::compile(&format!("{name}:{{S}}*({date})")),
-            range: crate::text::compile(&format!("{name}:{{S}}*(?:{date})(?:--(?:{date}))?")),
+            date: crate::text::compile(&format!("{p}:{{S}}*({date})")),
+            range: crate::text::compile(&format!("{p}:{{S}}*(?:{date})(?:--(?:{date}))?")),
         }
     })
 });
 
 impl Plan {
-    pub fn name(self) -> &'static str {
-        match self {
-            Plan::Scheduled => "SCHEDULED",
-            Plan::Deadline => "DEADLINE",
-            Plan::Closed => "CLOSED",
-        }
-    }
-
     fn patterns(self) -> &'static PlanPatterns {
         &PLANS[self as usize]
     }
@@ -112,6 +106,13 @@ pub struct Heading {
     pub priority: Option<char>,
     pub title: String,
     pub tags: Vec<String>,
+}
+
+impl Heading {
+    /// A heading at the top level with nothing but a title.
+    pub fn titled(title: impl Into<String>) -> Heading {
+        Heading { level: 1, state: None, priority: None, title: title.into(), tags: Vec::new() }
+    }
 }
 
 #[derive(Debug)]
@@ -174,7 +175,7 @@ pub fn clean_tag(text: &str) -> Option<String> {
 
 /// Body text can't start a line with "* ", because org reads that as a heading.
 pub fn protect(text: &str) -> String {
-    lines(text).into_iter().map(|l| if is_headline(l) { format!(" {l}") } else { l.to_owned() }).collect::<Vec<_>>().join("\n")
+    lines(text).into_iter().map(|l| if is_headline(l) { format!(" {l}") } else { l.to_owned() }).join("\n")
 }
 
 fn read_heading(headline: &str, keywords: &Keywords) -> Heading {
@@ -290,8 +291,13 @@ impl Entry {
         self.keywords().is_todo(self.state())
     }
 
+    /// True if the entry itself has this tag.
+    pub fn has_tag(&self, tag: &str) -> bool {
+        self.tags().iter().any(|t| t == tag)
+    }
+
     pub fn is_archived(&self) -> bool {
-        self.tags().iter().any(|t| t == ARCHIVE_TAG)
+        self.has_tag(ARCHIVE_TAG)
     }
 
     pub fn plan(&self, plan: Plan) -> Option<Timestamp> {
@@ -408,10 +414,14 @@ impl Entry {
         self.with_heading(Heading { title: title.to_owned(), ..self.heading().clone() })
     }
 
+    pub fn with_tags(&self, tags: Vec<String>) -> Entry {
+        self.with_heading(Heading { tags, ..self.heading().clone() })
+    }
+
     /// Sets one planning date, or removes it if `stamp` is `None`. Other dates stay as they are.
     pub fn with_plan(&self, plan: Plan, stamp: Option<&Timestamp>) -> Entry {
         let old = self.planning();
-        let set = stamp.map(|s| format!("{}: {s}", plan.name()));
+        let set = stamp.map(|s| format!("{plan}: {s}"));
         let updated = match (plan.patterns().range.find(old), set) {
             (Some(found), Some(set)) => format!("{}{set}{}", &old[..found.start()], &old[found.end()..]),
             (Some(found), None) => {

@@ -2,7 +2,9 @@
 
 use std::collections::BTreeMap;
 
-use crate::document::Document;
+use itertools::Itertools;
+
+use crate::document::{Document, stem};
 use crate::entry::{Entry, Heading, Plan};
 use crate::text::{is_space, pad_end, pattern, split_lines, trim};
 use crate::time::{Date, DateTime};
@@ -163,7 +165,7 @@ fn is_same_heading(a: &Entry, b: &Entry) -> bool {
 }
 
 fn archive_heading(title: &str) -> Entry {
-    Entry::create(Heading { level: 1, state: None, priority: None, title: title.to_owned(), tags: Vec::new() }, "")
+    Entry::create(Heading::titled(title), "")
 }
 
 impl Document {
@@ -213,12 +215,11 @@ impl Document {
         let root = &self.entries()[index];
         let mut path = self.path(index);
         path.pop();
-        let path = path.iter().map(|t| t.replace('/', "\\/")).collect::<Vec<_>>().join("/");
+        let path = path.iter().map(|t| t.replace('/', "\\/")).join("/");
         let mut tags = self.inherited_tags(index);
         tags.retain(|t| !root.tags().contains(t));
         let tags = tags.join(" ");
-        let name = split_path(file).1;
-        let category = self.inherited_property(index, "CATEGORY").or_else(|| self.setting("CATEGORY")).unwrap_or(name.strip_suffix(".org").unwrap_or(name));
+        let category = self.inherited_property(index, "CATEGORY").or_else(|| self.setting("CATEGORY")).unwrap_or(stem(split_path(file).1));
         let some = |text: &'_ str| (!text.is_empty()).then(|| text.to_owned());
         let marked = root
             .with_property(ARCHIVE_TIME, Some(Timestamp::inactive(now).to_string().trim_matches(['[', ']'])))

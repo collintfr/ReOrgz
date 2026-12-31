@@ -1,4 +1,6 @@
 use orgzly::{Document, Entry};
+use palette::Srgb;
+use palette::color_difference::Wcag21RelativeContrast;
 use rules::colors::*;
 use rules::notebook::{COLOR, ICON};
 use rules::thoughty::prose::{Block, blocks};
@@ -8,6 +10,10 @@ use crate::{Notebook, notebook};
 
 #[test]
 fn every_color_is_easy_to_read_on_dark_black_and_light_screens() {
+    let contrast = |a: i32, b: i32| {
+        let [a, b] = [a, b].map(|c| Srgb::from(c as u32).into_format::<f64>());
+        a.relative_contrast(b)
+    };
     let reads = |s: Shade, backs: &[Shade]| {
         for b in backs {
             assert!(contrast(s.dark, b.dark) >= 4.5, "{:06x} on {:06x}", s.dark, b.dark);

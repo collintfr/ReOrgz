@@ -4,10 +4,10 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use orgzly::Entry;
-use orgzly::text::is_blank;
+use orgzly::text::{is_blank, trim};
 use serde::{Deserialize, Serialize};
 
-use crate::notebook::{EntryRef, Found, Notebook, find, find_handle};
+use crate::notebook::{EntryRef, Found, Notebook, find, find_handle, named};
 
 /// An id that Thoughty knows, and the note it stands for. `head` and `rest` are short prints of the
 /// note's heading and of everything under it. They find the note again after it moves.
@@ -45,6 +45,11 @@ impl Shift {
     }
 }
 
+/// An id without the brackets that lists show around it. Models often copy those too.
+pub(super) fn bare(id: &str) -> &str {
+    trim(id).trim_matches(['[', ']'])
+}
+
 /// Java's `hashCode`, because the phone saves these prints with each chat.
 pub(super) fn hash(text: &str) -> i32 {
     text.encode_utf16().fold(0_i32, |h, c| h.wrapping_mul(31).wrapping_add(i32::from(c)))
@@ -65,7 +70,7 @@ fn below(e: &Entry) -> String {
 
 impl KnownId {
     pub fn new(id: &str, found: Found) -> KnownId {
-        KnownId::at(id, &found.notebook.entry_ref(found.index), &Print::of(found.entry()))
+        KnownId::at(id, &found.entry_ref(), &Print::of(found.entry()))
     }
 
     fn at(id: &str, entry_ref: &EntryRef, print: &Print) -> KnownId {
@@ -95,8 +100,7 @@ pub fn refresh(ids: &[KnownId], notebooks: &[Notebook]) -> Vec<KnownId> {
     if ids.is_empty() {
         return Vec::new();
     }
-    let places: Vec<(EntryRef, Print)> =
-        notebooks.iter().flat_map(|n| n.doc.entries().iter().enumerate().map(|(i, e)| (n.entry_ref(i), Print::of(e)))).collect();
+    let places: Vec<(EntryRef, Print)> = notebooks.iter().flat_map(Notebook::places).map(|f| (f.entry_ref(), Print::of(f.entry()))).collect();
     let by_ref: HashMap<&EntryRef, &Print> = places.iter().map(|(r, p)| (r, p)).collect();
     let mut search = Search { ids, places: &places, found: HashMap::new(), taken: HashSet::new() };
     for k in ids {
@@ -153,7 +157,7 @@ impl<'a> Search<'a> {
 pub fn follow(entry_ref: &EntryRef, before: &[Notebook], after: &[Notebook], shift: &Shift, added: usize) -> Option<EntryRef> {
     let old = find(before, entry_ref)?;
     let (name, index) = shift.place(&entry_ref.notebook, old.index, added)?;
-    let notebook = after.iter().find(|n| n.name == name)?;
+    let notebook = named(after, &name)?;
     (index < notebook.doc.entries().len()).then(|| notebook.entry_ref(index))
 }
 
@@ -190,8 +194,8 @@ impl<'a> IdBook<'a> {
         self.known
     }
 
-    pub fn of(&mut self, n: &Notebook, index: usize) -> String {
-        let entry_ref = n.entry_ref(index);
+    pub fn of(&mut self, found: Found) -> String {
+        let entry_ref = found.entry_ref();
         if let Some(id) = self.by_ref.get(&entry_ref) {
             return id.clone();
         }
@@ -200,13 +204,13 @@ impl<'a> IdBook<'a> {
             .map(|i| if i == 0 { entry_ref.handle() } else { EntryRef { copy: entry_ref.copy + 1000 * i, ..entry_ref.clone() }.handle() })
             .find(|id| !self.by_id.contains_key(id))
             .expect("there is always another id");
-        self.add(KnownId::new(&id, Found { notebook: n, index }));
+        self.add(KnownId::new(&id, found));
         id
     }
 
     pub fn of_ref(&mut self, entry_ref: &EntryRef) -> String {
         match find(self.notebooks, entry_ref) {
-            Some(found) => self.of(found.notebook, found.index),
+            Some(found) => self.of(found),
             None => entry_ref.handle(),
         }
     }

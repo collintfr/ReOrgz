@@ -4,6 +4,11 @@ import com.collintfr.orgzly.*
 import com.collintfr.reorgz.core.*
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.temporal.ChronoUnit
+import java.time.temporal.TemporalAdjusters
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
@@ -61,7 +66,18 @@ data class AppSettings(
     /** Reminders and tasks from before Thoughty moved to the server. */
     val coming: List<SavedSentReminder> = emptyList(),
     val tasks: List<SavedTask> = emptyList(),
-)
+) {
+    /** True if the user turned on a way to sync. */
+    val syncs: Boolean get() = webDav.on || git.on || syncthing.on
+
+    /** The first day of the week that [day] is in. */
+    fun weekStart(day: LocalDate): LocalDate = day.with(TemporalAdjusters.previousOrSame(if (weekStartsMonday) DayOfWeek.MONDAY else DayOfWeek.SUNDAY))
+}
+
+fun Store<AppSettings>.updateReminders(change: (ReminderSettings) -> ReminderSettings) { update { it.copy(reminders = change(it.reminders)) } }
+
+/** How many weeks a calendar needs for [month], if [first] is the first day that it shows. */
+fun weeksIn(month: YearMonth, first: LocalDate): Int = (ChronoUnit.DAYS.between(first, month.atEndOfMonth()) / 7 + 1).toInt()
 
 /** Locks and unlocks small pieces of data. */
 interface Box {

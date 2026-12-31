@@ -1,5 +1,7 @@
 //! What a suggestion changes, in the parts that a person knows.
 
+use itertools::Itertools;
+use orgzly::actions::REPEAT_UNTIL;
 use orgzly::diff::{self, DiffLine, Side};
 use orgzly::text::lines;
 use orgzly::{Date, Document, Entry, Timestamp};
@@ -69,15 +71,10 @@ impl Preview {
     }
 
     pub fn between(a: &Entry, b: &Entry) -> Preview {
-        let mut names: Vec<String> = Vec::new();
-        for name in a.properties().iter().chain(&b.properties()).map(|p| p.name.to_uppercase()) {
-            if name != "REPEAT_UNTIL" && !names.contains(&name) {
-                names.push(name);
-            }
-        }
+        let names = [a, b].into_iter().flat_map(Entry::properties).map(|p| p.name.to_uppercase()).filter(|n| n != REPEAT_UNTIL).unique();
         let tag = |tag: &String, side| TagChange { tag: tag.clone(), side };
-        let kept = a.tags().iter().map(|t| tag(t, if b.tags().contains(t) { Side::Same } else { Side::Removed }));
-        let added = b.tags().iter().filter(|t| !a.tags().contains(t)).map(|t| tag(t, Side::Added));
+        let kept = a.tags().iter().map(|t| tag(t, if b.has_tag(t) { Side::Same } else { Side::Removed }));
+        let added = b.tags().iter().filter(|t| !a.has_tag(t)).map(|t| tag(t, Side::Added));
         let value = |e: &Entry, name: &str| e.property(name).map(str::to_owned);
         let (old, new) = (a.text(), b.text());
         let text = if old.is_empty() && new.is_empty() {
@@ -91,7 +88,7 @@ impl Preview {
             old: Face::of(a),
             new: Face::of(b),
             tags: kept.chain(added).collect(),
-            properties: names.into_iter().map(|n| PropertyChange { old: value(a, &n), new: value(b, &n), name: n }).collect(),
+            properties: names.map(|n| PropertyChange { old: value(a, &n), new: value(b, &n), name: n }).collect(),
             text,
             inside: 0,
         }
