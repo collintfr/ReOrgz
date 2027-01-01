@@ -141,7 +141,7 @@ impl World {
     }
 
     fn approve(cards: &[usize]) -> Act {
-        Act::Approve { approve: cards.iter().map(|&card| Approval { card, edited: None }).collect(), reject: Vec::new() }
+        Act::Approve { approve: cards.iter().map(|&card| Approval { card, ..Approval::default() }).collect(), reject: Vec::new() }
     }
 }
 

@@ -10,6 +10,11 @@ import com.collintfr.reorgz.data.*
 import com.collintfr.reorgz.data.SavedSearch
 import com.collintfr.reorgz.data.ThemeMode
 import com.collintfr.reorgz.ui.Place
+import kotlinx.coroutines.runBlocking
+import mockwebserver3.Dispatcher
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
 import org.junit.Test
 
 /** Opens every screen, so a screen that crashes can't ship. Also takes pictures for review. */
@@ -77,6 +82,53 @@ class ScreensTest : Scenario() {
         }
     }
 
+    /** Every kind of card, on a chat from a pretend server. */
+    @Test fun `every card shows in light and dark mode`() = MockWebServer().use { server ->
+        val rent = EntryRef("home.org", listOf("Bills", "Pay rent"), 0)
+        val old = com.collintfr.orgzly.Document.parse(home).let { d -> (0 until d.size()).first { d.entry(it).title == "Pay rent" }.let { d.entry(it).raw } }
+        fun note(kind: ChangeKind, after: String = "", target: EntryRef? = rent, before: String = old) = Change(kind, "home.org", target, EntryRef("home.org", listOf(if (kind == ChangeKind.MOVE) "Garden" else "Bills"), 0).takeIf { kind == ChangeKind.CREATE || kind == ChangeKind.MOVE }, before, after, false)
+        val day = today.plusDays(5)
+        val asks = listOf(
+            "new" to Asks.Edit(note(ChangeKind.CREATE, "* TODO Compare the prices :work:alarm:\nDEADLINE: ${stamp(day, " 09:00 +1m")}\n:PROPERTIES:\n:ALARM_LEAD: 1h\n:END:\nAna sent two lists.\nThe second one has the discount.\n", null, "")),
+            "change" to Asks.Edit(note(ChangeKind.UPDATE, old.replace("Pay rent", "Pay the rent").replace("new* account", "old* account"))),
+            "move" to Asks.Edit(note(ChangeKind.MOVE)), "delete" to Asks.Edit(note(ChangeKind.DELETE)),
+            "draft" to Asks.Draft(Draft("School", "Ana Lopez <ana@example.com>", "Re: Prices for the spring order", "Hi Ana,\n\nthanks for the lists. I compare them this week and write to you on Friday.\n\nBest", null)),
+            "mail" to Asks.Mail(MailChange("School", listOf(MailName("a", "Ana Lopez", "Prices for the spring order")), true, "Work/Suppliers")),
+            "task" to Asks.Task(TaskChange(ScheduledTask("t", "Morning plan", "Look at my day and suggest an order.", "$day 07:00 ++1d", emptySet(), true, today.atStartOfDay(), null), false, false)),
+            "question" to Asks.Question("Which trip do you mean?", listOf("Lisbon in May", "Oslo in June")),
+        )
+        val words = listOf(Message(Role.USER, "Get my week in order", emptyList(), null, false, "", true), Message(Role.ASSISTANT, "Here is what I suggest. The rent comes first, because it is late.", emptyList(), null, false, "", false))
+        var at = 1L
+        fun state(first: Int): ServerState {
+            val cards = (asks.drop(first) + asks.take(first)).mapIndexed { i, (_, a) -> Card(i + 1, "c", a, CardStatus.OPEN, "", today.atStartOfDay(), 1, "The bill came on Monday.") }
+            return newServerState().copy(at = at++, chat = newChat().copy(id = "c$first", messages = words, cards = cards, nextId = 9))
+        }
+        var now = state(0)
+        server.dispatcher = object : Dispatcher() {
+            // The app asks again when the live connection ends, so it gets each new state.
+            override fun dispatch(request: RecordedRequest) = if (request.url.encodedPath.endsWith("live")) MockResponse.Builder().setHeader("Content-Type", "text/event-stream").body("event: state\ndata: ${writeServerState(now)}\n\n" + ": \n".repeat(200)).throttleBody(writeServerState(now).length.toLong() + 40, 500, java.util.concurrent.TimeUnit.MILLISECONDS).build()
+            else MockResponse.Builder().body(writeServerState(now)).build()
+        }
+        server.start()
+        graph.settings.update { it.copy(server = server.url("/").toString()) }
+        open("home.org" to home, "work.org" to work)
+        screen.runOnIdle { ui.root(Place.Thoughty) }
+        for ((theme, name) in listOf(ThemeMode.DARK to "dark", ThemeMode.LIGHT to "light")) {
+            graph.settings.update { it.copy(theme = theme) }
+            asks.forEachIndexed { i, (kind, _) ->
+                now = state(i)
+                runBlocking { graph.thoughty.act(Act.Stop) }
+                see("1 of 8")
+                until("The $kind card isn't there") { graph.thoughty.state.chat.id == "c$i" }
+                if (kind == "draft") { screen.onAllNodesWithText("Draft: Hi Ana,", substring = true).onFirst().performClick(); see("write to you on Friday") }
+                picture("$name-card-$kind")
+            }
+            tapIcon("Fold the cards away")
+            see("8 suggestions wait for you")
+            picture("$name-card-folded")
+            tapIcon("Show the cards")
+        }
+    }
     @Test fun `every screen opens in dark mode`() = tour(ThemeMode.DARK, "dark")
     @Test fun `every screen opens in light mode`() = tour(ThemeMode.LIGHT, "light")
 }

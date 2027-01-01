@@ -3,6 +3,7 @@ package com.collintfr.reorgz
 import android.app.NotificationManager
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithText
@@ -135,13 +136,15 @@ class ThoughtyScenarios : Scenario() {
         see("Needs you")
         picture("chat-needs-you")
         screen.onNodeWithText("Email: School, 1 to decide").performClick()
-        see("New draft")
+        see("Draft: Yes, on Friday.")
         // The chat shows what the server did.
         scrollTo("Looked in 2 places")
         tap("Looked in 2 places")
         see("Looked for new email")
         see("Read Essay")
+        tap("Details")
         listOf("Prof. Kim, \"Essay\": The professor asks for Friday.", "Re: Essay", "To: Prof. Kim <kim@school.example>").forEach { see(it) }
+        tap("Draft: Yes, on Friday.")
         picture("email-draft")
         retype("Yes, on Friday.", "Yes, I hand it in on Friday.")
         savesDrafts = true
@@ -155,9 +158,7 @@ class ThoughtyScenarios : Scenario() {
         says("", call("c", "change_mail", """{"emails":["$id"],"read":true,"folder":"Classes/History"}"""))
         says("Here it is.")
         say("File the email from Prof. Kim")
-        see("Change in School")
-        see("Move 1 email to Classes/History and mark it as read")
-        see("Prof. Kim: Essay")
+        listOf("Essay", "Move to Classes/History", "Mark as read").forEach { see(it) }
         picture("email-move")
         assertEquals(1, drafts.size)
         tap("Approve")
@@ -244,7 +245,7 @@ class ThoughtyScenarios : Scenario() {
         see("Here it is.")
         // The chat on the screen sends no notification. Once you leave it, a new need does, and it goes when you decide.
         assertTrue(notices().none { it == "1 suggestion waits for you." }, "${notices()}")
-        assertTrue(showsHand())
+        until("No raised hand") { showsHand() }
         picture("task-card")
         assertTrue(state.tasks.isEmpty())
         tap("Approve")
@@ -256,7 +257,7 @@ class ThoughtyScenarios : Scenario() {
         says("Look at the card.")
         runBlocking { graph.thoughty.act(Act.Say("I need milk")) }
         until("No notification: ${notices()}") { "1 suggestion waits for you." in notices() }
-        assertTrue(showsHand())
+        until("No raised hand") { showsHand() }
         runBlocking { graph.thoughty.act(Act.Reject(state.chat.openCards.single().id, "")) }
         until("The notification stays") { "1 suggestion waits for you." !in notices() && !showsHand() }
         repeat(2) { heard() }
@@ -297,7 +298,7 @@ class ThoughtyScenarios : Scenario() {
     }
 
     @Test
-    fun `you approve part of a batch, Thoughty hears why you reject one, and one undo takes it all back`() = atHome {
+    fun `you decide on one card at a time, leave out a line, take one decision back, and Thoughty hears why you reject one`() = atHome {
         val changed = """{"id":${JsonPrimitive(EntryRef("home.org", listOf("Call"), 0).handle())},"title":"Call Ana","deadline":"${today.plusDays(2)} 10:00","body":"Ask about the trip.\nBring the keys.","tags":["family"]}"""
         says("Here are four tasks.", add("a", 0, "Buy paint"), add("b", 1, "Sell car"), call("c", "update_entry", changed, 2), add("d", 3, "Buy a boat"))
         says("Pick the ones you like.")
@@ -316,15 +317,26 @@ class ThoughtyScenarios : Scenario() {
         until("Thoughty didn't answer") { state.chat.phase == Phase.READY && model.requestCount >= 3 }
         repeat(2) { heard() }
         assertTrue("I need the car" in heard())
-        tapIcon("Buy a boat")
+        see("2 of 4")
+        tap("Approve")
+        see("Approved: Buy paint")
+        see("3 of 4")
+        tap("Undo")
+        see("2 of 4")
+        assertEquals(edited, file(), "You took it back before the server heard about it")
+        tap("Approve")
+        screen.onAllNodesWithText("Tags: ", substring = true).onFirst().performClick()
+        tap("Leave out")
+        see("You left this out")
         picture("thoughty-batch")
-        tap("Approve 2 changes")
+        tap("Approve")
+        see("4 of 4")
+        tap("Reject")
         until("The approved tasks aren't in the file") { "Buy paint" in file() && "Call Ana" in file() }
-        assertTrue("Sell car" !in file() && "Buy a boat" !in file())
+        assertTrue("Sell car" !in file() && "Buy a boat" !in file() && "family" !in file())
+        assertTrue(":phone:" in file(), "The line you left out changed the note: ${file()}")
         assertTrue(file().startsWith("* TODO One\n"))
         assertEquals(file(), git("show", "main:home.org"))
         until("A card is still open") { state.chat.openCards.isEmpty() }
-        tap("Undo")
-        until("Undo didn't take back the batch") { file() == edited }
     }
 }

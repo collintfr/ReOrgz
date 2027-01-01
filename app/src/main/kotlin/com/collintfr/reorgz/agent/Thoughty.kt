@@ -17,6 +17,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -56,6 +58,11 @@ data class LinkData(
 data class Typing(val chat: String = "", val after: Int = 0, val text: String = "")
 
 private fun ServerState.typed() = Typing(chat.id, chat.messages.size, typing)
+
+/** What the user decided about some cards. It waits a moment before the server hears about it, so they can take it back. */
+data class Decision(val approve: List<Approval>, val reject: List<Int>, val name: String, val isFinal: Boolean = false) {
+    val cards: List<Int> get() = approve.map { it.card } + reject
+}
 
 /** Talks to Thoughty on the user's own server. The server decides everything, and this shows it. */
 class Thoughty(
@@ -207,8 +214,48 @@ class Thoughty(
 
     private suspend fun send(act: Act) = take(ask(request("act").post(writeAct(act).toRequestBody(JSON))))
 
+    private val decided = MutableStateFlow<List<Decision>>(emptyList())
+    private val deciding = Mutex()
+    private var undoTime: Job? = null
+    /** Decisions that the server hasn't done yet. Only the last one can still be taken back. */
+    val decisions: StateFlow<List<Decision>> get() = decided
+    /** Why the server couldn't do a decision. Its cards come back. */
+    val refused = Channel<LinkFailure>(Channel.CONFLATED)
+
+    /** Keeps a decision for a moment. The one before it goes to the server now. */
+    fun decide(new: Decision) {
+        decided.update { all -> all.map { it.copy(isFinal = true) } + new }
+        undoTime?.cancel()
+        undoTime = scope.launch { delay(UNDO_MILLIS); scope.launch { finish() } }
+        if (decided.value.size > 1) scope.launch { sendDecisions() }
+    }
+
+    fun takeBack() = decided.update { all -> if (all.lastOrNull()?.isFinal == false) all.dropLast(1) else all }
+
+    /** Sends every decision, also the one that the user could still take back. */
+    suspend fun finish() {
+        decided.update { all -> all.map { it.copy(isFinal = true) } }
+        sendDecisions()
+    }
+
+    /** Sends the same when the app goes away, and doesn't wait for it. */
+    fun finishSoon() { if (decided.value.isNotEmpty()) scope.launch { finish() } }
+
+    private suspend fun sendDecisions() = deciding.withLock {
+        while (true) {
+            val ready = decided.value.filter { it.isFinal }.ifEmpty { return@withLock }
+            try { perform(Act.Approve(ready.flatMap { it.approve }, ready.flatMap { it.reject })) } catch (e: LinkFailure) { refused.trySend(e) } finally { decided.update { it - ready.toSet() } }
+        }
+    }
+
     /** Does what the user pressed. Throws [LinkFailure] if the server can't do it. */
     suspend fun act(act: Act) {
+        // A new message cancels the open cards, and another chat hides them. So the server hears about the decisions first.
+        if (act !is Act.Stop) finish()
+        perform(act)
+    }
+
+    private suspend fun perform(act: Act) {
         val needsNotes = act is Act.Say || act is Act.SayAgain || act is Act.Retry || act is Act.Approve || act is Act.Reject
         // Send the user's own edits first, so that Thoughty sees them.
         if (needsNotes && settings.value.git.on) syncer.run(Trigger.YOU, Service.GIT)
@@ -266,6 +313,8 @@ class Thoughty(
     fun isDue(now: LocalDateTime): Boolean = isOn && serverNews(state, saved.value.told, failure.value == null, now).look
 
     private companion object {
+        /** As long as the message with Undo elsewhere in the app. */
+        const val UNDO_MILLIS = 3000L
         val JSON = "application/json".toMediaType()
     }
 }

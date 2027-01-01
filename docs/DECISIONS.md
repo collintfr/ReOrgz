@@ -1434,3 +1434,49 @@ You approved the plan for these changes. Decisions that the plan didn't name say
 - **Other option:** Join them with tests about something else. Then a failure says less about its cause.
 - **To change it later:** Easy
 - **Status:** Waits for your approval
+
+### 167. One card at a time
+
+- **Choice:** Open cards are in a small stack above the text box, and no longer in the chat. You see one card. Swipe right or press **Approve**, or swipe left or press **Reject**. You can fold the stack away, and it folds by itself while you write a message. The menu on the card can approve or reject all. Questions are in the stack too, but each needs its own answer.
+- **Why:** You asked for it. Many cards at once hid the chat.
+- **What changes:** The tick boxes are gone. If some of the cards delete a note, **Approve all** tells you how many and asks first.
+- **Other option:** Keep the cards in the chat, folded. Then you still scroll to find them.
+- **To change it later:** Easy
+- **Status:** You approved the plan. The look waits for your approval
+
+### 168. You can leave out a part of a card
+
+- **Choice:** Each card is a list of lines, such as the title, the due date and the alarm. Tap a line to change it or to leave it out. A line you leave out keeps what the note had before. Thoughty hears which lines you left out. If nothing is left, you can't approve the card.
+- **Why:** One wrong date shouldn't cost you the whole card.
+- **Limits:** If you leave out a date, its repeat goes too. A move, an archive or a delete is one line, so you approve or reject all of it. The state, the priority and the properties have no form here. Change them with **Edit org text** in the menu.
+- **What it needs:** Update the app and the server together. An older server ignores what you left out.
+- **Other option:** Ask Thoughty for a new card. That takes longer and costs a request.
+- **To change it later:** Medium. The app and the server share it
+- **Status:** Waits for your approval
+
+### 169. Three seconds to undo a decision
+
+- **Choice:** After you decide, the app waits 3 seconds before it tells the server. Until then, **Undo** brings the card back. Your next decision, a new message or leaving the app sends it at once.
+- **Why:** A swipe is quick, so it is easy to make by mistake. Nothing has happened yet, so Undo also works for email.
+- **What changes:** The old **Undo** took back the change in the file after it was saved. After the 3 seconds, take a change back from the history of the notebook.
+- **Limit:** If the server can't do what you decided, the card comes back and the app tells you why. If Android closes the app in those 3 seconds, the card also comes back.
+- **Other option:** Send it at once, and undo it on the server. A moved email or a saved draft is hard to take back.
+- **To change it later:** Easy
+- **Status:** Waits for your approval
+
+### 170. One emoji and one color for each action
+
+- **Choice:** The table of signs is in `rust/rules/src/thoughty/lines.rs`, so the phone and the desktop app show the same ones. Words always go with a sign. The colors are those you can give a notebook.
+- **Why:** You see what a card does before you read it. Nobody has to rely on color alone.
+- **Limit:** Android draws the emoji, so they look a little different on each phone.
+- **Other option:** Our own icons. They match the app better, but need more work and say less at a glance.
+- **To change it later:** Easy
+- **Status:** Waits for your approval
+
+### 171. A higher limit for the app's own tests
+
+- **Choice:** The outer layer of `:app` may now have 24 tests in 40 seconds. The new one takes a picture of every kind of card, in light and dark.
+- **Why:** You judge the cards by how they look, and a layout that breaks shows there first. The count was already over the old limit of 21, without a note here.
+- **Other option:** Take the pictures by hand. Then nobody notices when one breaks.
+- **To change it later:** Easy
+- **Status:** Waits for your approval

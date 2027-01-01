@@ -335,7 +335,7 @@ impl Runner {
             }
             let is_reply = matches!(event, ChatEvent::Replied(_));
             let effects = match &event {
-                ChatEvent::Approve { .. } | ChatEvent::ApproveMany { .. } => me.approve_all(&mut inner, event).await,
+                ChatEvent::Approve(_) | ChatEvent::ApproveMany { .. } => me.approve_all(&mut inner, event).await,
                 _ => {
                     if matches!(event, ChatEvent::Said { .. } | ChatEvent::SayAgain(_) | ChatEvent::Retry | ChatEvent::Reject { .. }) {
                         me.pull(&mut inner).await;
@@ -404,7 +404,7 @@ impl Runner {
         for (card, asks) in new {
             let Asks::Draft(draft) = asks else { continue };
             match self.save_draft(&draft).await {
-                Ok(()) => chat = scene.thoughty().step(&chat, ChatEvent::Approve { card, edited: None }).0,
+                Ok(()) => chat = scene.thoughty().step(&chat, ChatEvent::Approve(Approval { card, ..Approval::default() })).0,
                 Err(e) => tracing::warn!("can't save a draft in {}: {e:#}", draft.account),
             }
         }
@@ -426,8 +426,8 @@ impl Runner {
         let is_mail = |a: &Approval| inner.chat.open_cards().any(|c| c.id == a.card && matches!(c.asks, Asks::Draft(_) | Asks::Mail(_)));
         let (mail, notes): (Vec<_>, Vec<_>) = approve.into_iter().partition(is_mail);
         let mut effects = self.approve(inner, ChatEvent::ApproveMany { approve: notes, reject }).await?;
-        for Approval { card, edited } in mail {
-            let (chat, more) = self.look(inner).await?.thoughty().step(&inner.chat, ChatEvent::Approve { card, edited });
+        for one in mail {
+            let (chat, more) = self.look(inner).await?.thoughty().step(&inner.chat, ChatEvent::Approve(one));
             for effect in &more {
                 let (what, done) = match effect {
                     ChatEffect::SaveDraft(draft) => ("save the draft", self.save_draft(draft).await),

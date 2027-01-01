@@ -47,6 +47,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.EditNote
@@ -141,6 +142,7 @@ fun ThoughtyScreen() {
     val problem by ui.graph.thoughty.problem.collectAsState()
     val chat = link.state.chat
     val typing by ui.graph.thoughty.typing.collectAsState()
+    val decisions by ui.graph.thoughty.decisions.collectAsState()
     val settings by ui.graph.settings.flow.collectAsState()
     val drawer = rememberDrawerState(DrawerValue.Closed)
     var renaming by remember { mutableStateOf(false) }
@@ -158,13 +160,7 @@ fun ThoughtyScreen() {
     var sent by remember { mutableStateOf<Sent?>(null) }
     val sending = sent?.takeIf { it.over == chat.messages }
 
-    fun send(act: Act, onDone: () -> Unit = {}) {
-        val before = ui.graph.notes.undoCount.value
-        ui.act(act) {
-            onDone()
-            if (act is Act.Approve && ui.graph.notes.undoCount.value > before) ui.sayWithUndo(R.string.changes_saved)
-        }
-    }
+    fun send(act: Act) = ui.act(act)
     /** Sends a message. If that fails, the words come back into the box. */
     fun say(words: String, again: Boolean = false) {
         follow = true
@@ -215,6 +211,13 @@ fun ThoughtyScreen() {
                         Hint(R.string.chat_long, Modifier.weight(1f))
                         TextButton({ newChat() }) { Text(stringResource(R.string.new_chat)) }
                     }
+                    decisions.lastOrNull()?.takeIf { !it.isFinal }?.let { JustDecided(it) { ui.graph.thoughty.takeBack() } }
+                    val decided = decisions.flatMap { it.cards }
+                    val open = chat.openCards
+                    val requests = open.map { it.request }.toSet()
+                    if (ready) Deck(
+                        chat.id, open.filter { it.id !in decided }, chat.cards.count { it.request in requests && (it.status != CardStatus.OPEN || it.id in decided) }, { ui.graph.thoughty.decide(it) }, { send(it) },
+                    )
                     InputBox(text, { text = it }, focus, ready && sent == null, busy, editing, { editing = false; text = "" }, { send(Act.Stop) }) {
                         val (words, again) = text to editing
                         text = ""
@@ -247,7 +250,7 @@ fun ThoughtyScreen() {
                             val turn = turns[i]
                             val last = i == turns.lastIndex
                             TurnView(
-                                turn, live = last && busy && sending == null, typing = if (last) shown else "", send = { send(it) },
+                                turn, live = last && busy && sending == null, typing = if (last) shown else "",
                                 onEdit = if (turn === lastSaid && !busy) ({ text = turn.said!!.text; editing = true; type() }) else null,
                                 onAgain = if (last && lastSaid != null && !busy) ({ say(lastSaid.said!!.text, again = true) }) else null,
                             )
@@ -303,7 +306,7 @@ private fun InputBox(text: String, onText: (String) -> Unit, focus: FocusRequest
 }
 
 @Composable
-private fun TurnView(turn: Turn, live: Boolean, typing: String, send: (Act) -> Unit, onEdit: (() -> Unit)?, onAgain: (() -> Unit)?) = Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
+private fun TurnView(turn: Turn, live: Boolean, typing: String, onEdit: (() -> Unit)?, onAgain: (() -> Unit)?) = Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
     val ui = LocalUi.current
     turn.said?.let { Said(it.text, onEdit) }
     if (turn.reasoning().isNotBlank()) Quiet(Icons.Default.Lightbulb, stringResource(R.string.reasoning)) { Hint(turn.reasoning()) }
@@ -317,11 +320,10 @@ private fun TurnView(turn: Turn, live: Boolean, typing: String, send: (Act) -> U
     val texts = turn.replies.filter { it.text.isNotBlank() }
     if (texts.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { texts.forEach { Reply(it.text) } }
     if (typing.isNotBlank()) Reply(typing)
-    val (open, closed) = turn.cards.partition { it.status == CardStatus.OPEN }
-    closed.forEach { ClosedCard(it) }
-    open.filter { it.change != null || it.draft != null || it.mail != null }.let { if (it.isNotEmpty()) BatchCard(it, send) }
-    open.filter { it.task != null }.forEach { TaskCard(it, send) }
-    open.filter { it.question != null }.forEach { c -> QuestionCard(c) { send(Act.Answer(c.id, it)) } }
+    // The open ones are in the stack above the text box.
+    val closed = turn.cards.filter { it.status != CardStatus.OPEN }
+    if (closed.size <= 3) closed.forEach { ClosedCard(it) }
+    else Quiet(Icons.Default.Checklist, pluralStringResource(R.plurals.cards_decided, closed.size, closed.size)) { closed.forEach { ClosedCard(it) } }
     // Both lines are equally high, so nothing moves when Thoughty is done.
     if (live) Live(turn.steps.lastOrNull()) else if (texts.isNotEmpty()) Row {
         SmallPress(Icons.Default.ContentCopy, R.string.copy) { copy(ui, texts.joinToString("\n\n") { it.text }) }

@@ -5,6 +5,7 @@ mod change;
 mod effect;
 mod guide;
 mod ids;
+mod lines;
 mod mail;
 mod preview;
 pub mod prose;
@@ -27,6 +28,7 @@ pub use change::{Change, ChangeKind, Done, Refused};
 pub use effect::{Effect, Reminding};
 pub use guide::{REMINDERS, SOUNDS, STOPS, Setup, TOPICS, help};
 pub use ids::{IdBook, KnownId, Shift, follow, refresh};
+pub use lines::{Action, CardPart, Line, Sign, left_out, lines, mail_left_out};
 pub use mail::{Draft, Email, MailChange, MailName, Mark, Search, Sorting, batches, is_going, remember};
 pub use preview::{Face, Preview, PropertyChange, TagChange};
 pub use tasks::{ScheduledTask, TaskChange, with};
@@ -339,12 +341,15 @@ fn short_day(day: Date) -> String {
 }
 
 /// A suggestion that the user approves. `edited` replaces the suggested org text.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "phone", derive(uniffi::Record))]
 pub struct Approval {
     pub card: usize,
     #[serde(default)]
     pub edited: Option<String>,
+    /// The lines of the card that the user doesn't want.
+    #[serde(default)]
+    pub without: Vec<CardPart>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -362,11 +367,7 @@ pub enum ChatEvent {
     Failed(String),
     /// The service says that this model can't call tools.
     NoToolSupport,
-    /// The user approves. `edited` replaces the suggested org text.
-    Approve {
-        card: usize,
-        edited: Option<String>,
-    },
+    Approve(Approval),
     /// Approves several suggestions in one step, each with its edited text, if any.
     ApproveMany {
         approve: Vec<Approval>,

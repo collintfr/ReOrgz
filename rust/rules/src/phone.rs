@@ -21,7 +21,7 @@ use crate::ringing::{AlarmEffect, AlarmEvent, AlarmState, WaysOut};
 use crate::sync::{self, FileAction, Health, Shared};
 use crate::thoughty::prose::{self, Block};
 use crate::thoughty::wire;
-use crate::thoughty::{self, Change, Chat, Effect, Preview, ScheduledTask, SentReminder, Settings, Turn};
+use crate::thoughty::{self, Action, Card, CardPart, Change, Chat, Effect, Line, Preview, ScheduledTask, SentReminder, Settings, Sign, Turn};
 use crate::updates::{self, Update};
 use crate::{objects, recent};
 
@@ -520,6 +520,24 @@ pub fn chat_title(chat: &Chat) -> String {
 #[uniffi::export]
 pub fn chat_turns(chat: &Chat) -> Vec<Turn> {
     thoughty::turns(chat)
+}
+
+/// What a card asks for, line by line.
+#[uniffi::export]
+pub fn card_lines(card: &Card) -> Vec<Line> {
+    thoughty::lines(&card.asks)
+}
+
+/// How each kind of action looks.
+#[uniffi::export]
+pub fn action_signs() -> Vec<Sign> {
+    Action::signs()
+}
+
+/// The change without the lines that the user doesn't want.
+#[uniffi::export]
+pub fn without_lines(change: &Change, parts: Vec<CardPart>) -> Change {
+    thoughty::left_out(change, &parts, Default::default())
 }
 
 #[uniffi::export]

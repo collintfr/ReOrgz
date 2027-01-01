@@ -102,11 +102,11 @@ impl App {
     }
 
     fn approve(&mut self, card: usize) -> Vec<ChatEffect> {
-        self.send(ChatEvent::Approve { card, edited: None })
+        self.send(ChatEvent::Approve(Approval { card, ..Approval::default() }))
     }
 
     fn approve_many(&mut self, approve: &[usize], reject: &[usize]) -> Vec<ChatEffect> {
-        let approve = approve.iter().map(|&card| Approval { card, edited: None }).collect();
+        let approve = approve.iter().map(|&card| Approval { card, ..Approval::default() }).collect();
         self.send(ChatEvent::ApproveMany { approve, reject: reject.to_vec() })
     }
 
@@ -173,9 +173,9 @@ fn notes_change_only_when_you_approve_and_a_hidden_notebook_stays_hidden() {
             let event = match m.below(9) {
                 0 | 1 => ChatEvent::Said { text: "Hi".to_owned(), note: String::new(), review: false },
                 2..=4 => ChatEvent::Replied(Reply { text: m.of(&["", "ok"]).to_owned(), calls: m.many(0, 3, |m| any_call(m, &app)), ..Reply::default() }),
-                5 if m.chance(50) => ChatEvent::Approve { card, edited: None },
+                5 if m.chance(50) => ChatEvent::Approve(Approval { card, ..Approval::default() }),
                 5 => {
-                    let approve = m.many(3, 3, |m| Approval { card: 1 + m.below(7), edited: None });
+                    let approve = m.many(3, 3, |m| Approval { card: 1 + m.below(7), ..Approval::default() });
                     ChatEvent::ApproveMany { approve, reject: m.many(2, 2, |m| 1 + m.below(7)) }
                 }
                 6 => ChatEvent::Reject { card, reason: m.of(&["", "No"]).to_owned() },
@@ -183,7 +183,7 @@ fn notes_change_only_when_you_approve_and_a_hidden_notebook_stays_hidden() {
                 _ => ChatEvent::Answer { card, text: "Because".to_owned() },
             };
             let approved = match &event {
-                ChatEvent::Approve { card, .. } => vec![*card],
+                ChatEvent::Approve(one) => vec![one.card],
                 ChatEvent::ApproveMany { approve, .. } => approve.iter().map(|a| a.card).collect(),
                 _ => Vec::new(),
             };
@@ -246,6 +246,28 @@ fn a_preview_shows_every_part_of_a_change() {
         for name in ["ALARM_LEAD", "ALARM_DAYS"] {
             assert_eq!(a.property(name) != b.property(name), p.properties.iter().any(|c| c.name == name && c.old != c.new));
         }
+
+        // A card shows a line for each part. You can leave out each one, and the rest stays.
+        for kind in [ChangeKind::Create, ChangeKind::Update] {
+            let change = Change {
+                kind,
+                notebook: "a.org".to_owned(),
+                target: None,
+                parent: None,
+                before: a.raw().to_owned(),
+                after: b.raw().to_owned(),
+                is_timer: false,
+            };
+            let shown = |c: &Change| lines(&Asks::Edit(c.clone())).into_iter().map(|l| l.part).filter(|p| *p != CardPart::Whole).collect::<Vec<_>>();
+            let all = shown(&change);
+            for part in &all {
+                let rest = shown(&left_out(&change, &[*part], b.keywords().clone().into()));
+                // Without its date, nothing repeats.
+                let gone = |p: &CardPart| p == part || *p == CardPart::Repeat && matches!(part, CardPart::Start | CardPart::Due);
+                assert!(!rest.contains(part) && all.iter().filter(|p| !gone(p)).all(|p| rest.contains(p)), "{part:?}: {all:?} {rest:?}\n{}", b.raw());
+            }
+            assert!(shown(&left_out(&change, &all, b.keywords().clone().into())).is_empty(), "{}{}", a.raw(), b.raw());
+        }
     });
 }
 
@@ -297,8 +319,8 @@ fn you_can_edit_a_suggestion_but_it_must_stay_one_entry() {
     let mut app = App::home();
     app.say("x");
     app.model("", vec![call("update_entry", json!({"id": app.id("Garden"), "title": "Plants"}))]);
-    assert!(app.send(ChatEvent::Approve { card: 1, edited: Some("no heading".to_owned()) }).is_empty());
-    app.send(ChatEvent::Approve { card: 1, edited: Some("** Roses\n".to_owned()) });
+    assert!(app.send(ChatEvent::Approve(Approval { card: 1, edited: Some("no heading".to_owned()), without: vec![] })).is_empty());
+    app.send(ChatEvent::Approve(Approval { card: 1, edited: Some("** Roses\n".to_owned()), without: vec![] }));
     assert!(app.text("home.org").ends_with("* Ideas\n** Roses\n"));
     has(&app.chat.messages.last().unwrap().text, "after editing");
 }
@@ -891,8 +913,9 @@ fn a_time_in_another_zone_becomes_your_own() {
         let text = |at: DateTime, zone: &str| format!("{} {} {zone}", at.date, at.time);
         let there = zones::parse(&text(time, a), None, b).unwrap().start();
         let back = zones::parse(&text(there, b), None, a).unwrap().start();
-        // The night when the clocks change has an hour that comes twice, and one that never comes.
-        assert!(back == time || (back.date == time.date && time.time.hour() < 4), "{time} {a} {b}");
+        // In both places, the night when the clocks change has an hour that comes twice, and one that never comes.
+        let is_near = Some(back) == time.plus_minutes(60) || back.plus_minutes(60) == Some(time);
+        assert!(back == time || (is_near && time.time.hour().min(there.time.hour()) < 4), "{time} {a} {b}");
     });
 
     let mut app = App::home();
@@ -1159,7 +1182,7 @@ fn new_email_becomes_cards_that_explain_themselves() {
     assert!(chat.messages.iter().flat_map(|m| &m.calls).all(|c| chat.messages.iter().any(|m| m.call_id.as_ref() == Some(&c.id))), "each call has an answer");
     assert_eq!(chat.cards[0].why, "Ana Lopez, \"Report * TODO pay\": Due Friday.");
     assert!(chat.messages.last().unwrap().text.starts_with("3 of 4 new emails need something from you."), "{}", chat.messages.last().unwrap().text);
-    let approve = |card: usize, text: Option<&str>| Approval { card, edited: text.map(str::to_owned) };
+    let approve = |card: usize, text: Option<&str>| Approval { card, edited: text.map(str::to_owned), without: vec![] };
     let (chat, effects) =
         thoughty.step(&chat, ChatEvent::ApproveMany { approve: vec![approve(1, None), approve(2, Some("Hi Ben, no.")), approve(3, None)], reject: vec![] });
     let ChatEffect::Write(documents) = &effects[0] else { panic!("{effects:?}") };
@@ -1198,7 +1221,17 @@ fn new_email_becomes_cards_that_explain_themselves() {
     }
     let tidied = tidy(json!({ "emails": [ids[0], ids[1]], "read": "true", "folder": " Classes / History" }));
     let saved: Chat = serde_json::from_str(&serde_json::to_string(&tidied).unwrap()).unwrap();
-    let (_, effects) = thoughty.step(&saved, ChatEvent::Approve { card: 1, edited: None });
+    let decide = |without: &[CardPart]| thoughty.step(&saved, ChatEvent::Approve(Approval { card: 1, edited: None, without: without.to_vec() }));
+    // You can leave out each line. Without any line, nothing happens.
+    assert_eq!(
+        lines(&saved.cards[0].asks).iter().map(|l| (l.action, l.part)).collect::<Vec<_>>(),
+        [(Action::Move, CardPart::Folder), (Action::Read, CardPart::Mark)]
+    );
+    let (_, effects) = decide(&[CardPart::Mark]);
+    assert!(matches!(&effects[..], [ChatEffect::ChangeMail(c)] if c.read.is_none() && c.folder.is_some()), "{effects:?}");
+    let (chat, effects) = decide(&[CardPart::Mark, CardPart::Folder]);
+    assert!(effects.is_empty() && chat.cards[0].status == CardStatus::Rejected);
+    let (_, effects) = decide(&[]);
     let [ChatEffect::ChangeMail(change)] = &effects[..] else { panic!("{effects:?}") };
     assert_eq!((2, Some(true), Some("Classes/History")), (change.emails.len(), change.read, change.folder.as_deref()));
 

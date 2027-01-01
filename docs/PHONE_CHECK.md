@@ -20,7 +20,7 @@ No test here can check these. Use a **copy** of your org files until you trust t
 11. **Calendar link:** open **Settings > Calendars** and add a real one. Compare a week in the agenda with
    the calendar, and look closely at classes that repeat, moved once or were canceled.
 12. **Thoughty:** scan the code that `reorgz-server pair` shows, and ask what is late. Approve a change, and
-   press **Undo**. Then schedule a task for 3 minutes from now, close the app and wait for the notification.
+   press **Undo** within 3 seconds. Then approve it again. Then schedule a task for 3 minutes from now, close the app and wait for the notification.
 13. **Email:** add each account on the server. Open **Settings > Services**, and sign in to each one. Send yourself an email that asks a question, and
    press **Check email now**. Look for the answer in the drafts folder of that account. Check that
    the email is still unread and that nothing was sent.
@@ -31,3 +31,5 @@ No test here can check these. Use a **copy** of your org files until you trust t
    goes away after you decide.
 16. **Time zone:** change the time zone in your phone's settings, open the app, and ask Thoughty what time it is. Ask for
    an event at "15:00 GMT", and check the time on the card.
+17. **Cards:** ask Thoughty for three changes at once. Swipe the first card right and the second one left. On the third, tap a line,
+   change it, and leave another one out. Check that the swipe feels right, and that it doesn't start when you scroll a long card.

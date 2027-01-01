@@ -329,20 +329,46 @@
     <string name="stop_thinking">Stop</string>
     <string name="try_again">Try again</string>
     <string name="approve">Approve</string>
-    <plurals name="approve_changes"><item quantity="one">Approve %1$d change</item><item quantity="other">Approve %1$d changes</item></plurals>
-    <string name="reject_all">Reject all</string>
-    <string name="untick_hint">Clear the box next to any change you don\'t want. Thoughty drops it.</string>
-    <string name="changes_saved">Changes saved</string>
     <string name="edit_not_a_note">Each change must stay one note that starts with a star.</string>
-    <string name="show_org">Show org text</string>
-    <string name="hide_org">Hide org text</string>
     <string name="show_note">Show note</string>
-    <string name="from_to">From %1$s to %2$s</string>
     <string name="state">State</string>
     <string name="repeats_to">Last date</string>
     <string name="tags">Tags</string>
     <string name="approved">Approved</string>
     <string name="reject">Reject</string>
+    <string name="approve_all">Approve all %1$d</string>
+    <string name="reject_all_cards">Reject all %1$d</string>
+    <string name="all_cards">All %1$d</string>
+    <string name="approve_all_title">Approve all %1$d?</string>
+    <string name="approve_all_yes">Approve all</string>
+    <plurals name="approve_all_deletes">
+        <item quantity="one">%1$d of them deletes a note.</item>
+        <item quantity="other">%1$d of them delete a note.</item>
+    </plurals>
+    <string name="card_place">%1$d of %2$d</string>
+    <string name="next_card">Look at the next one first</string>
+    <string name="show_cards">Show the cards</string>
+    <string name="hide_cards">Fold the cards away</string>
+    <string name="edit_org">Edit org text</string>
+    <string name="change_line">Change</string>
+    <string name="leave_out">Leave out</string>
+    <string name="put_back">Put back</string>
+    <string name="line_left_out">You left this out</string>
+    <string name="use_text">Use this text</string>
+    <string name="details">Details</string>
+    <string name="line_task">New task in %1$s</string>
+    <string name="line_note">New note in %1$s</string>
+    <string name="line_move">%1$s → %2$s</string>
+    <string name="line_file">Move to %1$s</string>
+    <string name="line_read">Mark as read</string>
+    <string name="line_unread">Mark as unread</string>
+    <string name="line_draft">Draft</string>
+    <string name="line_reply">Draft: %1$s</string>
+    <plurals name="emails"><item quantity="one">%1$d email</item><item quantity="other">%1$d emails</item></plurals>
+    <plurals name="cards_decided">
+        <item quantity="one">You decided on %1$d suggestion</item>
+        <item quantity="other">You decided on %1$d suggestions</item>
+    </plurals>
     <string name="rejected">Rejected</string>
     <string name="reject_reason">Why? (optional)</string>
     <string name="expired">Expired because the note changed</string>
@@ -350,7 +376,6 @@
     <string name="undo_edit">Undo my edits</string>
     <string name="your_answer">Your answer</string>
     <string name="send_answer">Send answer</string>
-    <string name="change_create">Adds a note</string>
     <string name="change_update">Changes a note</string>
     <string name="change_move">Moves a note</string>
     <string name="change_archive">Archives a note</string>

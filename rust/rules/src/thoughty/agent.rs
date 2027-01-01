@@ -13,7 +13,10 @@ use super::ids::{self, IdBook, KnownId, hash};
 use super::tasks::ScheduledTask;
 use super::tools::{self, Context, ToolResult, names, or_none};
 use super::wire::{self, Message, Reply, Role, Tools};
-use super::{Approval, Asks, Card, CardStatus, Chat, ChatEffect, ChatEvent, ChatKind, Phase, SentReminder, Settings, Setup, guide, mail, short_day, zones};
+use super::{
+    Approval, Asks, Card, CardPart, CardStatus, Chat, ChatEffect, ChatEvent, ChatKind, Phase, SentReminder, Settings, Setup, guide, left_out, mail,
+    mail_left_out, short_day, zones,
+};
 use crate::alarms::DAYS;
 use crate::notebook::{ALWAYS, ARCHIVE_ENDING, BRAIN, EntryRef, Notebook, always_in_mind, find, named};
 
@@ -77,14 +80,19 @@ impl Thoughty<'_> {
                     (Chat { phase: Phase::Failed, ..chat }, Vec::new())
                 }
             }
-            ChatEvent::Approve { card, edited } => {
+            ChatEvent::Approve(Approval { card, edited, without }) => {
                 let Some(Card { asks, .. }) = open(&chat, card) else { return (chat, Vec::new()) };
                 let (note, effect) = match asks {
-                    Asks::Edit(change) => return self.approve(chat, card, &change, edited),
+                    Asks::Edit(change) => return self.approve(chat, card, &change, edited, &without),
                     Asks::Question { .. } => return (chat, Vec::new()),
                     Asks::Task(task) => (format!("The user approved suggestion {card}."), ChatEffect::Schedule(task)),
                     Asks::Draft(draft) => (format!("Draft {card} is in the user's mailbox."), ChatEffect::SaveDraft(mail::edited(&draft, edited))),
-                    Asks::Mail(change) => (format!("The user approved suggestion {card}. The mailbox has the change."), ChatEffect::ChangeMail(change)),
+                    Asks::Mail(change) => match mail_left_out(&change, &without) {
+                        None => return self.act(chat, ChatEvent::Reject { card, reason: String::new() }),
+                        Some(change) => {
+                            (format!("The user approved suggestion {card}. The mailbox has the change.{}", left(&without)), ChatEffect::ChangeMail(change))
+                        }
+                    },
                 };
                 chat.close(card, CardStatus::Approved, "", note);
                 (chat, vec![effect])
@@ -157,13 +165,15 @@ impl Thoughty<'_> {
         self.ask(Chat { steps: 0, request: chat.request + 1, id, last: Some(self.now), ..chat })
     }
 
-    fn approve(&self, mut chat: Chat, card: usize, change: &Change, edited: Option<String>) -> Next {
+    fn approve(&self, mut chat: Chat, card: usize, change: &Change, edited: Option<String>, without: &[CardPart]) -> Next {
         let is_edited = edited.as_ref().is_some_and(|e| *e != change.after);
         let after = edited.unwrap_or_else(|| change.after.clone());
-        match (Change { after, ..change.clone() }).apply(self.notebooks, self.now) {
+        let words = named(self.notebooks, &change.notebook).map(|n| n.doc.keywords()).unwrap_or_default();
+        let change = left_out(&Change { after, ..change.clone() }, without, words);
+        match change.apply(self.notebooks, self.now) {
             Ok(done) => {
                 let how = if is_edited { " after editing it" } else { "" };
-                chat.close(card, CardStatus::Approved, "", format!("The user approved suggestion {card}{how}."));
+                chat.close(card, CardStatus::Approved, "", format!("The user approved suggestion {card}{how}.{}", left(without)));
                 self.follow(&mut chat, &done);
                 (chat, vec![ChatEffect::Write(done.documents)])
             }
@@ -178,9 +188,9 @@ impl Thoughty<'_> {
     fn approve_many(&self, mut chat: Chat, approve: Vec<Approval>, reject: Vec<usize>) -> Next {
         let mut documents: BTreeMap<String, Document> = BTreeMap::new();
         let mut tasks = Vec::new();
-        for Approval { card, edited } in approve {
+        for one in approve {
             let books = replaced(self.notebooks, &documents);
-            let (next, effects) = Thoughty { notebooks: &books, ..*self }.act(chat, ChatEvent::Approve { card, edited });
+            let (next, effects) = Thoughty { notebooks: &books, ..*self }.act(chat, ChatEvent::Approve(one));
             chat = next;
             for effect in effects {
                 match effect {
@@ -471,6 +481,12 @@ What the user wants from you:
 pub(super) fn always(notebooks: &[Notebook]) -> String {
     let lines = named(notebooks, BRAIN).map(|n| always_in_mind(&n.doc)).unwrap_or_default();
     if lines.is_empty() { lines } else { format!("\n\nWhat you always have in mind. The user approved it, so follow it:\n{lines}") }
+}
+
+/// Tells the model what the user didn't want.
+fn left(without: &[CardPart]) -> String {
+    let parts = without.iter().map(|p| format!("{p:?}").to_lowercase()).join(", ");
+    if parts.is_empty() { parts } else { format!(" The user left out: {parts}.") }
 }
 
 /// Each review gets its own chat. The daily limit on reminders still counts the ones from other chats.

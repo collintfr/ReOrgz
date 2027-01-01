@@ -34,6 +34,9 @@ one thing has the same name on every screen.
 | Suggestion | A change that Thoughty wants to make. You approve or reject it. |
 | Review | A regular look over your notes by Thoughty |
 | Card | The box that shows a suggestion or a question |
+| Stack | The open cards above the text box. You see the top one |
+| Leave out | To approve a card without one of its lines |
+| Details | The part of a card with the reason, the emails and the exact change |
 | View | One of the three pages of the agenda: Today, Upcoming or Repeating |
 | Upcoming | Tasks due later |
 | Late | One-time tasks from before today |

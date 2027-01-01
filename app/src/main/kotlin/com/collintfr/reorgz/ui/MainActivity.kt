@@ -53,6 +53,7 @@ import com.collintfr.orgzly.*
 import com.collintfr.reorgz.core.*
 import com.collintfr.reorgz.data.*
 import com.collintfr.reorgz.app
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
@@ -113,6 +114,8 @@ fun ReOrgz(graph: Graph, incoming: MutableStateFlow<Intent?> = MutableStateFlow(
     // Thoughty's answers arrive while the app is open. A new address starts a new connection.
     val owner = LocalLifecycleOwner.current
     LaunchedEffect(settings.server) { owner.repeatOnLifecycle(Lifecycle.State.STARTED) { graph.thoughty.follow() } }
+    LaunchedEffect(Unit) { owner.repeatOnLifecycle(Lifecycle.State.STARTED) { try { awaitCancellation() } finally { graph.thoughty.finishSoon() } } }
+    LaunchedEffect(Unit) { for (why in graph.thoughty.refused) ui.tell(graph.explain(why)) }
     LaunchedEffect(intent) {
         val i = intent ?: return@LaunchedEffect
         incoming.update { null }
