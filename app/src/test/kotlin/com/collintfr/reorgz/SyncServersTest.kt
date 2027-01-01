@@ -18,14 +18,22 @@ import com.collintfr.reorgz.sync.Syncer
 import com.collintfr.reorgz.sync.Syncthing
 import com.collintfr.reorgz.sync.WebDav
 import kotlinx.coroutines.runBlocking
+import mockwebserver3.Dispatcher
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
 import okhttp3.OkHttpClient
+import okhttp3.tls.HandshakeCertificates
+import okhttp3.tls.HeldCertificate
 import org.junit.After
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.security.KeyStore
 import java.security.MessageDigest
 import java.util.Base64
 import kotlin.test.assertEquals
@@ -215,6 +223,30 @@ class SyncServersTest {
         assertEquals(emptyList(), there())
         assertEquals(false, a.data.value.deletesAllowed)
         assertEquals("*.tmp\n", File(a.folder, ".gitignore").readText())
+    }
+
+    @Test
+    fun `git over https trusts a certificate that you added`() {
+        val made = HeldCertificate.Builder().addSubjectAlternativeName("127.0.0.1").build()
+        val store = temp.root.resolve("added")
+        KeyStore.getInstance("PKCS12").apply { load(null, null); setCertificateEntry("mine", made.certificate) }.let { s -> store.outputStream().use { s.store(it, "secret".toCharArray()) } }
+        val server = MockWebServer().apply {
+            useHttps(HandshakeCertificates.Builder().heldCertificate(made).build().sslSocketFactory())
+            dispatcher = object : Dispatcher() { override fun dispatch(request: RecordedRequest) = MockResponse(code = 401) }
+            start(InetAddress.getByName("127.0.0.1"), 0)
+        }
+        fun failure(name: String) = git(name, "https://127.0.0.1:${server.port}/notes.git", "").let { it.sync(); it.health!! }
+        assertEquals(Failure.SETUP, failure("a").lastFailure)
+        val names = listOf("", "Type", "Password").map { "javax.net.ssl.trustStore$it" }
+        val old = names.map { System.getProperty(it) }
+        try {
+            names.zip(listOf(store.path, "PKCS12", "secret")) { name, value -> System.setProperty(name, value) }
+            // The app gets through to the server, and the server wants a token.
+            failure("b").let { assertEquals(Failure.SIGN_IN, it.lastFailure, it.detail) }
+        } finally {
+            names.zip(old) { name, value -> if (value == null) System.clearProperty(name) else System.setProperty(name, value) }
+            server.close()
+        }
     }
 
     /** An ed25519 key as Java writes it. The key itself is the last 32 bytes. */

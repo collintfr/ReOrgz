@@ -145,7 +145,7 @@ impl Web {
         if !s.token.is_empty() {
             ask = ask.basic_auth(if s.user.trim().is_empty() { "git" } else { &s.user }, Some(&s.token));
         }
-        let answer = ask.send().await.map_err(|e| link.failure.lock().take().unwrap_or_else(|| SyncError::unreachable(reason(&e))))?;
+        let answer = ask.send().await.map_err(|e| link.failure.lock().take().unwrap_or_else(|| unanswered(&e)))?;
         let kind = answer.headers().get("Content-Type").and_then(|k| k.to_str().ok()).unwrap_or_default();
         match answer.status() {
             StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => Err(refused()),
@@ -189,6 +189,26 @@ impl Write for Web {
 /// The first cause says the most.
 fn reason(e: &dyn std::error::Error) -> String {
     std::iter::successors(Some(e), |e| e.source()).last().unwrap_or(e).to_string()
+}
+
+/// The next cause. `source` skips the error inside an `io::Error`, so this looks there first.
+fn inside<'a>(e: &'a (dyn std::error::Error + 'static)) -> Option<&'a (dyn std::error::Error + 'static)> {
+    match e.downcast_ref::<io::Error>().and_then(|e| e.get_ref()) {
+        Some(inner) => Some(inner),
+        None => e.source(),
+    }
+}
+
+/// Why a question got no answer. You can solve a problem with a certificate, but a lost connection comes back by itself.
+fn unanswered(e: &reqwest::Error) -> SyncError {
+    if std::iter::successors(Some(e as &(dyn std::error::Error + 'static)), |e| inside(*e)).any(|e| e.is::<rustls::Error>()) {
+        SyncError::setup(format!(
+            "Your device doesn't trust this server's certificate. Check the address, or add the certificate to your device. ({})",
+            reason(e)
+        ))
+    } else {
+        SyncError::unreachable(reason(e))
+    }
 }
 
 fn client(trust: Arc<dyn Trust>) -> Synced<Client> {
