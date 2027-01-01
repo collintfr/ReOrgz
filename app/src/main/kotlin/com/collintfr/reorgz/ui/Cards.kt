@@ -38,7 +38,7 @@ import com.collintfr.reorgz.R
 import com.collintfr.reorgz.alarm.Notifications
 import java.time.LocalDate
 
-fun titleOf(c: Change): String = plain(Document.parse(c.after.ifEmpty { c.before }).let { if (it.size() > 0) it.entry(0).title else c.target?.title.orEmpty() })
+fun titleOf(c: Change): String = if (c.kind == ChangeKind.CREATE_NOTEBOOK) c.notebook.removeSuffix(".org").replace("/", " › ") else plain(Document.parse(c.after.ifEmpty { c.before }).let { if (it.size() > 0) it.entry(0).title else c.target?.title.orEmpty() })
 
 /** What happened to a suggestion or a question, in one quiet line. */
 @Composable

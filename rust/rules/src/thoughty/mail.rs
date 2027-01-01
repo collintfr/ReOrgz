@@ -333,6 +333,11 @@ impl Sorting {
         Sorting { emails, outcomes: BTreeMap::new(), messages: vec![Message::new(Role::User, ask)], ids: Vec::new(), looks: 0, tries: 0, keep: 1 }
     }
 
+    /// The entries that the model has seen.
+    pub fn ids(&self) -> &[KnownId] {
+        &self.ids
+    }
+
     pub fn emails(&self) -> &[Email] {
         &self.emails
     }

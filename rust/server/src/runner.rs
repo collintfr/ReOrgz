@@ -19,8 +19,8 @@ use rules::notebook::{new_brain, with_brain};
 use rules::programs::{Download, MailProgram, ProgramState};
 use rules::thoughty::tools::{LOOK, OUTSIDE};
 use rules::thoughty::{
-    Approval, Asks, CardStatus, Chat, ChatEffect, ChatEvent, Draft, Email, MailChange, Message, Phase, Reply, ScheduledTask, Search, SentReminder, Settings,
-    Setup, Sorting, Thoughty, ToolCall, Tools, batches, chat_name, naming, remember, reminder_chat, task_chat, with,
+    Approval, Asks, CardStatus, Chat, ChatEffect, ChatEvent, Draft, Email, KnownId, MailChange, Message, Phase, Reply, ScheduledTask, Search, SentReminder,
+    Settings, Setup, Sorting, Thoughty, ToolCall, Tools, batches, chat_name, naming, remember, reminder_chat, task_chat, with,
 };
 use serde_json::Value;
 use tokio::sync::{Mutex, broadcast};
@@ -32,7 +32,7 @@ use crate::config::Config;
 use crate::files::{self, Chats};
 use crate::mail::{Account, Accounts, Look, MOST_NEW, Programs};
 use crate::model::{Answer, Call, Model};
-use crate::notes::{Notes, Saved};
+use crate::notes::{MOST_VERSIONS, Notes, Saved};
 
 const PUSH_TRIES: usize = 4;
 /// Mail servers allow only a few connections at once.
@@ -475,13 +475,13 @@ impl Runner {
 
     fn call(self: &Arc<Self>, inner: &mut Inner, system: String, messages: Vec<Message>, native_tools: bool) {
         self.typing.lock().clear();
-        let (me, first_id) = (self.clone(), inner.chat.messages.len());
+        let (me, first_id, ids) = (self.clone(), inner.chat.messages.len(), inner.chat.ids.clone());
         let work = async move {
             let on_text = |text: &str| {
                 me.typing.lock().push_str(text);
                 _ = me.news.send(News::Typing(text.to_owned()));
             };
-            let event = me.ask(Call { system: &system, messages: &messages, tools: Tools::of(native_tools), first_id }, on_text).await;
+            let event = me.ask(Call { system: &system, messages: &messages, tools: Tools::of(native_tools), first_id }, &ids, on_text).await;
             if let Err(e) = me.send(event).await {
                 tracing::error!("can't take in the model's answer: {e:#}");
             }
@@ -489,10 +489,10 @@ impl Runner {
         inner.request = Some(tokio::spawn(work).abort_handle());
     }
 
-    async fn ask(&self, call: Call<'_>, on_text: impl Fn(&str)) -> ChatEvent {
+    async fn ask(&self, call: Call<'_>, ids: &[KnownId], on_text: impl Fn(&str)) -> ChatEvent {
         match self.model.ask(&call, on_text).await {
             Answer::Good(mut reply) => {
-                self.reach(&mut reply, |_| true).await;
+                self.reach(&mut reply, ids, |_| true).await;
                 ChatEvent::Replied(reply)
             }
             Answer::NoTools => ChatEvent::NoToolSupport,
@@ -500,16 +500,16 @@ impl Runner {
         }
     }
 
-    /// The rules can't use the network, so this runs the tools that need it before they answer the model.
-    async fn reach(&self, reply: &mut Reply, may_use: impl Fn(&str) -> bool) {
+    /// The rules can't use the network or Git, so this runs the tools that need it before they answer the model.
+    async fn reach(&self, reply: &mut Reply, ids: &[KnownId], may_use: impl Fn(&str) -> bool) {
         for call in reply.calls.iter().filter(|c| OUTSIDE.contains(&c.name.as_str()) && may_use(&c.name)) {
-            let answer = self.outside(call).await.unwrap_or_else(|e| format!("Error: {e:#}"));
+            let answer = self.outside(call, ids).await.unwrap_or_else(|e| format!("Error: {e:#}"));
             reply.outside.insert(call.id.clone(), answer);
         }
     }
 
     /// Looks up what the model asks for outside of the notes. Nothing here changes a mailbox.
-    async fn outside(&self, call: &ToolCall) -> Result<String> {
+    async fn outside(&self, call: &ToolCall, ids: &[KnownId]) -> Result<String> {
         let given: Value = serde_json::from_str(&call.arguments).context("the arguments aren't valid JSON")?;
         let arg = |name: &str| given[name].as_str().unwrap_or_default().trim().trim_matches(['[', ']']);
         match call.name.as_str() {
@@ -525,9 +525,28 @@ impl Runner {
                 let email = known.context("no email has this id. Use find_mail to find it")?;
                 Ok(self.mail().get(&email.account)?.read(&email).await?.show())
             }
+            "note_history" => self.history(call, ids).await,
             "mail_folders" => self.mail().folders(arg("account")).await,
             _ => Err(anyhow!("there is no such tool")),
         }
+    }
+
+    /// Reads older versions of a note from Git.
+    async fn history(&self, call: &ToolCall, ids: &[KnownId]) -> Result<String> {
+        let mut inner = self.inner.lock().await;
+        let mut past = self.look(&mut inner).await?.thoughty().past(call, ids).map_err(|e| anyhow!(e))?;
+        let versions = inner.notes.versions(past.notebook()).await?;
+        let has_all = versions.len() < MOST_VERSIONS;
+        for (seconds, commit) in versions {
+            let (Some(at), Some(doc)) = (clock::at(seconds), inner.notes.version(past.notebook(), &commit).await?) else { return Ok(past.show()) };
+            if !past.take(at, doc) {
+                return Ok(past.show());
+            }
+        }
+        if has_all {
+            past.ends();
+        }
+        Ok(past.show())
     }
 
     /// Looks for new mail in every account, and lets the model sort it. The results wait in one chat for each account.
@@ -676,7 +695,7 @@ impl Runner {
                 let call = Call { system: &thoughty.mail_system(), messages: &sorting.messages, tools: Tools::look(native), first_id: sorting.messages.len() };
                 match self.model.ask(&call, |_| {}).await {
                     Answer::Good(mut reply) => {
-                        self.reach(&mut reply, |name| LOOK.contains(&name)).await;
+                        self.reach(&mut reply, sorting.ids(), |name| LOOK.contains(&name)).await;
                         if sorting.take(&reply, &thoughty) {
                             break;
                         }
@@ -787,8 +806,12 @@ impl Runner {
                         // Nobody waits for the lock while the model thinks.
                         drop(inner);
                         event = Some(
-                            self.ask(Call { system: &system, messages: &messages, tools: Tools::of(native_tools), first_id: chat.messages.len() }, |_| {})
-                                .await,
+                            self.ask(
+                                Call { system: &system, messages: &messages, tools: Tools::of(native_tools), first_id: chat.messages.len() },
+                                &chat.ids,
+                                |_| {},
+                            )
+                            .await,
                         );
                         inner = self.inner.lock().await;
                     }

@@ -9,6 +9,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Check
 import androidx.activity.compose.BackHandler
@@ -218,6 +219,7 @@ fun OutlineScreen(name: String, capture: (Capture) -> Unit) {
                 Press(Icons.AutoMirrored.Filled.ArrowBack, R.string.level_up) { move(Way.OUT) }
                 Press(Icons.AutoMirrored.Filled.ArrowForward, R.string.level_down) { move(Way.IN) }
             } else if (selecting) {
+                if (ui.canAsk(name)) Press(Icons.Default.AutoAwesome, R.string.ask_thoughty) { ui.askAbout(picked); leave() }
                 Press(Icons.Default.SwapVert, R.string.move_selected) { moving = true }
                 if (n?.isArchive() == false) Press(Icons.Default.Archive, R.string.archive) {
                     ui.run { val count = ui.graph.actions.clear(name, picked, deletes = false); leave(); ui.offerUndo(ui.context.resources.getQuantityString(R.plurals.archived_notes, count, count)) }
@@ -398,6 +400,7 @@ fun NoteScreen(ref: EntryRef) {
         if (!editing) Press(Icons.Default.Edit, R.string.edit) { editing = true }
         Press(Icons.Default.MoreVert, R.string.more_actions) { menu = true }
         Menu(menu, { menu = false }) {
+            if (ui.canAsk(ref.notebook)) Item(R.string.ask_thoughty) { ui.askAbout(listOf(ref)) }
             Item(R.string.edit_org_text) { ui.go(Place.Editor(ref.notebook, ref)) }
             Item(R.string.move) { panel = Panel.MOVE }
             Item(R.string.show_in_notebook) { ui.go(Place.Outline(ref.notebook)) }

@@ -38,7 +38,7 @@ class Calendars(private val http: OkHttpClient, private val notes: Notes) : Sync
 
     /** Makes a notebook for a new calendar. Returns its name, or null if the name is taken. Throws if the link doesn't work. */
     suspend fun add(title: String, link: String): String? {
-        val name = NoteActions.fileName(title) ?: return null
+        val name = newFileName(title) ?: return null
         val doc = filled(newCalendar(title, link), get(link))
         return name.takeIf { notes.edit { all -> if (all.any { it.name.equals(name, true) }) emptyMap() else mapOf(name to doc) } }
     }

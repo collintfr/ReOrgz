@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use orgzly::{DateTime, Document, Side, Timestamp, Way};
 use rules::alarms::{self, NotifyStyle, StopMethod};
 use rules::link::{Pairing, PastChat, Plans, ServerState, old_settings};
-use rules::notebook::{BRAIN, always_in_mind, find};
+use rules::notebook::{BRAIN, always_in_mind, file_name, find, find_handle, is_ours};
 use rules::thoughty::tools::TOOLS;
 use rules::thoughty::wire::{Collector, read_text_calls, request};
 use rules::thoughty::*;
@@ -81,7 +81,7 @@ impl App {
     }
 
     fn say(&mut self, text: &str) {
-        self.send(ChatEvent::Said { text: text.to_owned(), note: String::new(), review: false });
+        self.send(ChatEvent::Said { text: text.to_owned(), note: String::new(), review: false, about: Vec::new() });
     }
 
     /// Starts a new turn.
@@ -157,7 +157,7 @@ fn any_call(m: &mut Make, app: &App) -> ToolCall {
     let arguments = json!({
         "id": m.of(&ids), "notebook": m.of(&["home", "work.org", "none"]), "parent_id": m.of(&parents), "title": m.of(&["New", ""]),
         "state": m.of(&["TODO", "done", "HMM", ""]), "deadline": m.of(&["2026-12-30", "", "soon"]), "body": "text\n* line",
-        "query": m.of(&["it.todo", "Pay"]), "text": "Hello", "question": "Why?", "name": m.of(&["Plan", "Review"]), "prompt": "Plan",
+        "query": m.of(&["it.todo", "Pay"]), "pattern": m.of(&["pay", "(", "S.*"]), "entries": ["One", "* TODO Two"], "text": "Hello", "question": "Why?", "name": m.of(&["Plan", "Review"]), "prompt": "Plan",
         "at": m.of(&["in 5 min", "2027-01-01 08:00 ++1d", "soon"]),
     });
     call(m.of(&names), arguments)
@@ -171,7 +171,7 @@ fn notes_change_only_when_you_approve_and_a_hidden_notebook_stays_hidden() {
         for _ in 0..12 {
             let card = 1 + m.below(7);
             let event = match m.below(9) {
-                0 | 1 => ChatEvent::Said { text: "Hi".to_owned(), note: String::new(), review: false },
+                0 | 1 => ChatEvent::Said { text: "Hi".to_owned(), note: String::new(), review: false, about: Vec::new() },
                 2..=4 => ChatEvent::Replied(Reply { text: m.of(&["", "ok"]).to_owned(), calls: m.many(0, 3, |m| any_call(m, &app)), ..Reply::default() }),
                 5 if m.chance(50) => ChatEvent::Approve(Approval { card, ..Approval::default() }),
                 5 => {
@@ -342,6 +342,23 @@ fn move_archive_delete_and_create_keep_the_rest_of_the_file() {
     assert_eq!((app.text("work.org").as_str(), app.text("home.org").as_str()), ("* Later\n** Ideas\n*** Garden\n", ""));
     has(&app.text("home.org_archive"), "* TODO Call Ann");
 
+    // A new notebook comes with its first notes. It never takes the place of another one.
+    let (entries, garden) = (
+        json!(["Ideas", "- Seeds", "* TODO Dig\nSCHEDULED: <2027-03-01 Mon>", "** Borrow a spade"]),
+        "#+TITLE: Garden\n\n* Ideas\n* Seeds\n* TODO Dig\nSCHEDULED: <2027-03-01 Mon>\n** Borrow a spade\n",
+    );
+    let calls = vec![call("create_notebook", json!({"name": "Work/Garden", "entries": entries})), call("create_notebook", json!({"name": "work/garden.org"}))];
+    app.ask("Start a garden notebook");
+    app.model("", calls);
+    assert_eq!(app.open(), [4, 5]);
+    app.approve_many(&[4, 5], &[]);
+    assert_eq!((app.text("Work/Garden.org").as_str(), app.statuses()[3..].to_vec()), (garden, vec![CardStatus::Approved, CardStatus::Expired]));
+    has(&app.chat.messages.last().unwrap().text, "has this name already");
+    assert!(["home.org", "work/plans.org", "home.org_archive"].iter().all(|n| is_ours(n)));
+    assert!(!["../home.org", "/etc/a.org", ".git/a.org", "a/../b.org", "a//b.org", "a\\b.org", "notes.txt", ""].iter().any(|n| is_ours(n)));
+    let names = ["Trip: Rome?", "a/b", " .x.org ", "a.org", "///", ".org"].map(|n| file_name(n, false));
+    assert_eq!(names, [Some("Trip- Rome.org"), Some("a-b.org"), Some("x.org"), Some("a.org"), None, None].map(|n| n.map(str::to_owned)));
+
     // The file has no line break at its end.
     let mut app = App::new(vec![named("a.org", "* A\nlast line")], test_settings());
     app.say("x");
@@ -370,6 +387,12 @@ fn tools_give_the_model_useful_answers_and_errors() {
         ("update_entry", json!({"id": garden, "title": "Garden"}), "changes nothing"),
         ("move_entry", json!({"id": ideas, "notebook": "home", "parent_id": garden}), "into itself"),
         ("agenda", json!("{oops"), "aren't valid JSON"),
+        ("grep", json!({"pattern": "^deadline.*2026"}), "Pay rent in home.org:\n  DEADLINE: <2026-12-20 Sun +1m>"),
+        ("grep", json!({"pattern": "(rent"}), "Nothing matches."),
+        ("grep", json!({"pattern": "ann", "notebook": "work"}), "no notebook has this name"),
+        ("links_to", json!({"id": garden}), "No entry links to this one."),
+        ("create_notebook", json!({"name": "HOME"}), "has this name already"),
+        ("create_notebook", json!({"name": "../"}), "can't be the name of a file"),
     ];
     for (name, arguments, part) in cases {
         has(&app.answer(name, arguments), part);
@@ -391,6 +414,11 @@ fn tools_give_the_model_useful_answers_and_errors() {
         read = rest.split(|c: char| !c.is_ascii_digit()).next().unwrap().parse().unwrap();
     }
     assert!(read > 0);
+    // Each of these finds the note with the link, whatever form the link has.
+    app.books.push(named("work.org", "* Plan\nSee [[file:home.org::*Garden][the beds]].\n* Other\n[[*Plan]]\n"));
+    assert_eq!(app.answer("links_to", json!({"id": garden})), format!("[{}] Plan in work.org", app.id("Plan")));
+    has(&app.answer("grep", json!({"pattern": "boiler 7$", "archives": true})), "Fix boiler 7 in home.org_archive");
+    assert!(!app.answer("grep", json!({"pattern": "secret", "archives": true})).contains("secret.org"));
     // A message brings the notes that it may be about.
     let before = |app: &App| app.chat.messages[app.chat.messages.len() - 2].text.clone();
     app.ask("What about gardening?");
@@ -472,6 +500,30 @@ fn your_next_message_cancels_open_cards_and_each_card_stays_with_its_own_turn() 
     let heard = &app.sent.last().unwrap().messages;
     assert!(heard.iter().all(|m| m.text != "The second one" && m.text != "Here it is."));
     assert!(heard.iter().any(|m| m.text.contains("approved suggestion 3")));
+
+    // You can ask about a note, or about a card. A question about a card leaves it open.
+    let mut app = App::home();
+    let note = find_handle(&app.books, &app.id("Call Ann")).unwrap().entry_ref();
+    let ask = |text: &str, about: About| ChatEvent::Said { text: text.to_owned(), note: String::new(), review: false, about: vec![about] };
+    app.send(ask("When did I add this?", About::Note(note.clone())));
+    let before = |app: &App| app.chat.messages[app.chat.messages.len() - 2].text.clone();
+    has(&before(&app), "* TODO Call Ann");
+    app.model("", vec![call("archive_entry", json!({"id": app.id("Call Ann")}))]);
+    app.model("Done.", vec![]);
+    app.send(ChatEvent::SayAgain("And now?".to_owned()));
+    has(&before(&app), "* TODO Call Ann");
+    assert_eq!(turns(&app.chat).last().unwrap().said.as_ref().unwrap().about, [About::Note(note.clone())]);
+    app.model("", vec![call("archive_entry", json!({"id": app.id("Call Ann")}))]);
+    app.model("Done.", vec![]);
+    let card = app.open()[0];
+    app.send(ask("Why?", About::Card { card, title: "Call Ann".to_owned() }));
+    has(&before(&app), "It still waits for the user");
+    assert_eq!(app.open(), [card]);
+    app.settings.hidden_notebooks = own(&["home"]);
+    app.ask("x");
+    app.send(ChatEvent::Stop);
+    app.send(ask("And this?", About::Note(note)));
+    assert!(!before(&app).contains("Call Ann"));
 }
 
 #[test]
@@ -1036,7 +1088,7 @@ fn requests_follow_the_openai_format_and_each_starts_with_the_last_one() {
     app.model("Done.", vec![]);
     let good = Reply { text: "Good.".to_owned(), ..Reply::default() };
     let answer = ChatEvent::Answer { card: 1, text: "Because".to_owned() };
-    let bye = ChatEvent::Said { text: "Bye".to_owned(), note: String::new(), review: false };
+    let bye = ChatEvent::Said { text: "Bye".to_owned(), note: String::new(), review: false, about: Vec::new() };
     for event in [answer, ChatEvent::Failed("offline".to_owned()), ChatEvent::Retry, ChatEvent::Replied(good), bye] {
         app.now = app.now.plus_minutes(540).unwrap();
         app.send(event);
@@ -1203,8 +1255,8 @@ fn new_email_becomes_cards_that_explain_themselves() {
     let known: Vec<Email> = emails.iter().cloned().chain([Email { account: "Home".to_owned(), ..emails[0].clone() }]).collect();
     let setup = Setup { mail: known.clone(), ..setup.clone() };
     let tidy = |given: Value| {
-        let (asked, _) =
-            Thoughty { setup: &setup, ..thoughty }.step(&Chat::default(), ChatEvent::Said { text: "Tidy up".to_owned(), note: String::new(), review: false });
+        let (asked, _) = Thoughty { setup: &setup, ..thoughty }
+            .step(&Chat::default(), ChatEvent::Said { text: "Tidy up".to_owned(), note: String::new(), review: false, about: Vec::new() });
         let reply = Reply { calls: vec![call("change_mail", given)], ..Reply::default() };
         Thoughty { setup: &setup, ..thoughty }.step(&asked, ChatEvent::Replied(reply)).0
     };

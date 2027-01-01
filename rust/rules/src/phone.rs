@@ -113,6 +113,12 @@ pub fn is_notebook(name: &str) -> bool {
     notebook::is_notebook(name)
 }
 
+/// The file name for a new notebook, or `None` if nothing in `title` can be part of one.
+#[uniffi::export]
+pub fn new_file_name(title: &str) -> Option<String> {
+    notebook::file_name(title, false)
+}
+
 /// The notes that are new or different after another app or Thoughty changed a notebook.
 #[uniffi::export]
 pub fn fresh_notes(old: &Notebook, new: &Notebook) -> Vec<EntryRef> {

@@ -157,6 +157,8 @@ class Ui(val graph: Graph, val context: Context, val scope: CoroutineScope) {
     val here: Place get() = places.last()
     /** True when the chat must open with the keyboard ready. */
     var typeNow by mutableStateOf(false)
+    /** What the next message to Thoughty is about. */
+    var about by mutableStateOf(emptyList<About>())
 
     fun go(place: Place) { if (place != here) places += place }
     fun back() { if (places.size > 1) places.removeAt(places.size - 1) }
@@ -185,6 +187,20 @@ class Ui(val graph: Graph, val context: Context, val scope: CoroutineScope) {
 
     /** Asks the server to do something. If that fails, it says why and doesn't call [onDone]. */
     fun act(act: Act, onDone: () -> Unit = {}) = run { ask { graph.thoughty.act(act); onDone() } }
+
+    /** True if Thoughty may see this notebook. Hiding a notebook also hides its archive. */
+    fun canAsk(notebook: String): Boolean {
+        fun base(name: String) = name.removeSuffix("_archive").removeSuffix(".org").lowercase()
+        return graph.settings.value.server.isNotBlank() && graph.thoughty.state.settings?.hiddenNotebooks.orEmpty().none { base(it) == base(notebook) }
+    }
+
+    /** Opens a new chat about these notes, ready for the user's words. The open chat stays in the list. */
+    fun askAbout(notes: List<EntryRef>) {
+        if (graph.thoughty.state.chat.messages.isNotEmpty()) act(Act.NewChat)
+        about = notes.map { About.Note(it) }
+        typeNow = true
+        go(Place.Thoughty)
+    }
 
     fun sync(only: Service? = null) = run { graph.syncer.run(Trigger.YOU, only) }
 

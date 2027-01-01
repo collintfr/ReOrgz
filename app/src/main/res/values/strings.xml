@@ -357,6 +357,8 @@
     <string name="use_text">Use this text</string>
     <string name="details">Details</string>
     <string name="line_task">New task in %1$s</string>
+    <string name="line_notebook">New notebook</string>
+    <plurals name="line_notebook_notes"><item quantity="one">New notebook with %1$d note</item><item quantity="other">New notebook with %1$d notes</item></plurals>
     <string name="line_note">New note in %1$s</string>
     <string name="line_move">%1$s → %2$s</string>
     <string name="line_file">Move to %1$s</string>
@@ -750,6 +752,9 @@
     <string name="chat_long">This chat is long. Thoughty no longer sees its first messages.</string>
     <string name="go_latest">Go to latest</string>
     <string name="reasoning">How Thoughty got there</string>
+    <string name="about_one">About: %1$s</string>
+    <plurals name="about_notes"><item quantity="one">About %1$d note</item><item quantity="other">About %1$d notes</item></plurals>
+    <string name="about_nothing">Ask about something else</string>
     <string name="editing_message">You are changing your last message.</string>
     <string name="edit_send_again">Edit and send again</string>
     <string name="save_to_inbox">Save to inbox</string>
@@ -761,6 +766,12 @@
     <string name="doing_read">Reading %1$s</string>
     <string name="did_read">Read %1$s</string>
     <string name="a_note">a note</string>
+    <string name="doing_text">Looking for the text %1$s</string>
+    <string name="did_text">Looked for the text %1$s</string>
+    <string name="doing_links">Looking for links to %1$s</string>
+    <string name="did_links">Looked for links to %1$s</string>
+    <string name="doing_history">Reading older versions of %1$s</string>
+    <string name="did_history">Read older versions of %1$s</string>
     <string name="doing_search">Searching for %1$s</string>
     <string name="did_search">Searched for %1$s</string>
     <string name="doing_agenda">Checking your agenda</string>

@@ -33,3 +33,5 @@ No test here can check these. Use a **copy** of your org files until you trust t
    an event at "15:00 GMT", and check the time on the card.
 17. **Cards:** ask Thoughty for three changes at once. Swipe the first card right and the second one left. On the third, tap a line,
    change it, and leave another one out. Check that the swipe feels right, and that it doesn't start when you scroll a long card.
+18. **Ask Thoughty:** hold a note in the agenda, press **Ask Thoughty**, and ask when you last changed it. Then ask for a new notebook
+   for a trip, and approve it. Check that the notebook shows up with its notes.

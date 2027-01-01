@@ -127,7 +127,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 
 /** A message on its way, and the chat that it comes after. */
-private data class Sent(val words: String, val over: List<Message>, val again: Boolean)
+private data class Sent(val words: String, val over: List<Message>, val again: Boolean, val about: List<About>)
 
 /** Further than any message is long, so the list stops at its end. */
 private const val FAR = 1_000_000
@@ -161,15 +161,17 @@ fun ThoughtyScreen() {
     /** Sends a message. If that fails, the words come back into the box. */
     fun say(words: String, again: Boolean = false) {
         follow = true
-        sent = Sent(words, chat.messages, again)
+        val about = if (again) all.lastOrNull { it.said != null }?.said?.about.orEmpty() else ui.about
+        ui.about = emptyList()
+        sent = Sent(words, chat.messages, again, about)
         ui.run {
             try {
-                ui.ask({ why -> if (text.isBlank()) { text = words; editing = again }; if (ui.graph.thoughty.problem.value == null) ui.tell(why) }) { ui.graph.thoughty.act(if (again) Act.SayAgain(words) else Act.Say(words)) }
+                ui.ask({ why -> if (text.isBlank()) { text = words; editing = again; if (!again) ui.about = about }; if (ui.graph.thoughty.problem.value == null) ui.tell(why) }) { ui.graph.thoughty.act(if (again) Act.SayAgain(words) else Act.Say(words, about)) }
             } finally { sent = null }
         }
     }
     fun type() = scope.launch { withFrameNanos { }; runCatching { focus.requestFocus() }; keyboard?.show() }
-    fun newChat() { editing = false; follow = true; ui.act(Act.NewChat); scope.launch { drawer.close() }; if (ready) type() }
+    fun newChat() { editing = false; ui.about = emptyList(); follow = true; ui.act(Act.NewChat); scope.launch { drawer.close() }; if (ready) type() }
 
     val shown = remember(typing, chat.id, chat.messages.size) { if (typing.chat == chat.id && typing.after == chat.messages.size) visibleText(typing.text) else "" }
     val turns = if (sending?.again == true) all.dropLast(1) else all
@@ -190,7 +192,7 @@ fun ThoughtyScreen() {
     if (renaming) RenameChat(chat.id, chatTitle(chat)) { renaming = false }
     BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
 
-    ModalNavigationDrawer({ PastChats(chat.id, ::newChat, { scope.launch { drawer.snapTo(DrawerValue.Closed); ui.go(Place.Tasks) } }) { id -> editing = false; follow = true; ui.act(Act.OpenChat(id)); scope.launch { drawer.close() } } }, drawerState = drawer) {
+    ModalNavigationDrawer({ PastChats(chat.id, ::newChat, { scope.launch { drawer.snapTo(DrawerValue.Closed); ui.go(Place.Tasks) } }) { id -> editing = false; ui.about = emptyList(); follow = true; ui.act(Act.OpenChat(id)); scope.launch { drawer.close() } } }, drawerState = drawer) {
         Page(
             if (chat.kind == ChatKind.SCHEDULED && chat.topic.isEmpty()) stringResource(R.string.reminder_chat) else if (chat.kind == ChatKind.USER && chat.topic.isEmpty()) stringResource(R.string.thoughty) else chatTitle(chat),
             onTitle = if (ready && chat.id.isNotEmpty()) ({ renaming = true }) else null,
@@ -252,7 +254,7 @@ fun ThoughtyScreen() {
                                 onAgain = if (last && lastSaid != null && !busy) ({ say(lastSaid.said!!.text, again = true) }) else null,
                             )
                         }
-                        if (sending != null) item { Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) { Said(sending.words, null); Live(null) } }
+                        if (sending != null) item { Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) { Said(sending.words, sending.about, null); Live(null) } }
                         if (failed) item {
                             Trouble(chat.error.ifBlank { stringResource(R.string.model_problem) })
                             TextButton({ send(Act.Retry) }) { Text(stringResource(R.string.try_again)) }
@@ -285,6 +287,10 @@ private fun InputBox(text: String, onText: (String) -> Unit, focus: FocusRequest
             if (editing) Row(Modifier.padding(start = 18.dp), verticalAlignment = Alignment.CenterVertically) {
                 Hint(R.string.editing_message, Modifier.weight(1f))
                 Press(Icons.Default.Close, R.string.cancel, onClick = onCancel)
+            } else if (ui.about.isNotEmpty()) Row(Modifier.padding(start = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.AutoAwesome, null, Modifier.padding(end = 8.dp).size(18.dp), LocalMarks.current.thoughty)
+                Text(aboutText(ui.about), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+                Press(Icons.Default.Close, R.string.about_nothing) { ui.about = emptyList() }
             }
             Row(verticalAlignment = Alignment.Bottom) {
                 TextField(
@@ -304,7 +310,7 @@ private fun InputBox(text: String, onText: (String) -> Unit, focus: FocusRequest
 @Composable
 private fun TurnView(turn: Turn, live: Boolean, typing: String, onEdit: (() -> Unit)?, onAgain: (() -> Unit)?) = Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
     val ui = LocalUi.current
-    turn.said?.let { Said(it.text, onEdit) }
+    turn.said?.let { Said(it.text, it.about, onEdit) }
     if (turn.reasoning().isNotBlank()) Quiet(Icons.Default.Lightbulb, stringResource(R.string.reasoning)) { Hint(turn.reasoning()) }
     if (turn.steps.isNotEmpty()) {
         val one = turn.steps.distinct().singleOrNull()
@@ -334,15 +340,23 @@ fun copy(ui: Ui, text: String) {
 @Composable
 private fun SmallPress(icon: ImageVector, label: Int, onClick: () -> Unit) = IconButton(onClick) { Icon(icon, stringResource(label), Modifier.size(18.dp), MaterialTheme.colorScheme.onSurfaceVariant) }
 
+/** Such as "About: Pay rent" or "About 3 notes". */
+@Composable
+private fun aboutText(about: List<About>): String = about.singleOrNull()?.let { stringResource(R.string.about_one, plain(when (it) { is About.Note -> it.v1.title; is About.Card -> it.title })) }
+    ?: pluralStringResource(R.plurals.about_notes, about.size, about.size)
+
 /** The user's own words. A tap or a long press opens the menu. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Said(text: String, onEdit: (() -> Unit)?) = Box(Modifier.fillMaxWidth().padding(start = 48.dp), Alignment.CenterEnd) {
+private fun Said(text: String, about: List<About>, onEdit: (() -> Unit)?) = Box(Modifier.fillMaxWidth().padding(start = 48.dp), Alignment.CenterEnd) {
     val ui = LocalUi.current
     var menu by remember { mutableStateOf(false) }
     Box {
         Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.primaryContainer) {
-            Text(text, Modifier.combinedClickable(onClickLabel = stringResource(R.string.more_actions), onLongClick = { menu = true }) { menu = true }.padding(horizontal = 16.dp, vertical = 11.dp), style = MaterialTheme.typography.bodyLarge)
+            Column(Modifier.combinedClickable(onClickLabel = stringResource(R.string.more_actions), onLongClick = { menu = true }) { menu = true }.padding(horizontal = 16.dp, vertical = 11.dp)) {
+                if (about.isNotEmpty()) Text(aboutText(about), maxLines = 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f), style = MaterialTheme.typography.labelMedium)
+                Text(text, style = MaterialTheme.typography.bodyLarge)
+            }
         }
         Menu(menu, { menu = false }) {
             Item(R.string.copy) { copy(ui, text) }
@@ -439,6 +453,9 @@ private fun stepText(s: Step, done: Boolean): String = when (s.look) {
     Look.NOTEBOOK -> stringResource(if (done) R.string.did_read else R.string.doing_read, s.what)
     Look.NOTE -> stringResource(if (done) R.string.did_read else R.string.doing_read, plain(s.what).ifEmpty { stringResource(R.string.a_note) })
     Look.SEARCH -> stringResource(if (done) R.string.did_search else R.string.doing_search, s.what)
+    Look.TEXT -> stringResource(if (done) R.string.did_text else R.string.doing_text, s.what)
+    Look.LINKS -> stringResource(if (done) R.string.did_links else R.string.doing_links, plain(s.what).ifEmpty { stringResource(R.string.a_note) })
+    Look.HISTORY -> stringResource(if (done) R.string.did_history else R.string.doing_history, plain(s.what).ifEmpty { stringResource(R.string.a_note) })
     Look.AGENDA -> stringResource(if (done) R.string.did_agenda else R.string.doing_agenda)
     Look.STOPS -> stringResource(if (done) R.string.did_stops else R.string.doing_stops)
     Look.TIME -> stringResource(if (done) R.string.did_time else R.string.doing_time)

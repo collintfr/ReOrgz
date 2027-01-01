@@ -9,6 +9,7 @@ use regex::Captures;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
+use super::About;
 use super::tools::{self, LOOK, TOOLS};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, strum::Display)]
@@ -48,11 +49,14 @@ pub struct Message {
     /// The first message of a turn. Long chats get cut only here.
     #[serde(default)]
     pub starts: bool,
+    /// What the user asked about, for the screen. The model gets it in a hidden message.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub about: Vec<About>,
 }
 
 impl Message {
     pub fn new(role: Role, text: impl Into<String>) -> Message {
-        Message { role, text: text.into(), calls: Vec::new(), call_id: None, hidden: false, reasoning: String::new(), starts: false }
+        Message { role, text: text.into(), calls: Vec::new(), call_id: None, hidden: false, reasoning: String::new(), starts: false, about: Vec::new() }
     }
 
     pub fn hidden(text: impl Into<String>) -> Message {

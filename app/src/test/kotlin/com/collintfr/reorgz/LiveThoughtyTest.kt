@@ -30,7 +30,7 @@ class LiveThoughtyTest : Scenario() {
 
     private fun say(text: String) = runBlocking {
         withTimeout(240_000) {
-            graph.thoughty.act(Act.Say(text))
+            graph.thoughty.act(Act.Say(text, emptyList()))
             while (chat.phase == Phase.THINKING) { delay(1000); graph.thoughty.refresh() }
         }
         check(chat.phase == Phase.READY) { "no answer: ${chat.error}" }

@@ -185,7 +185,7 @@ class NoteActions(private val notes: Notes, private val settings: Store<AppSetti
     }
 
     suspend fun createNotebook(title: String): String? {
-        val name = fileName(title) ?: return null
+        val name = newFileName(title) ?: return null
         val made = notes.edit { all -> if (all.any { it.name.equals(name, true) }) emptyMap() else mapOf(name to Document.parse("#+TITLE: ${title.trim()}\n\n")) }
         return name.takeIf { made }
     }
@@ -193,7 +193,7 @@ class NoteActions(private val notes: Notes, private val settings: Store<AppSetti
     suspend fun deleteNotebook(name: String) { notes.edit { mapOf(name to null) } }
 
     suspend fun renameNotebook(name: String, title: String): String? {
-        val next = fileName(title)?.let { if ('/' in name) name.substringBeforeLast('/') + "/" + it else it } ?: return null
+        val next = newFileName(title)?.let { if ('/' in name) name.substringBeforeLast('/') + "/" + it else it } ?: return null
         val ok = notes.edit { all ->
             val old = all.named(name)
             if (old == null || all.any { it.name.equals(next, true) }) return@edit emptyMap()
@@ -204,10 +204,5 @@ class NoteActions(private val notes: Notes, private val settings: Store<AppSetti
             }
         }
         return next.takeIf { ok }
-    }
-
-    companion object {
-        fun fileName(title: String): String? = title.trim().removeSuffix(".org").replace(Regex("""[/\\:*?"<>|\u0000-\u001f]+"""), "-").trim('.', ' ', '-')
-            .takeIf { it.isNotEmpty() }?.let { "$it.org" }?.takeIf { Notes.safe(it) }
     }
 }

@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.automirrored.filled.Label
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.AlarmOff
 import androidx.compose.material.icons.filled.Archive
@@ -217,6 +218,7 @@ fun EntryMenu(entry: Entry, ref: EntryRef, canOpen: Boolean = false, onClose: ()
         States(entry) { s -> ui.run { ui.graph.actions.setState(ref, s) }; onClose() }
         Column {
             if (canOpen) Action(Icons.AutoMirrored.Filled.OpenInNew, R.string.open_note) { onClose(); ui.go(Place.Note(ref)) }
+            if (ui.canAsk(ref.notebook)) Action(Icons.Default.AutoAwesome, R.string.ask_thoughty) { onClose(); ui.askAbout(listOf(ref)) }
             Action(Icons.Default.Event, R.string.set_dates) { panel = Panel.WHEN }
             Action(Icons.AutoMirrored.Filled.Label, R.string.set_tags) { panel = Panel.TAGS }
             Action(Icons.Default.Alarm, R.string.set_alarm) { panel = Panel.ALARM }

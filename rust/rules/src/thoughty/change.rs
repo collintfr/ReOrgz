@@ -2,18 +2,20 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use orgzly::text::{is_blank, trim_end};
+use orgzly::text::{eq_ignore_case, is_blank, trim_end};
 use orgzly::{DateTime, Document, Entry, Plan, Timestamp, merge};
 use serde::{Deserialize, Serialize};
 
 use super::ids::Shift;
 use super::when;
-use crate::notebook::{EntryRef, Notebook, find, named};
+use crate::notebook::{EntryRef, Notebook, find, is_ours, named};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 #[cfg_attr(feature = "phone", derive(uniffi::Enum))]
 pub enum ChangeKind {
+    /// `notebook` is the new name, and `after` is the whole file.
+    CreateNotebook,
     Create,
     Update,
     Move,
@@ -95,6 +97,9 @@ impl Change {
     }
 
     fn apply_now(&self, notebooks: &[Notebook], now: DateTime) -> Result<Done, Refused> {
+        if self.kind == ChangeKind::CreateNotebook {
+            return self.create_notebook(notebooks);
+        }
         let home = named(notebooks, &self.notebook).ok_or(Refused::Expired)?;
         if self.kind == ChangeKind::Create {
             return self.create(home);
@@ -109,7 +114,7 @@ impl Change {
             added: 0,
         };
         Ok(match self.kind {
-            ChangeKind::Create => unreachable!("handled above"),
+            ChangeKind::CreateNotebook | ChangeKind::Create => unreachable!("handled above"),
             ChangeKind::Update => {
                 let edited = self.update(found.entry(), doc)?;
                 done(vec![(name, doc.replace(found.index, edited))], Shift { from: 0..0, ..went(Some(name.clone()), 0) })
@@ -144,6 +149,20 @@ impl Change {
                 done(vec![(name, left), (&home.name, joined)], went(Some(home.name.clone()), at))
             }
         })
+    }
+
+    /// True if a notebook has this name already. Some systems see no difference between small and capital letters.
+    pub(super) fn is_taken(&self, notebooks: &[Notebook]) -> bool {
+        self.kind == ChangeKind::CreateNotebook && notebooks.iter().any(|n| eq_ignore_case(&n.name, &self.notebook))
+    }
+
+    fn create_notebook(&self, notebooks: &[Notebook]) -> Result<Done, Refused> {
+        if self.is_taken(notebooks) || !is_ours(&self.notebook) {
+            return Err(Refused::Expired);
+        }
+        let (name, doc) = (&self.notebook, Document::parse(&self.after));
+        let shift = Shift { source: name.clone(), from: 0..0, to: Some(name.clone()), at: 0 };
+        Ok(Done { added: doc.entries().len(), documents: BTreeMap::from([(name.clone(), doc)]), shift })
     }
 
     fn create(&self, home: &Notebook) -> Result<Done, Refused> {

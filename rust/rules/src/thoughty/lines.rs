@@ -122,6 +122,7 @@ pub fn lines(asks: &Asks) -> Vec<Line> {
     let whole = |action| vec![Line { action, part: CardPart::Whole }];
     match asks {
         Asks::Edit(change) => match change.kind {
+            ChangeKind::CreateNotebook => whole(Action::NewNotebook),
             ChangeKind::Move => whole(Action::Move),
             ChangeKind::Archive => whole(Action::Archive),
             ChangeKind::Delete => whole(Action::Delete),
@@ -192,7 +193,7 @@ fn is_alarm(property: &str) -> bool {
 /// The change without the parts that the user left out.
 pub fn left_out(change: &Change, parts: &[CardPart], keywords: Arc<Keywords>) -> Change {
     let doc = Document::parse_with(&change.after, keywords);
-    let Some(new) = doc.entries().first().filter(|_| !parts.is_empty()) else { return change.clone() };
+    let Some(new) = doc.entries().first().filter(|_| !parts.is_empty() && change.kind != ChangeKind::CreateNotebook) else { return change.clone() };
     let old = base(change, new);
     let next = parts.iter().fold(new.clone(), |e, part| without(e, &old, *part));
     Change { after: doc.replace(0, next).text(), ..change.clone() }

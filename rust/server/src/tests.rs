@@ -11,7 +11,7 @@ use axum::routing::post;
 use axum::{Json, Router};
 use rules::Notebook;
 use rules::link::{Act, ServerState};
-use rules::thoughty::{Approval, CardStatus, ChatKind, Phase};
+use rules::thoughty::{Approval, CardStatus, ChatKind, Phase, Role};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::net::TcpListener;
@@ -137,7 +137,7 @@ impl World {
     }
 
     async fn say(&self, text: &str) -> Arc<ServerState> {
-        self.act(Act::Say { text: text.to_owned() }).await
+        self.act(Act::Say { text: text.to_owned(), about: Vec::new() }).await
     }
 
     fn approve(cards: &[usize]) -> Act {
@@ -212,6 +212,23 @@ async fn a_suggestion_expires_if_you_changed_its_note() {
     let status = |id: usize| state.chat.cards.iter().find(|c| c.id == id).unwrap().status;
     assert_eq!((CardStatus::Expired, CardStatus::Approved), (status(cards[0]), status(cards[1])));
     assert_eq!(format!("{mine}* New\n").as_bytes(), world.remote("home.org"));
+
+    // Git has the older versions, also from before a new title and a move.
+    let moved = "* Café\n* DONE Called Ana\nAsk about the car.\n* Home\n* New\n";
+    world.phone_saves("home.org", moved.as_bytes());
+    world.model_calls(&[
+        ("note_history", json!({ "id": id })),
+        ("note_history", json!({ "id": id, "before": "2020-01-01" })),
+        ("note_history", json!({ "id": "zzz" })),
+    ]);
+    let state = world.say("What did it say before?").await;
+    let heard: Vec<&str> = state.chat.messages.iter().rev().filter(|m| m.role == Role::Tool).take(3).map(|m| m.text.as_str()).collect();
+    assert!(heard[0].starts_with("Error: no entry") && heard[1].starts_with("There is no version"), "{heard:?}");
+    let places: Vec<_> = ["* DONE Called Ana\nAsk about the car.", "* TODO Call Ana\nAsk about the car.", "* TODO Call Ana\n(This is the first"]
+        .iter()
+        .map(|p| heard[2].find(p))
+        .collect();
+    assert!(places.iter().all(Option::is_some) && places.is_sorted(), "{}", heard[2]);
 }
 
 #[tokio::test]
@@ -451,7 +468,7 @@ async fn the_app_reaches_the_server_while_git_is_slow() {
     let (at, port) = (dir.path().display(), silent.local_addr().unwrap().port());
     let config = format!("data = '{at}/data'\ntokenFile = '{at}/token'\ngit.url = 'git://127.0.0.1:{port}/notes.git'\nthoughty.model = 'test'\n");
     let (address, runner) = start(&config).await;
-    let waits = tokio::spawn(async move { runner.act(Act::Say { text: "Hi".to_owned() }).await });
+    let waits = tokio::spawn(async move { runner.act(Act::Say { text: "Hi".to_owned(), about: Vec::new() }).await });
     _ = silent.accept().await.unwrap();
     let ask = reqwest::Client::new().get(format!("{address}/v1/state")).bearer_auth(TOKEN).timeout(Duration::from_secs(5));
     assert_eq!(200, ask.send().await.unwrap().status());

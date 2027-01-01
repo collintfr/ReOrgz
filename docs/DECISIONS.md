@@ -1480,3 +1480,31 @@ You approved the plan for these changes. Decisions that the plan didn't name say
 - **Other option:** Take the pictures by hand. Then nobody notices when one breaks.
 - **To change it later:** Easy
 - **Status:** Waits for your approval
+
+### 172. Thoughty can suggest a notebook
+
+- **Choice:** One card holds the new notebook and its first notes. You approve or reject all of it. To change a note first, use **Edit org text** in the menu of the card. A slash in the name puts the notebook into a folder. If you already have a notebook with the name, Thoughty can't make it.
+- **Why:** A notebook and its notes belong together, so one press is enough.
+- **Limits:** You can't leave out a single note with a tap. Thoughty can add more notes only after you approve the notebook.
+- **Other option:** One card for the notebook, and one for each note. Then a note has no place to go if you reject the notebook.
+- **What it needs:** Update the app and the server together. An older app can't read the new card.
+- **To change it later:** Medium. The app and the server share it
+- **Status:** You approved the plan. The details wait for your approval
+
+### 173. Three more ways for Thoughty to look things up
+
+- **Choice:** Thoughty can search for an exact text or a pattern (`grep`), find notes that link to a note (`links_to`), and read older versions of a note (`note_history`). The server reads the older versions from Git. All three only read, and they skip hidden notebooks. Thoughty also has them while it sorts your email.
+- **Why:** The old search finds words, but not a part of a number, a property or a link. You asked for better tools to look things up.
+- **Limits:** The history goes back at most 200 saved changes of a notebook. If a note came from another notebook, its history starts on the day it moved.
+- **Other option:** Let Thoughty run any Git or shell command. That finds more, but it could also change or send something.
+- **To change it later:** Easy
+- **Status:** You approved the plan. The details wait for your approval
+
+### 174. "Ask Thoughty" on a note or a card
+
+- **Choice:** Hold a note, or open the menu of a card, and press **Ask Thoughty**. The text box then shows what your message is about, and Thoughty gets that note or card with it. A note starts a new chat, and the old one stays in the list. In a notebook, you can ask about several notes at once. The choice isn't there for notes in hidden notebooks.
+- **Why:** You don't have to describe which note you mean, and Thoughty doesn't have to search for it.
+- **What changes:** A message usually cancels the cards that wait. A question about a card keeps them all open.
+- **Other option:** Ask in the chat that is open. Then a question about a note cancels the cards that wait there.
+- **To change it later:** Easy
+- **Status:** You approved the plan. The details wait for your approval

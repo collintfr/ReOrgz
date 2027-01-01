@@ -3,11 +3,12 @@
 use itertools::Itertools;
 use orgzly::document::stem;
 use orgzly::query::Target;
-use orgzly::text::{shorten, trim_end};
+use orgzly::text::{shorten, trim, trim_end};
 use orgzly::{Date, Document, Entry, Query};
 use serde::{Deserialize, Serialize};
 
 use crate::colors::NOTEBOOKS;
+use crate::sync::conflict_of;
 
 pub(crate) const ARCHIVE_ENDING: &str = "_archive";
 /// The settings in the file that hold the look that the user picked.
@@ -155,6 +156,25 @@ impl Notebook {
 
 pub fn is_notebook(name: &str) -> bool {
     name.strip_suffix(ARCHIVE_ENDING).unwrap_or(name).ends_with(".org")
+}
+
+/// Only visible org files inside the notebooks folder. Git never gives a name that leaves it, but a model might.
+pub fn is_ours(name: &str) -> bool {
+    let is_plain = |part: &str| !part.trim().is_empty() && !part.starts_with('.');
+    is_notebook(name) && name.split('/').all(is_plain) && !name.contains(['\0', '\\']) && conflict_of(name).is_none()
+}
+
+/// The file name for a new notebook, or `None` if nothing in `title` can be part of one. With `in_folder`, a slash
+/// puts the notebook into a folder.
+pub fn file_name(title: &str, in_folder: bool) -> Option<String> {
+    let clean = |part: &str| {
+        let is_bad = |c: char| matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' | '\0'..='\u{1f}');
+        part.split(is_bad).filter(|p| !p.is_empty()).join("-").trim_matches(['.', ' ', '-']).to_owned()
+    };
+    let title = trim(title);
+    let title = title.strip_suffix(".org").unwrap_or(title);
+    let parts: Vec<String> = if in_folder { title.split('/').map(clean).filter(|p| !p.is_empty()).collect() } else { vec![clean(title)] };
+    Some(format!("{}.org", parts.join("/"))).filter(|name| is_ours(name) && name != ".org")
 }
 
 #[derive(Clone, Copy, Debug)]

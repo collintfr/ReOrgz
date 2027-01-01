@@ -34,6 +34,11 @@ fn read(at: chrono::DateTime<Tz>) -> Option<DateTime> {
     DateTime::parse(&at.format("%Y-%m-%dT%H:%M:%S%.6f").to_string())
 }
 
+/// The user's own time for a number of seconds since 1970.
+pub fn at(seconds: i64) -> Option<DateTime> {
+    read(chrono::DateTime::from_timestamp(seconds, 0)?.with_timezone(&zone()))
+}
+
 pub fn now() -> DateTime {
     read(Utc::now().with_timezone(&zone())).expect("the clock shows a valid time")
 }

@@ -11,14 +11,16 @@ use std::time::Duration;
 use anyhow::{Context, Result, anyhow, bail};
 use orgzly::Document;
 use rules::Notebook;
-use rules::notebook::is_notebook;
-use rules::sync::conflict_of;
+use rules::notebook::is_ours;
 use tokio::process::Command;
 
 use crate::config::Git;
 
 /// A server that doesn't answer must not hold up the chat for long.
 const PATIENCE: Duration = Duration::from_secs(60);
+
+/// Looking further back takes too long.
+pub const MOST_VERSIONS: usize = 200;
 
 pub struct Notes {
     git: Git,
@@ -43,12 +45,6 @@ pub enum Saved {
 /// Quotes text for the shell that Git starts.
 fn quoted(path: &Path) -> String {
     format!("'{}'", path.display().to_string().replace('\'', r"'\''"))
-}
-
-/// Only visible org files inside the folder. Git never gives a name that leaves it, but a model might.
-fn is_ours(name: &str) -> bool {
-    let is_plain = |part: &str| !part.trim().is_empty() && !part.starts_with('.');
-    is_notebook(name) && name.split('/').all(is_plain) && !name.contains(['\0', '\\']) && conflict_of(name).is_none()
 }
 
 /// Reads UTF-8. Older files that aren't UTF-8 still keep every byte.
@@ -186,6 +182,18 @@ impl Notes {
         Ok(books)
     }
 
+    /// The older versions of a notebook, newest first: when each was saved, in seconds, and its commit.
+    pub async fn versions(&self, name: &str) -> Result<Vec<(i64, String)>> {
+        let list = self.run(&["--literal-pathspecs", "log", "--format=%ct %H", &format!("--max-count={MOST_VERSIONS}"), "--", name]).await?;
+        Ok(list.lines().filter_map(|l| l.split_once(' ')).filter_map(|(at, id)| Some((at.parse().ok()?, id.to_owned()))).collect())
+    }
+
+    /// A notebook as it was in a commit, or `None` if it wasn't there.
+    pub async fn version(&self, name: &str, commit: &str) -> Result<Option<Document>> {
+        let output = self.try_run(&["show", &format!("{commit}:{name}")]).await?;
+        Ok(output.status.success().then(|| Document::parse(&decode(output.stdout).0)))
+    }
+
     /// Writes, commits and pushes in one step. If any part of that goes wrong, nothing changes.
     pub async fn save(&mut self, documents: &BTreeMap<String, Document>) -> Result<Saved> {
         let saved = self.try_save(documents).await;
@@ -237,9 +245,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_name_never_leaves_the_folder_and_a_file_keeps_its_bytes() {
-        assert!(["home.org", "work/plans.org", "home.org_archive"].iter().all(|n| is_ours(n)));
-        assert!(!["../home.org", "/etc/a.org", ".git/a.org", "a/../b.org", "a//b.org", "a\\b.org", "notes.txt", ""].iter().any(|n| is_ours(n)));
+    fn a_file_keeps_its_bytes() {
         let every: Vec<u8> = (0..=255).collect();
         for bytes in [every, "* Café ☕\r\n".into(), vec![b'*', b' ', 0xe9]] {
             let (text, is_utf8) = decode(bytes.clone());

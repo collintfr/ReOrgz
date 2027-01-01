@@ -10,7 +10,7 @@ use serde_json::Value;
 use crate::alarms::ReminderSettings;
 use crate::programs::{MailProgram, ProgramState};
 use crate::thoughty::{
-    Approval, Chat, ChatEvent, ChatKind, Email, Mark, Phase, ScheduledTask, SentReminder, Settings, Setup, TaskChange, last_words, reminder_chat,
+    About, Approval, Chat, ChatEvent, ChatKind, Email, Mark, Phase, ScheduledTask, SentReminder, Settings, Setup, TaskChange, last_words, reminder_chat,
 };
 
 /// What the app needs to reach the server. A QR code holds it as one line of text.
@@ -43,6 +43,9 @@ impl Pairing {
 pub enum Act {
     Say {
         text: String,
+        /// The notes or cards that the message is about.
+        #[serde(default)]
+        about: Vec<About>,
     },
     /// Takes back the last message and its answer, and sends this text in its place.
     SayAgain {
@@ -104,7 +107,7 @@ impl Act {
     /// The step in the open chat, or `None` if this does something else.
     pub fn chat_event(&self) -> Option<ChatEvent> {
         Some(match self.clone() {
-            Act::Say { text } => ChatEvent::Said { text, note: String::new(), review: false },
+            Act::Say { text, about } => ChatEvent::Said { text, note: String::new(), review: false, about },
             Act::SayAgain { text } => ChatEvent::SayAgain(text),
             Act::Approve { approve, reject } => ChatEvent::ApproveMany { approve, reject },
             Act::Reject { card, reason } => ChatEvent::Reject { card, reason },

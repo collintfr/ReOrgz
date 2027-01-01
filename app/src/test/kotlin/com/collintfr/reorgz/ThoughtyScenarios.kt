@@ -3,6 +3,8 @@ package com.collintfr.reorgz
 import android.app.NotificationManager
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -255,7 +257,7 @@ class ThoughtyScenarios : Scenario() {
         until("The chat is still open") { screen.waitForIdle(); graph.thoughty.watching == null }
         says("", add("n", 0, "Buy milk"))
         says("Look at the card.")
-        runBlocking { graph.thoughty.act(Act.Say("I need milk")) }
+        runBlocking { graph.thoughty.act(Act.Say("I need milk", emptyList())) }
         until("No notification: ${notices()}") { "1 suggestion waits for you." in notices() }
         until("No raised hand") { showsHand() }
         runBlocking { graph.thoughty.act(Act.Reject(state.chat.openCards.single().id, "")) }
@@ -355,5 +357,23 @@ class ThoughtyScenarios : Scenario() {
         tapIcon("Send answer")
         see("And Rome.")
         until("Your own words did not arrive") { state.chat.messages.any { "Rome in July" in it.text } && state.chat.openCards.isEmpty() }
+
+        // You ask about a note. Thoughty gets it in a new chat, and suggests a notebook with its first notes.
+        screen.runOnIdle { ui.root(Place.Outline("home.org")) }
+        screen.onAllNodesWithText("Buy paint").onFirst().performTouchInput { longClick() }
+        tapIcon("Ask Thoughty")
+        see("About: Buy paint")
+        until("No new chat") { state.chat.messages.isEmpty() }
+        picture("thoughty-about")
+        while (model.takeRequest(0, java.util.concurrent.TimeUnit.SECONDS) != null) Unit
+        says("", call("nb", "create_notebook", """{"name":"Paint job","entries":["* TODO Measure the walls","Colors"]}"""))
+        says("Here is a notebook for it.")
+        say("Make a plan for this")
+        see("New notebook with 2 notes")
+        assertTrue("about this entry" in heard())
+        see("About: Buy paint")
+        tap("Approve")
+        until("The new notebook isn't there") { "* TODO Measure the walls\n* Colors" in file("Paint job.org") }
+        assertEquals(file("Paint job.org"), git("show", "main:Paint job.org"))
     }
 }

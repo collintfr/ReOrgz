@@ -7,6 +7,7 @@ mod guide;
 mod ids;
 mod lines;
 mod mail;
+mod past;
 mod preview;
 pub mod prose;
 mod tasks;
@@ -30,6 +31,7 @@ pub use guide::{REMINDERS, SOUNDS, STOPS, Setup, TOPICS, help};
 pub use ids::{IdBook, KnownId, Shift, follow, refresh};
 pub use lines::{Action, CardPart, Line, Sign, left_out, lines, mail_left_out};
 pub use mail::{Draft, Email, MailChange, MailName, Mark, Search, Sorting, batches, is_going, remember};
+pub use past::Past;
 pub use preview::{Face, Preview, PropertyChange, TagChange};
 pub use tasks::{ScheduledTask, TaskChange, with};
 pub use turn::{Look, Step, Turn, step, turns};
@@ -352,6 +354,19 @@ pub struct Approval {
     pub without: Vec<CardPart>,
 }
 
+/// What a message is about, if the user held something and pressed "Ask Thoughty".
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+#[cfg_attr(feature = "phone", derive(uniffi::Enum))]
+pub enum About {
+    Note(EntryRef),
+    /// A card in the same chat, by its number. `title` is for the screen.
+    Card {
+        card: usize,
+        title: String,
+    },
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum ChatEvent {
     /// `note` is extra text for the model that doesn't show in the chat. A message from the user
@@ -360,6 +375,7 @@ pub enum ChatEvent {
         text: String,
         note: String,
         review: bool,
+        about: Vec<About>,
     },
     /// Takes back the last message and its answer, and sends this text in its place.
     SayAgain(String),

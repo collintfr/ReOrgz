@@ -114,7 +114,7 @@ fun SettingsScreen() {
 
         Heading(R.string.new_notes)
         var inbox by remember { mutableStateOf(s.inbox) }
-        Field(R.string.inbox, inbox, R.string.inbox_hint) { v -> inbox = v; NoteActions.fileName(v)?.let { n -> change { it.copy(inbox = n) } } }
+        Field(R.string.inbox, inbox, R.string.inbox_hint) { v -> inbox = v; newFileName(v)?.let { n -> change { it.copy(inbox = n) } } }
         Hint(stringResource(R.string.about_app, ui.graph.updater.current), Modifier.padding(top = 24.dp))
     }
 }

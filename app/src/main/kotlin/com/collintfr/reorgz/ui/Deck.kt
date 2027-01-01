@@ -147,7 +147,7 @@ private fun TopCard(card: Card, w: Draftwork, all: List<Card>, place: Pair<Int, 
     val original = card.change
     val change = original?.let { c -> w.edit?.let { c.copy(after = it) } ?: c }
     val lines = remember(change, card) { cardLines(if (change == null) card else card.copy(asks = Asks.Edit(change))) }
-    val isNote = w.edit?.let { t -> if (original == null) t.isNotBlank() else Document.parse(t).let { it.size() == 1 && it.preamble().isBlank() } } != false
+    val isNote = w.edit?.let { t -> if (original == null) t.isNotBlank() else original.kind == ChangeKind.CREATE_NOTEBOOK || Document.parse(t).let { it.size() == 1 && it.preamble().isBlank() } } != false
     val canApprove = card.question == null && isNote && lines.any { it.part !in w.without }
     val name = nameOf(card, change)
     fun approve() = onDecide(Decision(listOf(approval(card, w)), emptyList(), name))
@@ -203,6 +203,7 @@ private fun TopCard(card: Card, w: Draftwork, all: List<Card>, place: Pair<Int, 
                             if (all.size > 1) Item(R.string.next_card, onLater)
                             if (original != null && lines.none { it.part == CardPart.WHOLE && it.action in WHOLE_ONLY }) Item(if (w.org) R.string.show_note else R.string.edit_org) { w.org = !w.org }
                             if (w.edit != null || w.without.isNotEmpty()) Item(R.string.undo_edit) { w.edit = null; w.without = emptySet(); w.org = false }
+                            if (card.question == null) Item(R.string.ask_thoughty) { ui.about = listOf(About.Card(card.id, name)); ui.typeNow = true }
                             if (card.question == null) Item(R.string.reject_why) { w.why = "" }
                             if (open.size > 1) {
                                 Item(stringResource(R.string.approve_all, open.size)) { if (gone > 0) asking = true else approveAll() }
@@ -215,6 +216,7 @@ private fun TopCard(card: Card, w: Draftwork, all: List<Card>, place: Pair<Int, 
                 Column((if (isQuestion) Modifier else Modifier.weight(1f, fill = false).then(scroll)).padding(start = 10.dp, end = 10.dp, top = 6.dp), Arrangement.spacedBy(2.dp)) {
                     if (card.question != null) Answers(card) { onAct(Act.Answer(card.id, it)) }
                     else if (w.org && change != null) Box(Modifier.padding(horizontal = 8.dp)) { SoftField(change.after, label = R.string.org_text, lines = 4, mono = true) { w.edit = it } }
+                    else if (change?.kind == ChangeKind.CREATE_NOTEBOOK) NotebookLines(change, lines, w)
                     else if (change != null) NoteLines(change, lines, w, ui)
                     else lines.forEach { l -> OtherLine(card, l, w) }
                     if (!isNote) Trouble(if (original == null) R.string.draft_empty else R.string.edit_not_a_note, Modifier.padding(horizontal = 8.dp))
@@ -259,7 +261,7 @@ private fun place(notebook: String, path: List<String>) = (listOf(notebook.remov
 
 @Composable
 private fun aboutOf(card: Card, change: Change?): String? = when {
-    change?.kind == ChangeKind.CREATE -> null
+    change?.kind == ChangeKind.CREATE || change?.kind == ChangeKind.CREATE_NOTEBOOK -> null
     change != null -> change.target?.let { place(it.notebook, it.path.dropLast(1)) }
     card.draft != null -> stringResource(R.string.draft_to, card.draft!!.to)
     card.mail != null -> card.mail!!.emails.singleOrNull()?.from ?: card.mail!!.account
@@ -323,6 +325,7 @@ private fun NoteLines(change: Change, lines: List<Line>, w: Draftwork, ui: Ui) {
             when (l.part) {
                 CardPart.WHOLE -> AnnotatedString(when (change.kind) {
                     ChangeKind.CREATE -> stringResource(if (l.action == Action.TASK) R.string.line_task else R.string.line_note, to)
+                    ChangeKind.CREATE_NOTEBOOK -> stringResource(R.string.new_notebook)
                     ChangeKind.MOVE -> stringResource(R.string.line_move, change.target?.let { place(it.notebook, it.path.dropLast(1)) }.orEmpty(), to)
                     ChangeKind.ARCHIVE -> stringResource(R.string.change_archive)
                     ChangeKind.DELETE -> stringResource(R.string.change_delete)
@@ -354,6 +357,23 @@ private fun NoteLines(change: Change, lines: List<Line>, w: Draftwork, ui: Ui) {
     }
     // A date alone can bring a reminder. It goes away with the date.
     if (effect != null && lines.none { it.part == CardPart.ALARM }) LineRow(Line(if (effect.isAlarm()) Action.ALARM else Action.REMINDER, CardPart.WHOLE), w, null, canLeaveOut = false) { effectText(effect) }
+}
+
+/** A new notebook, and each note that comes with it. */
+@Composable
+private fun NotebookLines(change: Change, lines: List<Line>, w: Draftwork) {
+    val doc = remember(change) { Document.parse(change.after) }
+    val count = doc.size()
+    lines.forEach { l -> LineRow(l, w, null, canLeaveOut = false) { AnnotatedString(if (count == 0) stringResource(R.string.line_notebook) else pluralStringResource(R.plurals.line_notebook_notes, count, count)) } }
+    for (i in 0 until count) {
+        val e = doc.entry(i)
+        val dates = entryNote(e)
+        Box(Modifier.padding(start = ((e.level - 1).coerceAtMost(4) * 18).dp)) {
+            LineRow(Line(if (e.state != null && !e.isDone) Action.TASK else Action.NEW_NOTE, CardPart.WHOLE), w, null, canLeaveOut = false) {
+                buildAnnotatedString { append(plain(e.title)); if (dates.isNotEmpty()) append("\n" + dates) }
+            }
+        }
+    }
 }
 
 /** The lines for a draft, a scheduled task or a change to email. */
@@ -389,7 +409,7 @@ private fun Details(card: Card, change: Change?, w: Draftwork) {
         if (card.why.isNotBlank()) Hint(card.why)
         mail?.emails?.forEach { Text("${it.from}: ${it.subject}", style = MaterialTheme.typography.bodyMedium) }
         if (diff != null) {
-            val canEdit = diff.kind == ChangeKind.CREATE || diff.kind == ChangeKind.UPDATE
+            val canEdit = diff.kind == ChangeKind.CREATE_NOTEBOOK || diff.kind == ChangeKind.CREATE || diff.kind == ChangeKind.UPDATE
             DiffView(diff.before, if (canEdit) withoutLines(diff, w.without.toList()).after else diff.before)
         }
     }

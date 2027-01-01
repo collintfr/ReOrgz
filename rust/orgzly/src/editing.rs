@@ -46,6 +46,12 @@ pub struct Span {
 }
 
 pattern!(LINK, r"\[\[[^\]\n]+\](?:\[[^\]\n]+\])?\]|(?-u:\b)https?://[^ \t\n\x0B\f\r>\])]+");
+/// The addresses of the links with brackets in `text`, such as "file:work.org::*Plan" for `[[file:work.org::*Plan][Plan]]`.
+pub fn links(text: &str) -> Vec<&str> {
+    let address = |m: regex::Match<'_>| m.as_str().strip_prefix("[[").and_then(|l| text.get(m.start() + 2..m.start() + 2 + l.find(']')?));
+    LINK.find_iter(text).filter_map(address).collect()
+}
+
 pattern!(DRAWER, r"\A{S}*:[a-zA-Z_0-9\-]+:(?:{S}{DOT}*)?\z");
 pattern!(BOX, r"\A{S}*(?:[-+*]|[0-9]+[.)]){S}+(\[[ xX\-]\])");
 pattern!(PLAN, r"(?-u:\b)(?:SCHEDULED|DEADLINE|CLOSED|CLOCK):");
