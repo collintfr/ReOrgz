@@ -12,6 +12,7 @@ use crate::alarms::{self, AlarmLine, ReminderSettings, Ring, StopMethod};
 use crate::calendar::{self, BadCalendar};
 use crate::colors::{self, Shade};
 use crate::contacts::{self, Contact, ContactChange, ContactMail, PhoneContact};
+use crate::desktop::{self, TabAct, Tabs};
 use crate::link::{self, Act, News, Pairing, Phone, ServerState};
 use crate::links::{self, LinkTarget};
 use crate::notebook::{self, EntryRef, Notebook};
@@ -627,6 +628,29 @@ pub fn write_phone_contacts(all: &[PhoneContact]) -> Result<String, Unreadable> 
     Ok(serde_json::to_string(all)?)
 }
 
+// The desktop app
+
+#[uniffi::export]
+pub fn new_tabs() -> Tabs {
+    Tabs::default()
+}
+
+#[uniffi::export]
+pub fn change_tabs(tabs: &Tabs, act: TabAct) -> Tabs {
+    tabs.after(act)
+}
+
+/// The tab where the user works.
+#[uniffi::export]
+pub fn current_tab(tabs: &Tabs) -> u32 {
+    tabs.current()
+}
+
+#[uniffi::export]
+pub fn find_names(query: &str, names: &[String]) -> Vec<usize> {
+    desktop::find_names(query, names)
+}
+
 // Calendars
 
 /// The link behind a notebook, or null if no calendar fills it.
@@ -732,6 +756,7 @@ saved! {
     SentReminder write_sent_reminder read_sent_reminder
     Settings write_thoughty read_thoughty
     Shared write_shared read_shared
+    Tabs write_tabs read_tabs
     Update write_update read_update
     WaysOut write_ways_out read_ways_out
 }

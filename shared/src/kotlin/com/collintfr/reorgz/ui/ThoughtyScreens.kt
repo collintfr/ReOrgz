@@ -181,14 +181,15 @@ fun ThoughtyScreen() {
     if (renaming) RenameChat(chat.id, chatTitle(chat)) { renaming = false }
     ui.graph.device.OnBack(drawer.isOpen) { scope.launch { drawer.close() } }
 
-    ModalNavigationDrawer({ PastChats(chat.id, ::newChat, { to -> scope.launch { drawer.snapTo(DrawerValue.Closed); ui.go(to) } }) { id -> editing = false; ui.about = emptyList(); follow = true; ui.act(Act.OpenChat(id)); scope.launch { drawer.close() } } }, drawerState = drawer) {
+    ModalNavigationDrawer({ PastChats(chat.id, ::newChat, { to -> scope.launch { drawer.snapTo(DrawerValue.Closed); ui.go(to) } }) { id -> editing = false; ui.about = emptyList(); follow = true; ui.act(Act.OpenChat(id)); scope.launch { drawer.close() } } }, drawerState = drawer, gesturesEnabled = isPhone()) {
         Page(
             if (chat.kind == ChatKind.SCHEDULED && chat.topic.isEmpty()) stringResource(R.string.reminder_chat) else if (chat.kind == ChatKind.USER && chat.topic.isEmpty()) stringResource(R.string.thoughty) else chatTitle(chat),
             onTitle = if (ready && chat.id.isNotEmpty()) ({ renaming = true }) else null,
-            lead = { Press(Icons.Default.Menu, R.string.past_chats) { keyboard?.hide(); scope.launch { drawer.open() } } },
+            // The left bar of the desktop app has the chats.
+            lead = if (!isPhone()) null else ({ Press(Icons.Default.Menu, R.string.past_chats) { keyboard?.hide(); scope.launch { drawer.open() } } }),
             actions = {
                 if (turns.isNotEmpty()) Press(Icons.Default.EditNote, R.string.new_chat) { newChat() }
-                Press(Icons.Default.Settings, R.string.thoughty_settings) { ui.go(Place.ThoughtySetup) }
+                if (isPhone()) Press(Icons.Default.Settings, R.string.thoughty_settings) { ui.go(Place.ThoughtySetup) }
             },
             // The box sits in the page's bottom slot, so a short message never covers it.
             bottom = {
@@ -283,7 +284,7 @@ private fun InputBox(text: String, onText: (String) -> Unit, focus: FocusRequest
             }
             Row(verticalAlignment = Alignment.Bottom) {
                 TextField(
-                    text, onText, Modifier.weight(1f).focusRequester(focus), enabled = ready, placeholder = { Text(stringResource(R.string.ask_thoughty)) }, maxLines = 7,
+                    text, onText, Modifier.weight(1f).focusRequester(focus).sendsWithEnter { if (ready && !busy && text.isNotBlank()) onSend() }, enabled = ready, placeholder = { Text(stringResource(R.string.ask_thoughty)) }, maxLines = 7,
                     colors = bareField(),
                 )
                 Row(Modifier.padding(end = 6.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -465,7 +466,7 @@ fun Hand(size: Dp = 20.dp) {
 }
 
 @Composable
-private fun RenameChat(id: String, name: String, onClose: () -> Unit) {
+fun RenameChat(id: String, name: String, onClose: () -> Unit) {
     val ui = LocalUi.current
     AskText(R.string.rename_chat, R.string.chat_name, name, R.string.rename, onClose) { ui.act(Act.RenameChat(id, it)) }
 }

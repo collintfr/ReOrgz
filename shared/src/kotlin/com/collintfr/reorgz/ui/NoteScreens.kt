@@ -117,24 +117,40 @@ fun NotebooksScreen(capture: (Capture) -> Unit) {
         LazyColumn(Modifier.fillMaxSize().padding(space)) {
             val main = books.filterNot { it.isArchive() }
             if (main.isEmpty()) item { Text(stringResource(R.string.no_notebooks), Modifier.padding(16.dp)) }
-            items(main.size, { main[it].name }) { i -> NotebookRow(main[i], books.any { it.name == main[i].name + ORG.archiveEnding }) }
+            items(main.size, { main[it].name }) { i -> NotebookRow(main[i]) }
             item { Spacer(Modifier.height(96.dp)) }
         }
     }
 }
 
+/** Everything the user can do to a whole notebook. [frame] shows the menu while it is open. */
 @Composable
-private fun NotebookRow(n: Notebook, hasArchive: Boolean) {
+fun NotebookMenu(n: Notebook, isOpen: Boolean, onClose: () -> Unit, frame: @Composable (@Composable MenuItems.() -> Unit) -> Unit = { items -> Menu(isOpen, onClose, items) }) {
     val ui = LocalUi.current
-    var menu by remember { mutableStateOf(false) }
+    val books by ui.graph.notes.notebooks.collectAsState()
     var ask by remember { mutableStateOf("") }
     var old by remember { mutableStateOf(false) }
-    LaunchedEffect(menu) { if (menu) old = ui.graph.notes.charset(n.name).let { it != null && it != Charsets.UTF_8 } }
+    LaunchedEffect(isOpen) { if (isOpen) old = ui.graph.notes.charset(n.name).let { it != null && it != Charsets.UTF_8 } }
     when (ask) {
         "look" -> LookSheet(n) { ask = "" }
         "rename" -> AskText(R.string.rename_notebook, R.string.name, n.name.substringAfterLast('/').removeSuffix(".org"), R.string.rename, { ask = "" }) { name -> ui.run { if (ui.graph.actions.renameNotebook(n.name, name) == null) ui.say(R.string.name_taken) } }
         "delete" -> Ask(stringResource(R.string.delete_notebook_title), stringResource(R.string.delete_notebook_text, n.name), R.string.delete, { ask = "" }) { ui.run { ui.graph.actions.deleteNotebook(n.name); ui.sayWithUndo(R.string.deleted) } }
     }
+    if (isOpen) frame {
+        Item(R.string.color_and_icon) { ask = "look" }
+        Item(R.string.edit_org_text) { ui.go(Place.Editor(n.name)) }
+        if (books.any { it.name == n.name + ORG.archiveEnding }) Item(R.string.open_archive) { ui.go(Place.Outline(n.name + ORG.archiveEnding)) }
+        if (ui.graph.settings.value.git.on) Item(R.string.history) { ui.go(Place.History(n.name)) }
+        if (old) Item(R.string.convert_utf8) { ui.go(Place.Encoding(n.name)) }
+        Item(R.string.rename) { ask = "rename" }
+        Item(R.string.delete) { ask = "delete" }
+    }
+}
+
+@Composable
+private fun NotebookRow(n: Notebook) {
+    val ui = LocalUi.current
+    var menu by remember { mutableStateOf(false) }
     ListItem(
         { Text(n.label()) }, Modifier.clickable { ui.go(Place.Outline(n.name)) }, leadingContent = { NotebookIcon(n, 28.dp) }, colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         supportingContent = {
@@ -143,15 +159,7 @@ private fun NotebookRow(n: Notebook, hasArchive: Boolean) {
         },
         trailingContent = {
             Press(Icons.Default.MoreVert, R.string.more_actions) { menu = true }
-            Menu(menu, { menu = false }) {
-                Item(R.string.color_and_icon) { ask = "look" }
-                Item(R.string.edit_org_text) { ui.go(Place.Editor(n.name)) }
-                if (hasArchive) Item(R.string.open_archive) { ui.go(Place.Outline(n.name + ORG.archiveEnding)) }
-                if (ui.graph.settings.value.git.on) Item(R.string.history) { ui.go(Place.History(n.name)) }
-                if (old) Item(R.string.convert_utf8) { ui.go(Place.Encoding(n.name)) }
-                Item(R.string.rename) { ask = "rename" }
-                Item(R.string.delete) { ask = "delete" }
-            }
+            NotebookMenu(n, menu, { menu = false })
         },
     )
 }
@@ -258,7 +266,7 @@ fun OutlineScreen(name: String, capture: (Capture) -> Unit) {
                 val back = if (on) marks.selected else if (i in alongside) marks.alongside else MaterialTheme.colorScheme.background
                 fun pick() { chosen = if (on) chosen - ref else chosen + ref; if (chosen.isEmpty()) moving = false }
                 Box(Modifier.animateItem()) {
-                    SwipeRow(n, ends[i] - i - 1, ref, back, enabled = !selecting) {
+                    SwipeRow(n, ends[i] - i - 1, ref, back, enabled = !selecting && isPhone()) {
                         EntryRow(
                             e, ref, entryNote(e), lines = 6, canOpen = true, modifier = Modifier.semantics { selected = on }.padding(start = ((e.level - 1).coerceAtMost(6) * 18).dp),
                             dense = true, onHold = ::pick, onTap = if (!selecting) null else ::pick,
@@ -272,7 +280,7 @@ fun OutlineScreen(name: String, capture: (Capture) -> Unit) {
                     }
                 }
             }
-            if (entries.isNotEmpty()) item { Hint(R.string.hold_hint, Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) }
+            if (entries.isNotEmpty()) item { if (isPhone()) Hint(R.string.hold_hint, Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) }
             item { Spacer(Modifier.height(96.dp)) }
         }
     }
@@ -412,8 +420,19 @@ fun NoteScreen(ref: EntryRef) {
             var text by rememberSaveable { mutableStateOf(e.text) }
             Field(R.string.title, title) { title = it }
             Field(R.string.text, text, lines = 6) { text = it }
+            val was = rememberSaveable { arrayListOf(e.title, e.text) }.let { (a, b) -> a to b }
+            // Asks each time, because this can run long after the user typed.
+            fun isNew() = title.isNotBlank() && (title != was.first || text != was.second)
+            suspend fun keep(): Boolean {
+                val isNew = isNew()
+                editing = false
+                val next = if (isNew) ui.graph.actions.rewrite(ref, was, title.trim(), text) { ui.say(R.string.both_texts) } else ref
+                follow(next)
+                return next != null
+            }
+            SavesItself(isNew()) { keep() }
             Row2 {
-                Button({ editing = false; ui.run { follow(ui.graph.actions.change(ref) { old -> old.withTitle(title.trim()).let { if (text == e.text) it else it.withText(text) } }) } }, enabled = title.isNotBlank()) { Text(stringResource(R.string.save_note)) }
+                Button({ ui.run { keep() } }, enabled = title.isNotBlank()) { Text(stringResource(R.string.save_note)) }
                 Cancel { editing = false }
             }
         } else Text(rich(e.title, ref.notebook), Modifier.fillMaxWidth().clickable { editing = true }.padding(vertical = 8.dp), style = MaterialTheme.typography.headlineSmall)

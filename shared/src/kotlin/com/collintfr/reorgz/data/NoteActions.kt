@@ -24,6 +24,17 @@ class NoteActions(private val notes: Notes, private val settings: Store<AppSetti
     /** Changes one entry. Returns its reference, which differs if the title changed. */
     suspend fun change(ref: EntryRef, change: (Entry) -> Entry): EntryRef? = at(ref) { f, _ -> f.with(f.notebook.doc.replace(f.index, change(f.entry))) }
 
+    /**
+     * Saves the title and text that the user typed. They started from [was]. If another device changed the text since
+     * then, the note gets both changes, and both texts if they don't fit together. [onBoth] hears about that.
+     */
+    suspend fun rewrite(ref: EntryRef, was: Pair<String, String>, title: String, text: String, onBoth: () -> Unit): EntryRef? = change(ref) { now ->
+        val joined = merge(was.second, text, now.text)
+        val both = joined.conflicts.isNotEmpty()
+        if (both) onBoth()
+        (if (title == was.first) now else now.withTitle(title)).withText(if (both) text.trimEnd() + "\n\n" + now.text else joined.text)
+    }
+
     /** Sets a notebook's color and icon. Null takes one away. */
     suspend fun setLook(name: String, color: String?, icon: String?) = notes.edit(name) { it.doc.withSetting(ORG.color, color).withSetting(ORG.icon, icon) }
 

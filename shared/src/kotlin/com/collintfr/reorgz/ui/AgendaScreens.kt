@@ -122,7 +122,7 @@ fun SyncButton() {
 }
 
 @Composable
-fun AddButton(label: Int = R.string.new_note, onClick: () -> Unit) = FloatingActionButton(onClick) { Icon(Icons.Default.Add, stringResource(label)) }
+fun AddButton(label: Int = R.string.new_note, onClick: () -> Unit) = if (!isPhone()) Offer(stringResource(label), Icons.Default.Add, onClick = onClick) else FloatingActionButton(onClick) { Icon(Icons.Default.Add, stringResource(label)) }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -139,9 +139,9 @@ fun AgendaScreen(capture: (Capture) -> Unit) {
     val page = remember(books, view, search, today, settings.agendaDays, settings.upcomingDays, settings.agendaDone) { agendaPage(books, view, settings.agendaDays, today, settings.upcomingDays, search.takeIf { it.isNotEmpty() }, settings.agendaDone) }
     val names = DayPart.entries.associateWith { stringResource(partName(it)) }
     Page(
-        stringResource(R.string.agenda), back = false, fab = { AddButton { capture(Capture()) } },
+        stringResource(R.string.agenda), back = false, fab = { if (isPhone()) AddButton { capture(Capture()) } },
         actions = {
-            SyncButton()
+            if (isPhone()) SyncButton()
             Box {
                 var choosing by remember { mutableStateOf(false) }
                 val filters = search.isNotEmpty() || settings.agendaDone
@@ -151,7 +151,7 @@ fun AgendaScreen(capture: (Capture) -> Unit) {
                     settings.searches.forEach { s -> Ticked(s.name, search == s.query) { search = if (search == s.query) "" else s.query } }
                 }
             }
-            Press(Icons.Default.Search, R.string.search) { ui.go(Place.Search()) }; Press(Icons.Default.Settings, R.string.settings) { ui.go(Place.Settings) }
+            if (isPhone()) { Press(Icons.Default.Search, R.string.search) { ui.go(Place.Search()) }; Press(Icons.Default.Settings, R.string.settings) { ui.go(Place.Settings) } }
         },
     ) { space ->
         Column(Modifier.fillMaxSize().padding(space)) {

@@ -1,5 +1,5 @@
 {
-  description = "ReOrgz: an org app for Android";
+  description = "ReOrgz: an org app for Android and Linux";
 
   # The links use git+https and channel archives because some build machines
   # can't reach the GitHub API that "github:" links need.
@@ -69,6 +69,9 @@
 
         environment = ''
           export JAVA_HOME=${pkgs.jdk21.home}
+        '' + pkgs.lib.optionalString pkgs.stdenv.isLinux ''
+          export DESKTOP_LIBRARIES=${pkgs.lib.makeLibraryPath (import ./nix/desktop-libraries.nix pkgs)}
+        '' + ''
           export ANDROID_HOME=${androidHome}
           export ANDROID_SDK_ROOT=${androidHome}
         '';

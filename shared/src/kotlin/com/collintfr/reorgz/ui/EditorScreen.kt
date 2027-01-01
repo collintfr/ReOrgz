@@ -81,7 +81,7 @@ fun EditorScreen(notebook: String, ref: EntryRef?) {
     val changed = value.text != before
     ui.graph.device.OnBack(changed) { leaving = true }
 
-    fun save() = ui.run {
+    suspend fun keep(): Boolean {
         val text = value.text.let { if (it.isEmpty() || it.endsWith("\n")) it else it + "\n" }
         val saved = if (ref != null) ui.graph.actions.replaceText(ref, before, text) else ui.graph.notes.edit { all ->
             val now = all.named(notebook)?.doc?.text().orEmpty()
@@ -89,8 +89,11 @@ fun EditorScreen(notebook: String, ref: EntryRef?) {
             val merged = if (now == before) text else merge(before, text, now).takeIf { it.conflicts.isEmpty() }?.text
             if (merged == null) emptyMap() else mapOf(notebook to Document.parse(merged))
         }
-        if (saved) { ui.back(); ui.sayWithUndo(R.string.note_saved) } else ui.say(if (ref != null) R.string.editor_entry_problem else R.string.editor_conflict)
+        if (saved) { ui.saved(Place.Outline(notebook)); ui.sayWithUndo(R.string.note_saved) } else ui.say(if (ref != null) R.string.editor_entry_problem else R.string.editor_conflict)
+        return saved
     }
+    fun save() = ui.run { keep() }
+    SavesItself(changed) { keep() }
     if (leaving) Ask(stringResource(R.string.leave_title), stringResource(R.string.leave_text), R.string.leave, { leaving = false }) { ui.back() }
 
     val words = remember(books) {

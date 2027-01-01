@@ -334,7 +334,7 @@ fun AlarmSheet(entry: Entry, onClose: () -> Unit, onSave: ((Entry) -> Entry) -> 
             when (val s = stop) {
                 is StopMethod.Code -> Chips {
                     phone.codes.forEach { c -> Choice(s.name == c.name, c.name) { stop = StopMethod.Code(c.name) } }
-                    Offer(R.string.add_code) { onClose(); ui.go(Place.Learn(code = true)) }
+                    if (isPhone()) Offer(R.string.add_code) { onClose(); ui.go(Place.Learn(code = true)) }
                 }
                 is StopMethod.Thing -> {
                     Hint(R.string.stop_object_hint)
@@ -344,7 +344,7 @@ fun AlarmSheet(entry: Entry, onClose: () -> Unit, onSave: ((Entry) -> Entry) -> 
                     Hint(R.string.stop_items_hint)
                     Chips {
                         phone.items.forEach { i -> Choice(i.name in s.names, i.name) { stop = StopMethod.Items(if (i.name in s.names) s.names - i.name else s.names + i.name) } }
-                        Offer(R.string.add_item) { onClose(); ui.go(Place.Learn(code = false)) }
+                        if (isPhone()) Offer(R.string.add_item) { onClose(); ui.go(Place.Learn(code = false)) }
                     }
                 }
                 else -> Unit

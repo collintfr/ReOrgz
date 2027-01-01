@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Words that only the desktop app needs, and words that it says in another way than the phone. -->
+<resources>
+    <string name="new_tab">New tab</string>
+    <string name="close_tab">Close tab</string>
+    <string name="show_right">Show on the right</string>
+    <string name="show_one">Show one page only</string>
+    <string name="hide_left_bar">Hide the left bar</string>
+    <string name="show_left_bar">Show the left bar</string>
+    <string name="show_thoughty">Show Thoughty</string>
+    <string name="chats">Chats</string>
+    <string name="find_hint">Find a note, page or chat</string>
+    <string name="find_nothing">Nothing has this name.</string>
+    <string name="find_text">Search all text for \"%1$s\"</string>
+    <string name="notebook_note">Note in %1$s</string>
+    <string name="notebook">Notebook</string>
+    <string name="chat">Chat</string>
+    <string name="page">Page</string>
+    <string name="open_notebook">Show its notes</string>
+    <string name="close_notebook">Hide its notes</string>
+    <string name="folder_address">Folder</string>
+    <string name="folder_address_hint">Type where your notes are, or choose the folder. ReOrgz makes the folder if it isn\'t there.</string>
+    <string name="use_folder">Use this folder</string>
+    <string name="folder_bad">ReOrgz can\'t use this folder. Choose one that your account can change.</string>
+    <string name="alarms_on_phone">Alarms ring on your phone. A change here reaches it after both have synced.</string>
+
+    <string name="theme_system">Same as computer</string>
+    <string name="hold_hint">Right-click a note to select it. Then click other notes to add them, and move them all together.</string>
+    <string name="drag_hint">To change a date, drag a task to another day.</string>
+    <string name="alarms_hint">These are the alarms from all your notebooks. They ring on your phone. Click one to change it, or use its switch to turn it off for now.</string>
+    <string name="link_no_app">Your computer has no app that can open this link.</string>
+    <string name="server_offline">ReOrgz can\'t reach your server. Check that your computer is in your private network and that the server runs.</string>
+    <string name="ssh_key_hint">Add this public key to your Git service. The private key stays on this computer.</string>
+    <string name="keep_mine">Keep this computer\'s version</string>
+    <string name="server_type_hint">Or type the address and the token from its settings.</string>
+    <string name="choose_folder_hint">Choose the folder with your org files. If you have none yet, choose an empty folder.</string>
+</resources>

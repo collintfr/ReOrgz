@@ -1,6 +1,13 @@
 package com.collintfr.reorgz.data
 
 import java.io.File
+import java.nio.file.ClosedWatchServiceException
+import java.nio.file.StandardWatchEventKinds.ENTRY_CREATE
+import java.nio.file.StandardWatchEventKinds.ENTRY_DELETE
+import java.nio.file.StandardWatchEventKinds.ENTRY_MODIFY
+import java.nio.file.StandardWatchEventKinds.OVERFLOW
+import java.nio.file.WatchKey
+import kotlin.concurrent.thread
 
 /** The notebooks folder. Names use "/" between folders. Hidden files and folders don't show. */
 interface Folder {
@@ -27,13 +34,42 @@ fun foldersOf(name: String): List<String> = name.split('/').dropLast(1).runningR
 class PlainFolder(private val root: File) : Folder {
     override val path: File get() = root
 
-    override fun list(): List<Folder.Item>? = if (!root.isDirectory) null else
-        root.walkTopDown().onEnter { it == root || !it.name.startsWith(".") }.filter { it.isFile && !it.name.startsWith(".") }.map(::item).toList()
+    /** The folder and every folder in it that isn't hidden. A link that leads back to one of them counts once. */
+    private fun folders(): List<File> {
+        val seen = HashSet<String>()
+        return root.walkTopDown().onEnter { (it == root || !it.name.startsWith(".")) && seen.add(it.canonicalPath) }.filter { it.isDirectory }.toList()
+    }
+
+    override fun list(): List<Folder.Item>? {
+        if (!root.isDirectory) return null
+        return folders().flatMap { f -> (f.listFiles() ?: return null).filter { it.isFile && !it.name.startsWith(".") } }.map(::item)
+    }
 
     private fun item(f: File) = Folder.Item(f.relativeTo(root).invariantSeparatorsPath, f.lastModified(), f.length())
     override fun read(name: String): ByteArray = File(root, name).readBytes()
     override fun write(name: String, bytes: ByteArray): Folder.Item = File(root, name).let { it.writeSafely(bytes); item(it) }
     override fun delete(name: String) { File(root, name).delete() }
     override fun share(name: String): String? = File(root, name).takeIf { it.isFile }?.path
-    override fun watch(changed: () -> Unit) = AutoCloseable { }
+
+    override fun watch(changed: () -> Unit): AutoCloseable {
+        if (!root.isDirectory) return AutoCloseable { }
+        val service = root.toPath().fileSystem.newWatchService()
+        val watched = HashMap<WatchKey, String>()
+        fun follow() = folders().filter { it.path !in watched.values }.forEach { f ->
+            runCatching { watched[f.toPath().register(service, ENTRY_CREATE, ENTRY_MODIFY, ENTRY_DELETE)] = f.path }
+        }
+        follow()
+        thread(isDaemon = true, name = "notes") {
+            try {
+                while (true) {
+                    val key = service.take()
+                    // The app's own temporary files and other hidden ones don't matter.
+                    val matters = key.pollEvents().any { it.kind() == OVERFLOW || !it.context().toString().startsWith(".") }
+                    if (!key.reset()) watched.remove(key)
+                    if (matters) { follow(); changed() }
+                }
+            } catch (_: ClosedWatchServiceException) { }
+        }
+        return service
+    }
 }

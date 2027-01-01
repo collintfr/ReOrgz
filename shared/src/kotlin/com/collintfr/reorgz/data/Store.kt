@@ -14,10 +14,14 @@ import java.nio.file.StandardCopyOption
  * start with ".syncthing.".
  */
 fun File.writeSafely(bytes: ByteArray) {
+    // A link stays a link: its own file changes.
+    if (Files.isSymbolicLink(toPath())) return canonicalFile.writeSafely(bytes)
     parentFile?.mkdirs()
     val temp = File(parentFile, ".syncthing.$name.tmp")
     try {
         temp.outputStream().use { it.write(bytes); it.fd.sync() }
+        // The same people can read the file as before. Some disks have no such rights.
+        if (exists()) runCatching { Files.setPosixFilePermissions(temp.toPath(), Files.getPosixFilePermissions(toPath())) }
         Files.move(temp.toPath(), toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
     } finally {
         temp.delete()

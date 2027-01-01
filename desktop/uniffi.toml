@@ -1,0 +1,6 @@
+# The Kotlin code for the desktop. Java's own cleaner frees Rust memory here, because Android has another one.
+[crates.orgzly.bindings.kotlin]
+android = false
+
+[crates.rules.bindings.kotlin]
+android = false

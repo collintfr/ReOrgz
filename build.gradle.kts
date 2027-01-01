@@ -1,5 +1,6 @@
 plugins {
     alias(libs.plugins.android.application) apply false
+    alias(libs.plugins.kotlin.jvm) apply false
     alias(libs.plugins.kotlin.serialization) apply false
     alias(libs.plugins.compose.compiler) apply false
 }
@@ -23,7 +24,7 @@ val checkPurity = ruleCheck(
 )
 val checkWording = ruleCheck(
     "checkWording", "Finds text outside strings.xml and words that docs/WORDING.md tells us to avoid.",
-    "scripts/check_wording.py", "app/src/main", "shared/src",
+    "scripts/check_wording.py", "app/src/main", "shared/src", "desktop/src/main",
 )
 
 subprojects {

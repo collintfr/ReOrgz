@@ -1,5 +1,9 @@
 package com.collintfr.reorgz.ui
 
+import androidx.compose.material.icons.filled.CheckCircleOutline
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.ui.unit.Dp
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -30,6 +34,7 @@ import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material.icons.filled.Tab
 import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
@@ -134,9 +139,10 @@ fun EntryRow(
     var menu by remember { mutableStateOf(false) }
     fun tap() = if (onTap != null) onTap() else ui.go(Place.Note(ref))
     val click = if (longPress) Modifier.combinedClickable(onLongClick = { if (onHold != null) onHold() else menu = true }, onClick = ::tap) else Modifier.clickable(onClick = ::tap)
+    val menuClick = if (isPhone() || !longPress) Modifier else Modifier.onRightClick { menu = true }
     val fresh by ui.graph.notes.fresh.collectAsState()
     val settings by ui.graph.settings.flow.collectAsState()
-    Row(modifier.fillMaxWidth().then(if (box == null) Modifier else Modifier.clip(RoundedCornerShape(14.dp)).background(box)).then(click).padding(end = 12.dp).padding(vertical = if (dense) 0.dp else 2.dp), verticalAlignment = if (dense) Alignment.Top else Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth().then(if (box == null) Modifier else Modifier.clip(RoundedCornerShape(14.dp)).background(box)).then(menuClick).then(click).padding(end = 12.dp).padding(vertical = if (dense) 0.dp else 2.dp), verticalAlignment = if (dense) Alignment.Top else Alignment.CenterVertically) {
         lead()
         StateMark(entry, dense) { toggle(ui, ref, entry) }
         Column(Modifier.weight(1f).padding(vertical = if (dense) 5.dp else 6.dp)) {
@@ -161,7 +167,7 @@ fun EntryRow(
             if (lines > 0 && settings.showText) Description(entry, lines, canOpen)
         }
     }
-    if (menu) EntryMenu(entry, ref) { menu = false }
+    if (menu) EntryMenu(entry, ref, onSelect = onHold) { menu = false }
 }
 
 fun toggle(ui: Ui, ref: EntryRef, entry: Entry) = ui.run {
@@ -199,7 +205,7 @@ fun entryNote(e: Entry): String = listOfNotNull(
 ).joinToString(" · ")
 
 @Composable
-private fun Action(icon: ImageVector, label: Int, onClick: () -> Unit) = ListItem(
+private fun Action(icon: ImageVector, label: Int, onClick: () -> Unit) = if (!isPhone()) DropdownMenuItem({ Text(stringResource(label)) }, onClick, Modifier.height(36.dp), leadingIcon = { Icon(icon, null, Modifier.size(18.dp)) }) else ListItem(
     { Text(stringResource(label)) }, Modifier.clickable(onClick = onClick), leadingContent = { Icon(icon, null, Modifier.size(22.dp)) }, colors = ListItemDefaults.colors(containerColor = Color.Transparent),
 )
 
@@ -207,35 +213,37 @@ enum class Panel { WHEN, TAGS, ALARM, MOVE }
 
 /** Everything the user can do to one entry. */
 @Composable
-fun EntryMenu(entry: Entry, ref: EntryRef, canOpen: Boolean = false, onClose: () -> Unit) {
+fun EntryMenu(entry: Entry, ref: EntryRef, canOpen: Boolean = false, onSelect: (() -> Unit)? = null, onClose: () -> Unit) {
     val ui = LocalUi.current
     var panel by remember { mutableStateOf<Panel?>(null) }
     var deleting by remember { mutableStateOf(false) }
     if (panel != null) return EntryPanel(panel!!, entry, ref, onClose)
     if (deleting) return DeleteQuestion(entry, ref, onClose)
-    Sheet(plain(entry.title), onClose) {
-        States(entry) { s -> ui.run { ui.graph.actions.setState(ref, s) }; onClose() }
-        Column {
-            if (canOpen) Action(Icons.AutoMirrored.Filled.OpenInNew, R.string.open_note) { onClose(); ui.go(Place.Note(ref)) }
-            if (ui.canAsk(ref.notebook)) Action(Icons.Default.AutoAwesome, R.string.ask_thoughty) { onClose(); ui.askAbout(listOf(ref)) }
-            Action(Icons.Default.Event, R.string.set_dates) { panel = Panel.WHEN }
-            Action(Icons.AutoMirrored.Filled.Label, R.string.set_tags) { panel = Panel.TAGS }
-            Action(Icons.Default.Alarm, R.string.set_alarm) { panel = Panel.ALARM }
-            if (ORG.alarm in entry.tags) {
-                val now = rememberNow()
-                val book = ui.graph.notes.notebook(ref.notebook)
-                val next = remember(book, now) { book?.let { b -> alarmList(listOf(b), now, ui.graph.settings.value.reminders).firstOrNull { it.ref == ref }?.next } }
-                if (next != null && !ui.graph.alarms.isLocked(next)) Action(Icons.Default.AlarmOff, R.string.skip_ring) {
-                    if (ui.graph.alarms.skip(next)) ui.run { ui.graph.actions.skipRing(ref, next.at) }
-                    onClose()
-                }
+    val states: @Composable () -> Unit = { States(entry) { s -> ui.run { ui.graph.actions.setState(ref, s) }; onClose() } }
+    val actions: @Composable ColumnScope.() -> Unit = {
+        if (canOpen) Action(Icons.AutoMirrored.Filled.OpenInNew, R.string.open_note) { onClose(); ui.go(Place.Note(ref)) }
+        ui.onNewTab?.let { open -> Action(Icons.Default.Tab, R.string.open_new_tab) { onClose(); open(Place.Note(ref)) } }
+        if (onSelect != null && !isPhone()) Action(Icons.Default.CheckCircleOutline, R.string.select) { onClose(); onSelect() }
+        if (ui.canAsk(ref.notebook)) Action(Icons.Default.AutoAwesome, R.string.ask_thoughty) { onClose(); ui.askAbout(listOf(ref)) }
+        Action(Icons.Default.Event, R.string.set_dates) { panel = Panel.WHEN }
+        Action(Icons.AutoMirrored.Filled.Label, R.string.set_tags) { panel = Panel.TAGS }
+        Action(Icons.Default.Alarm, R.string.set_alarm) { panel = Panel.ALARM }
+        if (ORG.alarm in entry.tags) {
+            val now = rememberNow()
+            val book = ui.graph.notes.notebook(ref.notebook)
+            val next = remember(book, now) { book?.let { b -> alarmList(listOf(b), now, ui.graph.settings.value.reminders).firstOrNull { it.ref == ref }?.next } }
+            if (next != null && !ui.graph.alarms.isLocked(next)) Action(Icons.Default.AlarmOff, R.string.skip_ring) {
+                if (ui.graph.alarms.skip(next)) ui.run { ui.graph.actions.skipRing(ref, next.at) }
+                onClose()
             }
-            Action(Icons.AutoMirrored.Filled.DriveFileMove, R.string.move) { panel = Panel.MOVE }
-            Action(Icons.Default.Code, R.string.edit_org_text) { onClose(); ui.go(Place.Editor(ref.notebook, ref)) }
-            Action(if (ref.isArchived) Icons.Default.Unarchive else Icons.Default.Archive, if (ref.isArchived) R.string.restore else R.string.archive) { onClose(); ui.archive(ref) }
-            Action(Icons.Default.Delete, R.string.delete) { deleting = true }
         }
+        Action(Icons.AutoMirrored.Filled.DriveFileMove, R.string.move) { panel = Panel.MOVE }
+        Action(Icons.Default.Code, R.string.edit_org_text) { onClose(); ui.go(Place.Editor(ref.notebook, ref)) }
+        Action(if (ref.isArchived) Icons.Default.Unarchive else Icons.Default.Archive, if (ref.isArchived) R.string.restore else R.string.archive) { onClose(); ui.archive(ref) }
+        Action(Icons.Default.Delete, R.string.delete) { deleting = true }
     }
+    if (isPhone()) Sheet(plain(entry.title), onClose) { states(); Column(content = actions) }
+    else PointerMenu(onClose) { Box(Modifier.padding(horizontal = 14.dp)) { states() }; actions() }
 }
 
 @Composable

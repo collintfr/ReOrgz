@@ -41,6 +41,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -157,6 +159,10 @@ private fun TopCard(card: Card, w: Draftwork, all: List<Card>, place: Pair<Int, 
     fun approve() = onDecide(Decision(listOf(approval(card, w)), emptyList(), name))
     fun reject() = onDecide(Decision(emptyList(), listOf(card.id), name))
 
+    // The desktop app decides a card with one key.
+    val decidesNow = card.question == null && w.why == null && w.changing == null
+    SideEffect { ui.decide = if (decidesNow) { yes -> if (!yes) reject() else if (canApprove) approve() } else null }
+    DisposableEffect(ui) { onDispose { ui.decide = null } }
     var menu by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf(false) }
     val open = all.filter { it.question == null }
@@ -171,7 +177,7 @@ private fun TopCard(card: Card, w: Draftwork, all: List<Card>, place: Pair<Int, 
     var width by remember { mutableIntStateOf(1) }
     val drag = rememberDraggableState { at += it }
     val reach = width * 0.35f
-    Box(Modifier.fillMaxWidth().onSizeChanged { width = it.width.coerceAtLeast(1) }.draggable(drag, Orientation.Horizontal, card.question == null && w.changing == null, onDragStopped = {
+    Box(Modifier.fillMaxWidth().onSizeChanged { width = it.width.coerceAtLeast(1) }.draggable(drag, Orientation.Horizontal, isPhone() && card.question == null && w.changing == null, onDragStopped = {
         val goes = abs(at) > reach && (at < 0 || canApprove)
         if (goes) {
             val yes = at > 0

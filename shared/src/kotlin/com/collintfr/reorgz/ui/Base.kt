@@ -100,6 +100,7 @@ import com.collintfr.reorgz.agent.LinkFailure
 import com.collintfr.reorgz.data.AppSettings
 import com.collintfr.reorgz.data.ThemeMode
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -154,14 +155,26 @@ class Ui(val graph: Graph, val scope: CoroutineScope) {
     /** What the next message to Thoughty is about. */
     var about by mutableStateOf(emptyList<About>())
 
-    fun go(place: Place) { if (place != here) places += place }
+    /** Takes a place that the desktop app opens in another tab or panel. Returns false if this page goes there itself. */
+    var onGo: ((Place) -> Boolean)? = null
+    /** Hides the panel that this page is in, or null if it isn't in one. */
+    var onHide: (() -> Unit)? = null
+    /** Approves the card on top, or rejects it. It is null if there is no card that the user can decide now. */
+    var decide: ((Boolean) -> Unit)? = null
+    /** Opens a place in a new tab, on a device that has tabs. */
+    var onNewTab: ((Place) -> Unit)? = null
+    /** Saves what the user types on this page. Returns false if that isn't possible. It is null if nothing changed. */
+    var save by mutableStateOf<(suspend () -> Boolean)?>(null)
+
+    fun go(place: Place) { if (place != here && onGo?.invoke(place) != true) places += place }
+    /** Leaves a page that saves itself. If [save] went well, the page is over. */
+    fun saved(then: Place) { if (places.size > 1) back() else replace(then) }
     fun back() { if (places.size > 1) places.removeAt(places.size - 1) }
     fun root(place: Place) { places.clear(); places += place }
     fun replace(place: Place) { places[places.size - 1] = place }
     /** Finishes the work even if the screen closes, and tells the user if a file can't be saved. */
-    fun run(block: suspend () -> Unit) {
-        scope.launch { withContext(NonCancellable) { try { block() } catch (_: LockedNotebook) { say(R.string.calendar_locked) } catch (e: IOException) { LOG.log(Level.WARNING, "Can't save", e); say(R.string.file_problem) } } }
-    }
+    fun run(block: suspend () -> Unit): Job = scope.launch { withContext(NonCancellable) { try { block() } catch (_: LockedNotebook) { say(R.string.calendar_locked) } catch (e: IOException) { LOG.log(Level.WARNING, "Can't save", e); say(R.string.file_problem) } } }
+
     /** Opens an org link from the notebook [from]. */
     fun open(link: String, from: String) {
         when (val t = resolveLink(link, from, graph.notes.notebooks.value)) {
@@ -263,6 +276,7 @@ fun ReOrgzTheme(device: Device, settings: AppSettings, content: @Composable () -
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun Page(title: String, back: Boolean = true, lead: (@Composable () -> Unit)? = null, onTitle: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}, fab: @Composable () -> Unit = {}, bottom: @Composable () -> Unit = {}, content: @Composable (PaddingValues) -> Unit) {
+    if (!isPhone()) return DesktopPage(title, lead, onTitle, actions, fab, bottom, content)
     val ui = LocalUi.current
     Scaffold(
         topBar = {
@@ -294,7 +308,7 @@ fun Press(icon: ImageVector, label: Int, tint: Color = Color.Unspecified, enable
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun Sheet(title: String, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) = ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+fun Sheet(title: String, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) = if (!isPhone()) DesktopSheet(title, onClose, content) else ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
     Column(Modifier.fillMaxWidth().heightIn(max = 720.dp).imePadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 20.dp), Arrangement.spacedBy(10.dp)) {
         Text(title, style = MaterialTheme.typography.titleLarge)
         content()
@@ -385,7 +399,7 @@ fun Cancel(onClick: () -> Unit) = TextButton(onClick) { Text(stringResource(R.st
 
 /** A menu that closes when the user picks something. */
 @Composable
-fun Menu(open: Boolean, onClose: () -> Unit, items: @Composable MenuItems.() -> Unit) = DropdownMenu(open, onClose) { MenuItems(onClose).items() }
+fun Menu(open: Boolean, onClose: () -> Unit, items: @Composable MenuItems.() -> Unit) = DropdownMenu(open, onClose) { Covers(); MenuItems(onClose).items() }
 
 class MenuItems(private val close: () -> Unit) {
     @Composable
@@ -414,14 +428,18 @@ fun TextStyle.mono() = copy(fontFamily = FontFamily.Monospace)
 
 /** Asks before an action that is hard to take back. */
 @Composable
-fun Ask(title: String, text: String, yes: Int, onNo: () -> Unit, onYes: () -> Unit) = AlertDialog(
-    onNo, { TextButton({ onNo(); onYes() }) { Text(stringResource(yes)) } }, dismissButton = { Cancel(onNo) },
-    title = { Text(title) }, text = { Text(text) },
-)
+fun Ask(title: String, text: String, yes: Int, onNo: () -> Unit, onYes: () -> Unit) {
+    Covers()
+    AlertDialog(
+        onNo, { TextButton({ onNo(); onYes() }) { Text(stringResource(yes)) } }, dismissButton = { Cancel(onNo) },
+        title = { Text(title) }, text = { Text(text) },
+    )
+}
 
 /** Asks for one line of text. */
 @Composable
 fun AskText(title: Int, label: Int, start: String, yes: Int, onNo: () -> Unit, onYes: (String) -> Unit) {
+    Covers()
     val value = remember { mutableStateOf(start) }
     AlertDialog(
         onNo, { TextButton({ onNo(); onYes(value.value.trim()) }, enabled = value.value.isNotBlank()) { Text(stringResource(yes)) } },

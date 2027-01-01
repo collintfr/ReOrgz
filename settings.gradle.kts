@@ -17,7 +17,9 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "ReOrgz"
-include(":app")
+include(":desktop")
+// The desktop app's Nix package has no Android SDK, so it leaves out the phone.
+if (System.getenv("DESKTOP_ONLY") == null) include(":app")
 
 // GitHub passes compiled work from the branch to the release in this folder.
 System.getenv("BUILD_CACHE")?.let { folder -> buildCache { local { directory = File(folder) } } }
