@@ -23,6 +23,8 @@ They approved 116 to 128, about calendar links and email, and changed 124.
 
 They approved [154 to 156](#the-cleanup-of-the-code), about less code of our own.
 
+They approved 164 to 194, about cards, email as it comes in, contacts and the desktop app.
+
 ## The ones that affect you most
 
 ### 1. Every note change by Thoughty needs a card
@@ -1415,7 +1417,7 @@ You approved the plan for these changes. Decisions that the plan didn't name say
 - **Limit:** Dates in your notes have no time zone, as always in org. If you travel, 9:00 stays 9:00. A weekly event in another zone can be an hour off for the weeks when only one of the two places has changed its clocks.
 - **Other option:** Let the model do the sum. It needs less code, but makes mistakes around summer time.
 - **To change it later:** Easy
-- **Status:** Waits for your approval
+- **Status:** Approved
 
 ### 165. Two parts in Thoughty's Brain
 
@@ -1425,7 +1427,7 @@ You approved the plan for these changes. Decisions that the plan didn't name say
 - **Limit:** Thoughty sees at most 4,000 characters of the first part, or a small model has no room for the chat. If there is more, it tells you. As before, nothing goes in until you approve it. This changes decision 151, where the file held only its title.
 - **Other option:** Two notebooks. Then moving something between them is more work, and you have one more file.
 - **To change it later:** Easy
-- **Status:** Waits for your approval
+- **Status:** Approved
 
 ### 166. Two more tests than the limit
 
@@ -1433,7 +1435,7 @@ You approved the plan for these changes. Decisions that the plan didn't name say
 - **Why:** Both are new rules with no test to extend. They take under a second together.
 - **Other option:** Join them with tests about something else. Then a failure says less about its cause.
 - **To change it later:** Easy
-- **Status:** Waits for your approval
+- **Status:** Approved
 
 ### 167. One card at a time
 
@@ -1442,7 +1444,7 @@ You approved the plan for these changes. Decisions that the plan didn't name say
 - **What changes:** The tick boxes are gone. If some of the cards delete a note, **Approve all** tells you how many and asks first.
 - **Other option:** Keep the cards in the chat, folded. Then you still scroll to find them.
 - **To change it later:** Easy
-- **Status:** You approved the plan. The look waits for your approval
+- **Status:** Approved
 
 ### 168. You can leave out a part of a card
 
@@ -1452,7 +1454,7 @@ You approved the plan for these changes. Decisions that the plan didn't name say
 - **What it needs:** Update the app and the server together. An older server ignores what you left out.
 - **Other option:** Ask Thoughty for a new card. That takes longer and costs a request.
 - **To change it later:** Medium. The app and the server share it
-- **Status:** Waits for your approval
+- **Status:** Approved
 
 ### 169. Three seconds to undo a decision
 
@@ -1462,7 +1464,7 @@ You approved the plan for these changes. Decisions that the plan didn't name say
 - **Limit:** If the server can't do what you decided, the card comes back and the app tells you why. If Android closes the app in those 3 seconds, the card also comes back.
 - **Other option:** Send it at once, and undo it on the server. A moved email or a saved draft is hard to take back.
 - **To change it later:** Easy
-- **Status:** Waits for your approval
+- **Status:** Approved
 
 ### 170. One emoji and one color for each action
 
@@ -1471,7 +1473,7 @@ You approved the plan for these changes. Decisions that the plan didn't name say
 - **Limit:** Android draws the emoji, so they look a little different on each phone.
 - **Other option:** Our own icons. They match the app better, but need more work and say less at a glance.
 - **To change it later:** Easy
-- **Status:** Waits for your approval
+- **Status:** Approved
 
 ### 171. A higher limit for the app's own tests
 
@@ -1479,7 +1481,7 @@ You approved the plan for these changes. Decisions that the plan didn't name say
 - **Why:** You judge the cards by how they look, and a layout that breaks shows there first. The count was already over the old limit of 21, without a note here.
 - **Other option:** Take the pictures by hand. Then nobody notices when one breaks.
 - **To change it later:** Easy
-- **Status:** Waits for your approval
+- **Status:** Approved
 
 ### 172. Thoughty can suggest a notebook
 
@@ -1489,7 +1491,7 @@ You approved the plan for these changes. Decisions that the plan didn't name say
 - **Other option:** One card for the notebook, and one for each note. Then a note has no place to go if you reject the notebook.
 - **What it needs:** Update the app and the server together. An older app can't read the new card.
 - **To change it later:** Medium. The app and the server share it
-- **Status:** You approved the plan. The details wait for your approval
+- **Status:** Approved
 
 ### 173. Three more ways for Thoughty to look things up
 
@@ -1498,7 +1500,7 @@ You approved the plan for these changes. Decisions that the plan didn't name say
 - **Limits:** The history goes back at most 200 saved changes of a notebook. If a note came from another notebook, its history starts on the day it moved.
 - **Other option:** Let Thoughty run any Git or shell command. That finds more, but it could also change or send something.
 - **To change it later:** Easy
-- **Status:** You approved the plan. The details wait for your approval
+- **Status:** Approved
 
 ### 174. "Ask Thoughty" on a note or a card
 
@@ -1507,7 +1509,7 @@ You approved the plan for these changes. Decisions that the plan didn't name say
 - **What changes:** A message usually cancels the cards that wait. A question about a card keeps them all open.
 - **Other option:** Ask in the chat that is open. Then a question about a note cancels the cards that wait there.
 - **To change it later:** Easy
-- **Status:** You approved the plan. The details wait for your approval
+- **Status:** Approved
 
 ### 175. Contacts live in a database on your server
 
@@ -1517,7 +1519,7 @@ You approved the plan for these changes. Decisions that the plan didn't name say
 - **Limits:** Back up the file yourself. If you turn the phone's contacts off, the server forgets everyone you never wrote to.
 - **Other option:** A notebook with every address. It would fill your notes with people you don't need there.
 - **To change it later:** Easy. The server builds the list again from your sent email. It doesn't know your **Always tell me** choices after that.
-- **Status:** You approved the plan. The details wait for your approval
+- **Status:** Approved
 
 ### 176. Thoughty reads each email twice
 
@@ -1527,7 +1529,7 @@ You approved the plan for these changes. Decisions that the plan didn't name say
 - **Limits:** The server only takes answers in a fixed form, and asks up to three times. After that, the chat names the email so you can read it yourself.
 - **Other option:** Both steps in one request. It is cheaper, but the folder can't help with the actions.
 - **To change it later:** Easy
-- **Status:** You approved the plan. The details wait for your approval
+- **Status:** Approved
 
 ### 177. One card for each email, in one chat
 
@@ -1536,7 +1538,7 @@ You approved the plan for these changes. Decisions that the plan didn't name say
 - **What changes:** What you write in this chat doesn't cancel its cards.
 - **Other option:** One chat for each account, as before.
 - **To change it later:** Easy
-- **Status:** You approved the plan. The details wait for your approval
+- **Status:** Approved
 
 ### 178. A reply from sorting waits for your approval
 
@@ -1544,7 +1546,7 @@ You approved the plan for these changes. Decisions that the plan didn't name say
 - **Why:** A reply that you didn't ask for shouldn't be in your mailbox. If one step doesn't work, the email is still in your inbox, and a new try repeats nothing.
 - **Other option:** Save every draft at once, as before.
 - **To change it later:** Easy
-- **Status:** You approved the plan. The details wait for your approval
+- **Status:** Approved
 
 ### 179. Trash and Archive
 
@@ -1553,7 +1555,7 @@ You approved the plan for these changes. Decisions that the plan didn't name say
 - **Limits:** Many mailboxes empty the trash by themselves after some weeks.
 - **Other option:** Only folders, as before.
 - **To change it later:** Easy
-- **Status:** You approved the plan. The details wait for your approval
+- **Status:** Approved
 
 ### 180. Email comes as it arrives
 
@@ -1562,7 +1564,7 @@ You approved the plan for these changes. Decisions that the plan didn't name say
 - **What changes:** The add-on for Thunderbird is now version 1.4. On another Linux, install it again.
 - **Other option:** Look more often. That is slower, and asks the mailbox for nothing most of the time.
 - **To change it later:** Easy
-- **Status:** You approved the plan. The details wait for your approval
+- **Status:** Approved
 
 ### 181. One notification for all email
 
@@ -1570,7 +1572,7 @@ You approved the plan for these changes. Decisions that the plan didn't name say
 - **Why:** You didn't want a notification for each email.
 - **Other option:** No sound at all, except for people you marked.
 - **To change it later:** Easy
-- **Status:** You approved the plan. The details wait for your approval
+- **Status:** Approved
 
 ### 182. Stay connected to your server
 
@@ -1579,7 +1581,7 @@ You approved the plan for these changes. Decisions that the plan didn't name say
 - **Limits:** A sleeping phone can still hold news back, unless you let ReOrgz use the battery without limits.
 - **Other option:** A push service, which needs one more program on your server.
 - **To change it later:** Easy
-- **Status:** You approved the plan. The details wait for your approval
+- **Status:** Approved
 
 ### 183. Both apps share the screens and the sync code
 
@@ -1587,7 +1589,7 @@ You approved the plan for these changes. Decisions that the plan didn't name say
 - **Why:** Both apps look and work the same, and a change reaches both. The tests of the phone app check most of it.
 - **Other option:** A Kotlin Multiplatform module, which needs more setup for the same result. Or a desktop app from scratch.
 - **To change it later:** Hard
-- **Status:** You approved the plan. The details wait for your approval
+- **Status:** Approved
 
 ### 184. The window of the desktop app
 
@@ -1596,7 +1598,7 @@ You approved the plan for these changes. Decisions that the plan didn't name say
 - **What changes:** If you go to another page while you edit a note, the app saves the note first. If you only switch tabs, your words wait there until you save them, or until you close the tab or the window.
 - **Other option:** Ask each time if you want to save.
 - **To change it later:** Easy
-- **Status:** You approved the plan. The details wait for your approval
+- **Status:** Approved
 
 ### 185. Two devices can change one note at the same time
 
@@ -1604,7 +1606,7 @@ You approved the plan for these changes. Decisions that the plan didn't name say
 - **Why:** With a phone and a computer, this happens more often. Before, your text replaced the other change.
 - **Other option:** Ask which text to keep.
 - **To change it later:** Easy
-- **Status:** Waits for your approval
+- **Status:** Approved
 
 ### 186. Alarms ring only on your phone
 
@@ -1613,7 +1615,7 @@ You approved the plan for these changes. Decisions that the plan didn't name say
 - **Limits:** A change reaches your phone when both have synced. For an alarm that rings soon, use the phone.
 - **Other option:** The computer rings too.
 - **To change it later:** Medium
-- **Status:** You approved the plan. The details wait for your approval
+- **Status:** Approved
 
 ### 187. The desktop app works while its window is open
 
@@ -1621,7 +1623,7 @@ You approved the plan for these changes. Decisions that the plan didn't name say
 - **Why:** Nothing runs that you don't see. Your server and phone keep working.
 - **Other option:** Keep running without a window, with a sign in the corner of the screen.
 - **To change it later:** Medium
-- **Status:** You approved the plan
+- **Status:** Approved
 
 ### 188. Notifications on the computer
 
@@ -1631,7 +1633,7 @@ You approved the plan for these changes. Decisions that the plan didn't name say
 - **Limits:** Your phone tells you too, because it doesn't know if you are at the computer.
 - **Other option:** Notifications only on the phone.
 - **To change it later:** Easy
-- **Status:** You approved the plan. The details wait for your approval
+- **Status:** Approved
 
 ### 189. The desktop app syncs only with Git
 
@@ -1640,7 +1642,7 @@ You approved the plan for these changes. Decisions that the plan didn't name say
 - **Limits:** If Syncthing already syncs the folder, leave Git off on the desktop. Otherwise two programs sync the same files.
 - **Other option:** WebDAV and Syncthing too, as on the phone.
 - **To change it later:** Easy
-- **Status:** You approved the plan
+- **Status:** Approved
 
 ### 190. Keys on the computer are in files
 
@@ -1649,7 +1651,7 @@ You approved the plan for these changes. Decisions that the plan didn't name say
 - **Limits:** Another program that runs as you could read them.
 - **Other option:** The desktop's own password store. Not every desktop has one, and it also opens for any program that runs as you.
 - **To change it later:** Medium
-- **Status:** You approved the plan
+- **Status:** Approved
 
 ### 191. Dragging with the mouse
 
@@ -1659,7 +1661,7 @@ You approved the plan for these changes. Decisions that the plan didn't name say
 - **Limits:** You drag one note at a time. To move more, right-click a note, press **Select**, and click the others.
 - **Other option:** Only menus.
 - **To change it later:** Easy
-- **Status:** You approved the plan. The details wait for your approval
+- **Status:** Approved
 
 ### 192. Nix builds and updates the desktop app
 
@@ -1669,7 +1671,7 @@ You approved the plan for these changes. Decisions that the plan didn't name say
 - **Limits:** It runs on x86-64 only, and has no update button. An update comes from `main`, not from a release.
 - **Other option:** A Flatpak or an AppImage, which also work without Nix.
 - **To change it later:** Easy
-- **Status:** You approved the plan. The details wait for your approval
+- **Status:** Approved
 
 ### 193. A small Java inside the desktop app
 
@@ -1678,7 +1680,7 @@ You approved the plan for these changes. Decisions that the plan didn't name say
 - **Limits:** If a new library needs another part, add it to `nix/desktop.nix`.
 - **Other option:** The whole Java kit.
 - **To change it later:** Easy
-- **Status:** Waits for your approval
+- **Status:** Approved
 
 ### 194. The desktop app ends at once
 
@@ -1686,4 +1688,4 @@ You approved the plan for these changes. Decisions that the plan didn't name say
 - **Why:** In a trial, the graphics library once waited there forever. The next start would have found that hidden copy, and shown no window.
 - **Other option:** Wait for a newer graphics library.
 - **To change it later:** Easy
-- **Status:** Waits for your approval
+- **Status:** Approved
