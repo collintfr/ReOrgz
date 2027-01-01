@@ -7,17 +7,19 @@ mod link;
 #[cfg(test)]
 mod tests;
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Debug;
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::{Arc, Once};
 use std::time::{Duration, UNIX_EPOCH};
 
 use git2::build::CheckoutBuilder;
 use git2::{
-    Commit, ConfigLevel, Delta, Direction, FetchOptions, FetchPrune, IndexAddOption, ObjectType, Oid, PushOptions, Remote, RemoteCallbacks, Repository,
-    RepositoryInitOptions, RepositoryOpenFlags, ResetType, Signature, Sort, TreeWalkMode, TreeWalkResult,
+    Commit, ConfigLevel, Delta, Direction, FetchOptions, FetchPrune, IndexAddOption, ObjectType, Oid, PushOptions, Remote, Repository, RepositoryInitOptions,
+    RepositoryOpenFlags, ResetType, Signature, Sort, TreeWalkMode, TreeWalkResult,
 };
 use rules::sync::conflict_of;
 
@@ -50,10 +52,6 @@ impl GitSettings {
         };
         self.url.starts_with("ssh://") || is_short()
     }
-
-    fn is_local(&self) -> bool {
-        self.url.starts_with('/') || self.url.starts_with("file://")
-    }
 }
 
 /// What the user and the device trust.
@@ -61,8 +59,8 @@ impl GitSettings {
 pub trait Trust: Debug + Send + Sync {
     /// Keeps the key of a server that the app sees for the first time.
     fn host(&self, address: String, key: String);
-    /// True if the device trusts this certificate. The server's own comes first, and the ones that vouch for it follow.
-    fn certificate(&self, chain: Vec<Vec<u8>>) -> bool;
+    /// The certificates that the device trusts, with the ones that the user added.
+    fn certificates(&self) -> Vec<Vec<u8>>;
 }
 
 /// A file in the notebooks folder. `modified` counts milliseconds.
@@ -127,6 +125,8 @@ pub struct GitCopy {
     place: PathBuf,
     /// Git's own copy of the notebooks folder.
     tree: PathBuf,
+    /// For the files that a connection needs.
+    home: PathBuf,
 }
 
 /// An open repository, with the settings for this sync.
@@ -152,7 +152,8 @@ impl GitCopy {
             }
         });
         let name = place.file_name().unwrap_or_default().to_string_lossy();
-        GitCopy { place: place.to_owned(), tree: place.with_file_name(format!("{name}-files")) }
+        let beside = |end| place.with_file_name(format!("{name}-{end}"));
+        GitCopy { place: place.to_owned(), tree: beside("files"), home: beside("home") }
     }
 
     fn open<'a>(&'a self, s: &'a GitSettings) -> Synced<Work<'a>> {
@@ -166,7 +167,7 @@ impl GitCopy {
             config.set_bool(name, value)?;
         }
         config.set_str("core.worktree", &self.tree.to_string_lossy())?;
-        config.set_str("remote.origin.url", if s.is_local() { &s.url } else { link::ADDRESS })?;
+        config.set_str("remote.origin.url", &s.url)?;
         config.set_str("remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*")?;
         fs::create_dir_all(self.place.join("info"))?;
         fs::write(self.place.join("info/exclude"), ".stfolder*\n.stversions\n.stignore\n.syncthing.*\n~syncthing~*\n*.sync-conflict-*\n.git\n")?;
@@ -188,9 +189,9 @@ impl GitCopy {
     /// Gets the server's commits.
     pub fn fetch(&self, settings: GitSettings, trust: Arc<dyn Trust>) -> Synced<()> {
         let work = self.open(&settings)?;
-        link::with_link(&settings, trust, || {
+        link::with_server(&settings, &trust, &self.home, |callbacks| {
             let mut options = FetchOptions::new();
-            options.prune(FetchPrune::On);
+            options.remote_callbacks(callbacks).prune(FetchPrune::On);
             work.repo.find_remote("origin")?.fetch(&[] as &[&str], Some(&mut options), None)
         })
     }
@@ -208,11 +209,11 @@ impl GitCopy {
     pub fn push(&self, settings: GitSettings, trust: Arc<dyn Trust>) -> Synced<bool> {
         let work = self.open(&settings)?;
         let branch = format!("refs/heads/{}", settings.branch);
-        let mut answer = None;
-        let pushed = link::with_link(&settings, trust, || {
-            let mut callbacks = RemoteCallbacks::new();
-            callbacks.push_update_reference(|_, refused| {
-                answer = refused.map(str::to_owned);
+        let answer = Rc::new(RefCell::new(None));
+        let keep = answer.clone();
+        let pushed = link::with_server(&settings, &trust, &self.home, |mut callbacks| {
+            callbacks.push_update_reference(move |_, refused| {
+                *keep.borrow_mut() = refused.map(str::to_owned);
                 Ok(())
             });
             let mut remote = work.repo.find_remote("origin")?;
@@ -221,7 +222,7 @@ impl GitCopy {
                 done => done.map(|()| true),
             }
         })?;
-        match answer {
+        match answer.take() {
             None => Ok(pushed),
             Some(a) if ["fast-forward", "fetch first", "lock", "already exists"].iter().any(|w| a.contains(w)) => Ok(false),
             Some(a) => Err(SyncError::setup(format!("The server refused the push: {a}"))),
@@ -264,17 +265,17 @@ impl GitCopy {
     }
 
     pub fn branches(&self, settings: GitSettings, trust: Arc<dyn Trust>) -> Synced<Vec<String>> {
-        let heads = link::with_link(&settings, trust, || {
-            let mut remote = Remote::create_detached(if settings.is_local() { settings.url.as_str() } else { link::ADDRESS })?;
-            remote.connect(Direction::Fetch)?;
-            Ok(remote.list()?.iter().map(|h| h.name().to_owned()).collect::<Vec<_>>())
+        let heads = link::with_server(&settings, &trust, &self.home, |callbacks| {
+            let mut remote = Remote::create_detached(settings.url.trim())?;
+            let open = remote.connect_auth(Direction::Fetch, Some(callbacks), None)?;
+            Ok(open.list()?.iter().map(|h| h.name().to_owned()).collect::<Vec<_>>())
         })?;
         Ok(heads.iter().filter_map(|h| h.strip_prefix("refs/heads/")).map(str::to_owned).collect::<BTreeSet<_>>().into_iter().collect())
     }
 
     /// Starts over with a new address. Notebooks stay as they are.
     pub fn forget(&self) {
-        for folder in [&self.place, &self.tree] {
+        for folder in [&self.place, &self.tree, &self.home] {
             let _ = fs::remove_dir_all(folder);
         }
     }

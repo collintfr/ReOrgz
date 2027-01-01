@@ -1732,12 +1732,12 @@ You approved the plan for these changes. Decisions that the plan didn't name say
 - **To change it later:** Medium
 - **Status:** Approved
 
-### 200. The app connects to Git servers with its own code
+### 200. Git connects with OpenSSL and libssh2
 
-- **Choice:** `git2` keeps the repository, and the app itself makes the connection: with `reqwest` for HTTP, and `russh` for SSH.
-- **Why:** The way built into `git2` needs OpenSSL. That library doesn't know the certificates on your phone, and it can't ask a server for the kind of key that the app already trusts. Our server already uses `reqwest`.
-- **What changes:** About 350 lines in `rust/client/src/git/link.rs`. Android and Java still decide which certificates to trust, so one that you added yourself keeps working.
-- **Limits:** The plan named only `git2`, so this is new for you.
-- **Other option:** OpenSSL inside the app, with a list of certificates of its own.
+- **Choice:** `git2` makes each connection to a Git server, with OpenSSL for HTTPS and libssh2 for SSH. The phone app brings both along. On the desktop, Nix provides OpenSSL and updates it. We write no connection or crypto code of our own. `AGENTS.md` now has this as a rule.
+- **Why:** You decided this. Experts write and check these libraries. Our own code for this would not be safe.
+- **What changes:** The app gives OpenSSL the certificates that your device trusts, so one that you added yourself keeps working. It gives libssh2 the servers that it knows, and libssh2 refuses a server whose key changed.
+- **Limits:** On the phone, OpenSSL makes the app larger, and only an update of ReOrgz brings its security fixes. If you remove a certificate from your device, restart the app. Very old versions saved only a hash of a server's key. libssh2 can't check that, so the app asks you to forget the server once.
+- **Other option:** `reqwest` and `russh` with our own code between them and `git2`. You rejected this.
 - **To change it later:** Medium
-- **Status:** Waiting for you
+- **Status:** Approved

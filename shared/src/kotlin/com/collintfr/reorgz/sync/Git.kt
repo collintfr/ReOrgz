@@ -14,9 +14,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.security.KeyStore
-import java.security.GeneralSecurityException
-import java.security.cert.CertificateFactory
-import java.security.cert.X509Certificate
 import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.X509TrustManager
 
@@ -88,15 +85,8 @@ class Git(
 
 /** What this device trusts. So a certificate that the user added to Android or to Java counts too. */
 private class DeviceTrust(private val trustHost: (String, String) -> Unit) : Trust {
-    private val manager by lazy {
-        TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(null as KeyStore?) }.trustManagers.filterIsInstance<X509TrustManager>().first()
-    }
-
     override fun host(address: String, key: String) = trustHost(address, key)
 
-    override fun certificate(chain: List<ByteArray>): Boolean = try {
-        val factory = CertificateFactory.getInstance("X.509")
-        manager.checkServerTrusted(chain.map { factory.generateCertificate(it.inputStream()) as X509Certificate }.toTypedArray(), "UNKNOWN")
-        true
-    } catch (_: GeneralSecurityException) { false }
+    override fun certificates(): List<ByteArray> = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(null as KeyStore?) }
+        .trustManagers.filterIsInstance<X509TrustManager>().flatMap { it.acceptedIssuers.toList() }.map { it.encoded }
 }

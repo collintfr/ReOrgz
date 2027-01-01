@@ -20,8 +20,8 @@ struct Only(Vec<Vec<u8>>);
 
 impl Trust for Only {
     fn host(&self, _: String, _: String) {}
-    fn certificate(&self, chain: Vec<Vec<u8>>) -> bool {
-        self.0.contains(&chain[0])
+    fn certificates(&self) -> Vec<Vec<u8>> {
+        self.0.clone()
     }
 }
 
@@ -64,7 +64,7 @@ fn run(folder: &Path, command: &[&str]) -> String {
 /// Passes one question to Git's own program for web servers, if it has the right token.
 fn answer(socket: impl Read + Write, root: &Path) {
     let mut reader = BufReader::new(socket);
-    let (mut length, mut kind, mut is_me) = (0, String::new(), false);
+    let (mut length, mut kind, mut is_me, mut in_parts) = (0, String::new(), false, false);
     let mut first = String::new();
     reader.read_line(&mut first).unwrap();
     loop {
@@ -76,6 +76,7 @@ fn answer(socket: impl Read + Write, root: &Path) {
         match name.to_lowercase().as_str() {
             "content-length" => length = value.trim().parse().unwrap(),
             "content-type" => kind = value.trim().to_owned(),
+            "transfer-encoding" => in_parts = value.trim() == "chunked",
             // "git:right"
             "authorization" => is_me = value.trim() == "Basic Z2l0OnJpZ2h0",
             _ => {}
@@ -83,16 +84,25 @@ fn answer(socket: impl Read + Write, root: &Path) {
     }
     let mut body = vec![0; length];
     reader.read_exact(&mut body).unwrap();
+    while in_parts {
+        // Each part starts with a line that holds its size. The last one is empty.
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+        let mut part = vec![0; usize::from_str_radix(line.trim(), 16).unwrap() + 2];
+        reader.read_exact(&mut part).unwrap();
+        in_parts = part.len() > 2;
+        body.extend_from_slice(&part[..part.len() - 2]);
+    }
     let socket = reader.get_mut();
     if !is_me {
-        return socket.write_all(b"HTTP/1.1 401 No\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+        return socket.write_all(b"HTTP/1.1 401 No\r\nWWW-Authenticate: Basic realm=\"notes\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
     }
     let (method, address) = first.split_once(' ').unwrap();
     let (path, query) = address.split(' ').next().unwrap().split_once('?').unwrap_or((address.split(' ').next().unwrap(), ""));
     let mut program = Command::new("git")
         .arg("http-backend")
         .envs([("GIT_PROJECT_ROOT", root.to_str().unwrap()), ("GIT_HTTP_EXPORT_ALL", "1"), ("REMOTE_USER", "me"), ("REQUEST_METHOD", method)])
-        .envs([("PATH_INFO", path), ("QUERY_STRING", query), ("CONTENT_TYPE", &kind), ("CONTENT_LENGTH", &length.to_string())])
+        .envs([("PATH_INFO", path), ("QUERY_STRING", query), ("CONTENT_TYPE", &kind), ("CONTENT_LENGTH", &body.len().to_string())])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -159,7 +169,7 @@ fn https_needs_a_certificate_that_the_device_trusts() {
     let temp = TempDir::new().unwrap();
     let root = temp.path().to_owned();
     run(&root, &["git", "init", "-q", "--bare", "-b", "main", "notes.git"]);
-    let made = rcgen::generate_simple_self_signed(["127.0.0.1".to_owned()]).unwrap();
+    let made = rcgen::generate_simple_self_signed(["127.0.0.1".to_owned(), "home.example".to_owned()]).unwrap();
     let certificate = made.cert.der().clone();
     let key = PrivateKeyDer::Pkcs8(made.signing_key.serialize_der().into());
     let crypto = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
@@ -183,8 +193,8 @@ fn https_needs_a_certificate_that_the_device_trusts() {
         git.branches(settings, Arc::new(Only(trusted))).map_err(|SyncError::Failed { kind, .. }| kind)
     };
     let known = vec![certificate.to_vec()];
-    assert_eq!(branches("127.0.0.1", known.clone()), Ok(vec![]));
     assert_eq!(branches("127.0.0.1", vec![]), Err(Failure::Setup));
+    assert_eq!(branches("127.0.0.1", known.clone()), Ok(vec![]));
     // The certificate belongs to another name.
     assert_eq!(branches("localhost", known), Err(Failure::Setup));
 }

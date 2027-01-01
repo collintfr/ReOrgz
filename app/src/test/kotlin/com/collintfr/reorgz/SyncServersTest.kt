@@ -34,8 +34,6 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.security.KeyStore
-import java.security.MessageDigest
-import java.util.Base64
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -249,9 +247,6 @@ class SyncServersTest {
         }
     }
 
-    /** An ed25519 key as Java writes it. The key itself is the last 32 bytes. */
-    private fun javaForm(line: String): ByteArray = Base64.getDecoder().decode("MCowBQYDK2VwAyEA") + Base64.getDecoder().decode(line.substringAfter(' ')).takeLast(32)
-
     @Test
     fun `git over ssh with the app's own key`() {
         val port = freePort()
@@ -285,12 +280,11 @@ class SyncServersTest {
         File(dir, "host").copyTo(File(dir, "ed25519")).setReadable(false, false)
         File(dir, "ed25519").setReadable(true, true)
         restart("ecdsa", "ed25519"); a.ok()
-        // Older versions kept only a hash of the key. It still counts.
-        restart("ed25519")
-        val line = known.values.single()
-        known = known.mapValues { Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256").digest(javaForm(line))) }
-        a.ok()
-        assertEquals(line, known.values.single())
+        // Very old versions kept only a hash, which the library can't check. So it refuses until you forget the server.
+        val right = known
+        known = known.mapValues { "c29tZSBoYXNo" }; a.sync()
+        assertEquals(Failure.SETUP, a.health!!.lastFailure, a.health!!.detail)
+        known = right; a.ok()
         // Another key instead of the known one is a changed identity.
         restart("ecdsa"); a.sync()
         assertEquals(Failure.SETUP, a.health!!.lastFailure, a.health!!.detail)
