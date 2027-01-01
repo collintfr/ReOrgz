@@ -142,10 +142,10 @@ class Thoughty(
         throw e
     }
 
-    /** Shows what the server says. Returns false if a newer answer came first. */
+    /** Shows what the server says. Returns false if a newer answer came first, or if the user disconnected meanwhile. */
     private fun take(new: ServerState): Boolean {
         var isNew = false
-        saved.update { d -> isNew = replaces(new, d.state); if (isNew) d.copy(state = new) else d }
+        saved.update { d -> isNew = isOn && replaces(new, d.state); if (isNew) d.copy(state = new) else d }
         if (isNew) { partial.value = new.typed(); onNews() }
         return isNew
     }
