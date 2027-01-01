@@ -1689,3 +1689,55 @@ You approved the plan for these changes. Decisions that the plan didn't name say
 - **Other option:** Wait for a newer graphics library.
 - **To change it later:** Easy
 - **Status:** Approved
+
+### 195. Small Kotlin parts stay
+
+- **Choice:** ReOrgz moves to Rust, screens included. Kotlin stays only where Android needs it: alarms with their ring screen, widgets, notifications, the camera, the folder picker, contacts and updates.
+- **Why:** You want one language, more speed, a smaller app and fewer faults. Android offers these parts only to Java or Kotlin. They only pass things on, and Rust makes every decision.
+- **Other option:** Keep the Kotlin screens, and move only the rest.
+- **To change it later:** Hard
+- **Status:** Approved
+
+### 196. Tauri shows the screens, and Dioxus draws them
+
+- **Choice:** Tauri gives the window and the Android app. The pages inside it are Rust code that uses the library Dioxus.
+- **Why:** In the trial, you found Tauri the smoothest, and it looked the best. With Dioxus as the library, the screens stay in Rust and can use the org code directly.
+- **Limits:** Both draw through the browser part of Android and Linux. Dioxus is young. For example, it adds a new style to the old one in place of replacing it.
+- **Other option:** Dioxus without Tauri, which felt worse on the phone. Slint, where too much was missing. Pages in TypeScript, which are more mature but add a second language.
+- **To change it later:** Hard
+- **Status:** Approved
+
+### 197. The phone gets the desktop's layout
+
+- **Choice:** Both apps use the same screens. Only the room on the screen decides the layout. On a phone, the left bar and Thoughty slide over the page, and a button shows the open tabs.
+- **Why:** One design means less to maintain and less to learn.
+- **Other option:** Two designs, as before.
+- **To change it later:** Hard
+- **Status:** Approved
+
+### 198. Each step of the move is a pull request of its own
+
+- **Choice:** The code behind the screens moves first, one part at a time. Then come the screens: first on the desktop, then on the phone. You approve each merge. No other new features come in with the new screens.
+- **Why:** Today's tests check each part while today's screens still run on top. Faults are easy to see. A fault on the desktop can't make you miss an alarm.
+- **Other option:** Everything at once.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 199. Git in the app is Rust code
+
+- **Choice:** The app uses the library `git2` for its copy of the repository. The server keeps the normal `git` program.
+- **Why:** A phone has no `git` program. This replaces a Java library and its SSH part.
+- **What changes:** Nothing that you see. The app keeps its key, its copy of the repository and the servers that it trusts. In a test, the old and the new code took turns on one repository, and their results matched.
+- **Other option:** `gitoxide`, which is all Rust but can't push yet.
+- **To change it later:** Medium
+- **Status:** Approved
+
+### 200. The app connects to Git servers with its own code
+
+- **Choice:** `git2` keeps the repository, and the app itself makes the connection: with `reqwest` for HTTP, and `russh` for SSH.
+- **Why:** The way built into `git2` needs OpenSSL. That library doesn't know the certificates on your phone, and it can't ask a server for the kind of key that the app already trusts. Our server already uses `reqwest`.
+- **What changes:** About 350 lines in `rust/client/src/git/link.rs`. Android and Java still decide which certificates to trust, so one that you added yourself keeps working.
+- **Limits:** The plan named only `git2`, so this is new for you.
+- **Other option:** OpenSSL inside the app, with a list of certificates of its own.
+- **To change it later:** Medium
+- **Status:** Waiting for you

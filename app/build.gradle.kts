@@ -63,7 +63,7 @@ abstract class RustForPhones : Cargo() {
 
 fun Cargo.rustCode() {
     folder = rootProject.layout.projectDirectory.dir("rust")
-    source.from(rootProject.fileTree("rust") { include("Cargo.*", "*/Cargo.toml", "*/uniffi.toml", "orgzly/src/**", "rules/src/**", "phone/src/**") }, rootProject.file("flake.lock"))
+    source.from(rootProject.fileTree("rust") { include("Cargo.*", "*/Cargo.toml", "*/uniffi.toml", "client/src/**", "orgzly/src/**", "rules/src/**", "phone/src/**") }, rootProject.file("flake.lock"))
 }
 
 val rustForKotlin = tasks.register<RustForKotlin>("rustForKotlin") {
@@ -185,8 +185,6 @@ dependencies {
     implementation(libs.okhttp.sse)
     implementation(libs.okhttp.tls)
     implementation(libs.okhttp.digest)
-    implementation(libs.jgit)
-    implementation(libs.jgit.ssh) { exclude(group = "org.apache.sshd", module = "sshd-sftp") }
 
     implementation(libs.androidx.camera.core)
     implementation(libs.androidx.camera.camera2)

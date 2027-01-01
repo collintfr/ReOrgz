@@ -63,7 +63,7 @@ abstract class TextsForDesktop : DefaultTask() {
 
 val rustForDesktop = tasks.register<RustForDesktop>("rustForDesktop") {
     folder = rootProject.layout.projectDirectory.dir("rust")
-    source.from(rootProject.fileTree("rust") { include("Cargo.*", "*/Cargo.toml", "*/uniffi.toml", "orgzly/src/**", "rules/src/**", "phone/src/**") }, rootProject.file("flake.lock"))
+    source.from(rootProject.fileTree("rust") { include("Cargo.*", "*/Cargo.toml", "*/uniffi.toml", "client/src/**", "orgzly/src/**", "rules/src/**", "phone/src/**") }, rootProject.file("flake.lock"))
     settings = layout.projectDirectory.file("uniffi.toml")
     kotlin = layout.buildDirectory.dir("generated/rust/kotlin")
     library = layout.buildDirectory.dir("rust")
@@ -106,8 +106,6 @@ dependencies {
     implementation(libs.okhttp.sse)
     implementation(libs.okhttp.tls)
     implementation(libs.okhttp.digest)
-    implementation(libs.jgit)
-    implementation(libs.jgit.ssh) { exclude(group = "org.apache.sshd", module = "sshd-sftp") }
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlin.test.junit4)

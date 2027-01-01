@@ -45,6 +45,8 @@ Use a well-kept library before you write your own code.
 
 - `rust/orgzly` parses and edits org text. `rust/rules` makes decisions. Both are pure Rust, and the
   app and the server share them.
+- `rust/client` holds everything behind the screens: files and sync. It reads files and uses the network, and asks `rust/rules` for each decision.
+  The Kotlin code for this moves here, one part at a time.
 - `rust/phone` builds them into one library for Android and for the desktop. UniFFI writes the Kotlin code that calls it.
 - `rust/server` runs Thoughty on the user's own server. It is a thin outer layer too. See `docs/SERVER.md`.
 - `:app` is a thin outer layer in Kotlin. It reads files, calls the network and talks to Android.

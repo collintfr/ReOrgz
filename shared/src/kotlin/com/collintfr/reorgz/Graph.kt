@@ -55,7 +55,7 @@ abstract class Graph(val device: Device) {
     val webDav = WebDav(http, { settings.value.webDav }, { secrets[Secrets.WEBDAV] }, notes, syncData, merging)
     val syncthing = Syncthing(http, { settings.value.syncthing }, { secrets[Secrets.SYNCTHING] }, { folder?.path }, notes, syncData, merging)
     val git = Git(
-        { settings.value.git }, { secrets[Secrets.GIT_TOKEN] }, { secrets[Secrets.GIT_KEY] }, File(device.home, "git"), File(device.home, "home"),
+        { settings.value.git }, { secrets[Secrets.GIT_TOKEN] }, { secrets[Secrets.GIT_KEY] }, File(device.home, "git"),
         notes, syncData, merging,
     ) { host, print -> settings.update { it.copy(git = it.git.copy(knownHosts = it.git.knownHosts + (host to print))) } }
     val calendars = Calendars(http, notes)

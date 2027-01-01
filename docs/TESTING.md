@@ -6,6 +6,7 @@ Tests exist to find real problems. If a test never catches anything, delete it.
 |---|---|---|
 | `rust/orgzly` | Property tests, and a comparison with Emacs | 40 tests, 10 seconds |
 | `rust/rules` | Property tests, and examples for alarms, sync, calendars, time zones, email and tabs | 76 tests, 20 seconds |
+| `rust/client` | Real tasks with a real Git server, and examples for addresses. `:app` has more of these tests. | 10 tests, 10 seconds |
 | `rust/server` | Real tasks with real Git repositories, a real IMAP server, a stand-in for the Thunderbird add-on and a made-up model | 16 tests, 10 seconds |
 | NixOS machine | The service, its secrets, and Git over SSH. Also the real Thunderbird and Proton Mail Bridge without a screen, and the way to their sign-in. | 2 tests, 5 minutes each |
 | `:app` outer layer | Unit tests with real WebDAV, Git and Syncthing servers, and pictures from a camera | 24 tests, 40 seconds |

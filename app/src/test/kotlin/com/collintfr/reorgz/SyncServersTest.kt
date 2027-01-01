@@ -85,7 +85,7 @@ class SyncServersTest {
     private var known = emptyMap<String, String>()
 
     private fun git(name: String, url: String, key: String = "") = Phone(name) {
-        Git({ GitSettings(true, url, knownHosts = known) }, { "" }, { key }, File(app, "git"), temp.root.resolve("home"), notes, data, merging) { host, id -> known += host to id }
+        Git({ GitSettings(true, url, knownHosts = known) }, { "" }, { key }, File(app, "git"), notes, data, merging) { host, id -> known += host to id }
     }
 
     /** The same story for every service: edits on two phones meet, merge, conflict and settle. */
@@ -217,6 +217,9 @@ class SyncServersTest {
         assertEquals("*.tmp\n", File(a.folder, ".gitignore").readText())
     }
 
+    /** An ed25519 key as Java writes it. The key itself is the last 32 bytes. */
+    private fun javaForm(line: String): ByteArray = Base64.getDecoder().decode("MCowBQYDK2VwAyEA") + Base64.getDecoder().decode(line.substringAfter(' ')).takeLast(32)
+
     @Test
     fun `git over ssh with the app's own key`() {
         val port = freePort()
@@ -253,7 +256,7 @@ class SyncServersTest {
         // Older versions kept only a hash of the key. It still counts.
         restart("ed25519")
         val line = known.values.single()
-        known = known.mapValues { Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256").digest(Git.hostKey(line)!!.encoded)) }
+        known = known.mapValues { Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256").digest(javaForm(line))) }
         a.ok()
         assertEquals(line, known.values.single())
         // Another key instead of the known one is a changed identity.
