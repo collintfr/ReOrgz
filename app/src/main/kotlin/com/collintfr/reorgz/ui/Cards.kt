@@ -53,7 +53,7 @@ fun ClosedCard(c: Card) {
     }
     Row(Modifier.padding(vertical = 2.dp), Arrangement.spacedBy(8.dp)) {
         Icon(icon, null, Modifier.size(18.dp), color)
-        Hint(stringResource(word) + ": " + (c.question ?: c.task?.task?.name ?: c.draft?.let { stringResource(R.string.draft_to, it.to) } ?: c.mail?.let { mailTitle(it) } ?: c.change?.let { titleOf(it) }.orEmpty()) + if (c.answer.isBlank()) "" else " (${c.answer})")
+        Hint(stringResource(word) + ": " + (c.question ?: c.task?.task?.name ?: c.draft?.let { stringResource(R.string.draft_to, it.to) } ?: c.email?.email?.subject ?: c.mail?.let { mailTitle(it) } ?: c.change?.let { titleOf(it) }.orEmpty()) + if (c.answer.isBlank()) "" else " (${c.answer})")
     }
 }
 

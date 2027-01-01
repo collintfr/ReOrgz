@@ -22,8 +22,8 @@ No test here can check these. Use a **copy** of your org files until you trust t
 12. **Thoughty:** scan the code that `reorgz-server pair` shows, and ask what is late. Approve a change, and
    press **Undo** within 3 seconds. Then approve it again. Then schedule a task for 3 minutes from now, close the app and wait for the notification.
 13. **Email:** add each account on the server. Open **Settings > Services**, and sign in to each one. Send yourself an email that asks a question, and
-   press **Check email now**. Look for the answer in the drafts folder of that account. Check that
-   the email is still unread and that nothing was sent.
+   wait three minutes. Check that one notification comes, and that the email is still unread. Change the reply on the card and
+   approve it. Look for it in the drafts folder of that account. Check that the email moved and that nothing was sent.
 14. **Skip and lock:** set an alarm that repeats each day. Press **Skip next ring**, and check that it rings the day after.
    Then give an alarm a lock of 1 hour that starts soon. Once the lock starts, try to skip it and to delete its note.
    Check that it still rings.
@@ -35,3 +35,7 @@ No test here can check these. Use a **copy** of your org files until you trust t
    change it, and leave another one out. Check that the swipe feels right, and that it doesn't start when you scroll a long card.
 18. **Ask Thoughty:** hold a note in the agenda, press **Ask Thoughty**, and ask when you last changed it. Then ask for a new notebook
    for a trip, and approve it. Check that the notebook shows up with its notes.
+19. **Contacts:** open **Past chats > Contacts** in Thoughty. Turn on **Use your phone's contacts**, and look for someone you know.
+   Turn on **Always tell me** for yourself, and send yourself an email. Check that it is on top and makes a sound.
+20. **Stay connected:** turn it on in Thoughty's settings, close the app and lock the phone. Send yourself an email, and check how long the
+   notification takes. Leave it on for a day, and compare the battery with the day before.

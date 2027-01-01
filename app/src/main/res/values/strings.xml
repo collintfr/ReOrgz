@@ -443,6 +443,7 @@
     <string name="per_day">Up to %1$d a day</string>
     <string name="quiet_hours">Quiet hours</string>
     <string name="new_email">New email</string>
+    <string name="new_email_hint">Your server reads email as it comes in, and waits two quiet minutes to sort emails together. It also looks at set times, in case it missed one.</string>
     <string name="mail_never">Look only when you ask</string>
     <string name="mail_every">Look every %1$s</string>
     <string name="limits">Limits</string>
@@ -811,7 +812,7 @@
     <string name="signing_out">Signing out. This can take a minute.</string>
     <string name="signed_out">Signed out</string>
     <string name="mail_chats">Email</string>
-    <string name="email_about">Your server looks for new email. Thoughty reads it, suggests notes, and saves drafts in your mailbox. In a chat, Thoughty can also suggest to mark or move emails. Your notes and folders don\'t change until you approve it, and only you can send or delete an email.</string>
+    <string name="email_about">Your server reads new email as it comes in. Thoughty suggests a folder, a reply and tasks for each one. Nothing in your mailbox or notes changes until you approve it. ReOrgz never sends email and never empties the trash.</string>
     <string name="email_checked">Last check: %1$s</string>
     <string name="email_problem">Your server can\'t read this account: %1$s</string>
     <string name="email_checking">Your server looks for new email now</string>
@@ -1138,4 +1139,51 @@
     <string name="idea_week_text">Show me what is due in the next seven days. Point out days that look too full, and suggest what to move.</string>
     <string name="idea_inbox">Tidy my inbox</string>
     <string name="idea_inbox_text">Read the notes in my inbox. Suggest the best notebook and heading for each one, and a date if the note names one.</string>
+
+    <!-- Contacts and email cards -->
+    <string name="contacts">Contacts</string>
+    <string name="search_contacts">Search contacts</string>
+    <string name="phone_contacts">Use your phone\'s contacts</string>
+    <string name="phone_contacts_hint">Your phone sends names, email addresses and phone numbers to your server, and nowhere else. Turn this off to remove them from your server.</string>
+    <string name="contacts_permission">ReOrgz can\'t read your contacts. Allow it in your phone\'s settings, and then turn this on again.</string>
+    <string name="no_contacts">You have no contacts yet. People you write to by email show up here.</string>
+    <string name="no_contact_fits">No contact fits these words.</string>
+    <string name="always_tell">Always tell me</string>
+    <string name="always_tell_hint">Every email from this person counts as important.</string>
+    <plurals name="wrote_to"><item quantity="one">You wrote to them %1$d time, on %2$s</item><item quantity="other">You wrote to them %1$d times, last on %2$s</item></plurals>
+    <string name="contact_note">Note about this person</string>
+    <string name="contact_note_hint">Write down what you want to remember. Thoughty reads this note when this person writes to you.</string>
+    <string name="make_note">Make a note</string>
+    <string name="pick_note">Pick another note</string>
+    <string name="no_note_fits">No note fits these words.</string>
+    <string name="recent_email">Recent email</string>
+    <string name="loading_email">Getting recent email…</string>
+    <string name="no_recent_email">There is no recent email with this person.</string>
+    <string name="no_subject">No subject</string>
+    <string name="you_wrote">From you</string>
+    <string name="they_wrote">To you</string>
+    <string name="important">Important</string>
+    <string name="show_contact">Show contact</string>
+    <string name="folder">Folder</string>
+    <string name="folder_hint">Type / to put a folder inside another one, such as Work/Suppliers. Your server makes the folder if it isn\'t there.</string>
+    <string name="use_folder">Use this folder</string>
+    <string name="line_trash">Move to Trash</string>
+    <string name="line_archive">Move to Archive</string>
+    <string name="line_email_task">Task: %1$s</string>
+    <string name="line_follow_up">Follow-up: %1$s</string>
+    <string name="change_title">Change title</string>
+    <string name="change_dates">Change dates</string>
+    <string name="change_text">Change text</string>
+    <string name="email_folder">Change folder</string>
+    <string name="reply">Reply</string>
+    <string name="reply_start">Reply: %1$s</string>
+    <string name="reply_hint">If you approve this, your server saves the reply as a draft in %1$s. You send it yourself from your email app.</string>
+    <plurals name="approve_all_trash"><item quantity="one">%1$d email goes to Trash.</item><item quantity="other">%1$d emails go to Trash.</item></plurals>
+
+    <!-- The connection to the server while the app is closed -->
+    <string name="stay_connected">Stay connected</string>
+    <string name="stay_connected_hint">You hear about new email and cards right away. Your phone uses more battery and always shows a small silent notification. If this is off, your phone looks each time it syncs.</string>
+    <string name="channel_live">Connection to your server</string>
+    <string name="live_title">Connected to your server</string>
+    <string name="live_text">News from Thoughty comes right away. You can turn this off in Thoughty\'s settings.</string>
 </resources>

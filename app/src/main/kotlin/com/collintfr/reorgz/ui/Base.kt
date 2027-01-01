@@ -146,6 +146,8 @@ sealed interface Place {
     data object Setup : Place
     data object Alarms : Place
     data object Tasks : Place
+    data object Contacts : Place
+    data class Person(val contact: Contact) : Place { override fun toString() = "Person ${contact.id}" }
     data object Updates : Place
     data class Encoding(val notebook: String) : Place
 }
@@ -195,9 +197,11 @@ class Ui(val graph: Graph, val context: Context, val scope: CoroutineScope) {
     }
 
     /** Opens a new chat about these notes, ready for the user's words. The open chat stays in the list. */
-    fun askAbout(notes: List<EntryRef>) {
+    fun askAbout(notes: List<EntryRef>) = askAboutThese(notes.map { About.Note(it) })
+
+    fun askAboutThese(all: List<About>) {
         if (graph.thoughty.state.chat.messages.isNotEmpty()) act(Act.NewChat)
-        about = notes.map { About.Note(it) }
+        about = all
         typeNow = true
         go(Place.Thoughty)
     }

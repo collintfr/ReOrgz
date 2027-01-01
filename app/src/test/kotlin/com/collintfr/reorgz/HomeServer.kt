@@ -46,6 +46,9 @@ class HomeServer(private val folder: File) : AutoCloseable {
                     "find" -> """"answer":[{"id":"essay@school.example","date":"${java.time.Instant.now()}","from":"Prof. Kim <kim@school.example>","subject":"Essay","to":"me@school.example","isRead":false}]"""
                     "read" -> """"answer":{"isRead":false,"parts":[{"kind":"text/plain","text":"Can you hand in the essay on Friday?"}]}"""
                     "reply" -> if (!savesDrafts) """"problem":"The mailbox is full"""" else { drafts += question.toString(); """"answer":true""" }
+                    "sent" -> """"answer":[{"id":"s1","date":"${java.time.Instant.now()}","to":["Prof. Kim <kim@school.example>","Ben <ben@school.example>"]}]"""
+                    "folders" -> """"answer":["Inbox","Classes/History"]"""
+                    "wait" -> continue
                     "change" -> { drafts += question.toString(); """"answer":true""" }
                     else -> """"problem":"Not found""""
                 }

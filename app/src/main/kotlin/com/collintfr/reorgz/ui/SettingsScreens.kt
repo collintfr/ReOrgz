@@ -270,6 +270,7 @@ fun ThoughtyWorkScreen() {
 
         if (link.state.mail.isNotEmpty()) {
             Heading(R.string.new_email)
+            Hint(R.string.new_email_hint)
             Stepper(s.mailEveryMinutes, 0..1440, if (s.mailEveryMinutes == 0) stringResource(R.string.mail_never) else stringResource(R.string.mail_every, stringResource(R.string.minutes, s.mailEveryMinutes)), 15) { change(s.copy(mailEveryMinutes = it)) }
         }
 
@@ -318,6 +319,7 @@ fun ColumnScope.ThoughtyParts(all: Boolean) {
         val words = problem?.let { ui.graph.explain(it) }
         if (words == null) Hint(R.string.server_connected) else Trouble(words)
         OutlinedButton({ leaving = true }) { Text(stringResource(R.string.disconnect)) }
+        Toggle(R.string.stay_connected, settings.staysConnected, R.string.stay_connected_hint) { v -> ui.graph.settings.update { it.copy(staysConnected = v) } }
         if (link.state.settings != null) {
             Heading(R.string.behavior)
             Hint(R.string.behavior_hint)

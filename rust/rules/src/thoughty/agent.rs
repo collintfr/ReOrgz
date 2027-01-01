@@ -5,19 +5,21 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use itertools::Itertools;
 use orgzly::document::stem;
-use orgzly::text::{is_blank, is_digit, is_letter, lines, shorten, trim, utf16_len};
+use orgzly::text::{is_blank, is_digit, is_letter, lines, one_line, shorten, trim, utf16_len};
 use orgzly::{DateTime, Document, Time};
 
 use super::change::{Change, Done, Refused};
 use super::ids::{self, IdBook, KnownId, hash};
 use super::tasks::ScheduledTask;
 use super::tools::{self, Context, ToolResult, names, or_none};
+use super::triage::NextStep;
 use super::wire::{self, Message, Reply, Role, Tools};
 use super::{
-    About, Approval, Asks, Card, CardPart, CardStatus, Chat, ChatEffect, ChatEvent, ChatKind, Email, MailName, Phase, SentReminder, Settings, Setup, guide,
-    left_out, mail, mail_left_out, short_day, zones,
+    About, Approval, Asks, Card, CardPart, CardStatus, Chat, ChatEffect, ChatEvent, ChatKind, Email, EmailPlan, MailName, Phase, SentReminder, Settings, Setup,
+    guide, left_out, mail, mail_left_out, short_day, zones,
 };
 use crate::alarms::DAYS;
+use crate::contacts::{CONTACTS, Contact, EMAIL};
 use crate::notebook::{ALWAYS, ARCHIVE_ENDING, BRAIN, EntryRef, Notebook, always_in_mind, find, named};
 
 const NOW: &str = "Now:";
@@ -81,10 +83,11 @@ impl Thoughty<'_> {
                     (Chat { phase: Phase::Failed, ..chat }, Vec::new())
                 }
             }
-            ChatEvent::Approve(Approval { card, edited, without }) => {
+            ChatEvent::Approve(Approval { card, edited, without, plan }) => {
                 let Some(Card { asks, .. }) = open(&chat, card) else { return (chat, Vec::new()) };
                 let (note, effect) = match asks {
                     Asks::Edit(change) => return self.approve(chat, card, &change, edited, &without),
+                    Asks::Email(saved) => return self.approve_email(chat, card, saved.chosen(plan, edited, &without), true),
                     Asks::Question { .. } => return (chat, Vec::new()),
                     Asks::Task(task) => (format!("The user approved suggestion {card}."), ChatEffect::Schedule(task)),
                     Asks::Draft(draft) => (format!("Draft {card} is in the user's mailbox."), ChatEffect::SaveDraft(mail::edited(&draft, edited))),
@@ -145,7 +148,8 @@ impl Thoughty<'_> {
         let subject = self.subject(&chat, &about, &visible, &mut ids);
         let related = if review || !subject.is_empty() { String::new() } else { tools::related(text, &visible, &mut ids) };
         // A question about a card needs the card, so this message cancels nothing.
-        let keeps = review || about.iter().any(|a| matches!(a, About::Card { .. }));
+        // Cards about email have nothing to do with what the user says.
+        let keeps = review || chat.kind == ChatKind::Mail || about.iter().any(|a| matches!(a, About::Card { .. }));
         chat.ids = ids.known();
         let mut canceled: Vec<String> = Vec::new();
         for card in chat.cards.iter_mut().filter(|c| c.status == CardStatus::Open && !keeps) {
@@ -177,6 +181,12 @@ impl Thoughty<'_> {
                 let found = find(visible, entry_ref)?;
                 Some(format!("The next message is about this entry, with the id [{}]:\n{}", ids.of(found), tools::show(found, ids)))
             }
+            About::Contact { name, addresses, phones } => {
+                let contact = Contact { name: name.clone(), addresses: addresses.clone(), phones: phones.clone(), ..Contact::default() };
+                let note = contact.note_in(visible).map(|f| format!("\nTheir note has the id [{}]:\n{}", ids.of(f), tools::show(f, ids)));
+                let who = [name].into_iter().chain(addresses).chain(phones).filter(|t| !is_blank(t)).map(|t| one_line(t)).join(" | ");
+                Some(format!("The next message is about this person: {who}{}", note.unwrap_or_default()))
+            }
             About::Card { card, title } => {
                 let card = chat.cards.iter().find(|c| c.id == *card)?;
                 let what = match &card.asks {
@@ -186,6 +196,10 @@ impl Thoughty<'_> {
                     Asks::Mail(m) => {
                         let id = |e: &MailName| Email { account: m.account.clone(), id: e.id.clone(), ..Email::default() }.handle();
                         m.emails.iter().map(|e| format!("[{}] From: {} | {}", id(e), e.from, e.subject)).join("\n")
+                    }
+                    Asks::Email(p) => {
+                        let email = Email { account: p.account.clone(), id: p.email.id.clone(), ..Email::default() };
+                        format!("[{}] From: {} <{}> | {}\n{}", email.handle(), p.email.from, p.address, p.email.subject, p.text)
                     }
                     Asks::Task(t) => t.task.prompt.clone(),
                     Asks::Question { text, .. } => text.clone(),
@@ -223,12 +237,63 @@ impl Thoughty<'_> {
         }
     }
 
+    /// Does the next step of a card about an email. The card closes after the last one, so if a step doesn't
+    /// work, the user can try again, and nothing happens twice. Without `beyond_notes`, this only takes in what the user
+    /// chose and writes the notes.
+    fn approve_email(&self, mut chat: Chat, card: usize, mut plan: EmailPlan, beyond_notes: bool) -> Next {
+        let save = |chat: &mut Chat, plan: &EmailPlan| chat.cards.iter_mut().filter(|c| c.id == card).for_each(|c| c.asks = Asks::Email(plan.clone()));
+        let Some(step) = plan.next() else {
+            return if plan.done.is_empty() {
+                self.act(chat, ChatEvent::Reject { card, reason: String::new() })
+            } else {
+                chat.close(card, CardStatus::Approved, "", format!("The user approved suggestion {card}."));
+                (chat, Vec::new())
+            };
+        };
+        let parts = step.parts();
+        let effect = match step {
+            NextStep::Notes(changes) => {
+                let mut documents = BTreeMap::new();
+                for change in changes {
+                    match change.apply(&replaced(self.notebooks, &documents), self.now) {
+                        Ok(done) => documents.extend(done.documents),
+                        Err(Refused::Expired) => {
+                            chat.close(card, CardStatus::Expired, "", format!("Suggestion {card} expired because its notebook changed."));
+                            return (chat, Vec::new());
+                        }
+                        Err(Refused::NotAnEntry) => return (chat, Vec::new()),
+                    }
+                }
+                ChatEffect::Write(documents)
+            }
+            _ if !beyond_notes => {
+                save(&mut chat, &plan);
+                return (chat, Vec::new());
+            }
+            NextStep::Reply(draft) => ChatEffect::SaveDraft(draft),
+            NextStep::Mailbox(change) => ChatEffect::ChangeMail(change),
+        };
+        plan.done.extend(parts);
+        let is_over = plan.next().is_none();
+        save(&mut chat, &plan);
+        if is_over {
+            chat.close(card, CardStatus::Approved, "", format!("The user approved suggestion {card}. It is done: {}.", plan.about()));
+        }
+        (chat, vec![effect])
+    }
+
     fn approve_many(&self, mut chat: Chat, approve: Vec<Approval>, reject: Vec<usize>) -> Next {
         let mut documents: BTreeMap<String, Document> = BTreeMap::new();
         let mut tasks = Vec::new();
         for one in approve {
             let books = replaced(self.notebooks, &documents);
-            let (next, effects) = Thoughty { notebooks: &books, ..*self }.act(chat, ChatEvent::Approve(one));
+            let me = Thoughty { notebooks: &books, ..*self };
+            let email = chat.open_cards().find(|c| c.id == one.card).and_then(|c| if let Asks::Email(p) = &c.asks { Some(p.clone()) } else { None });
+            // The rest of an email's card comes one step at a time, after the notes are safe.
+            let (next, effects) = match email {
+                Some(saved) => me.approve_email(chat, one.card, saved.chosen(one.plan, one.edited, &one.without), false),
+                None => me.act(chat, ChatEvent::Approve(one)),
+            };
             chat = next;
             for effect in effects {
                 match effect {
@@ -476,11 +541,11 @@ pub fn system(settings: &Settings, notebooks: &[Notebook], setup: &Setup) -> Str
         format!(
             "
 
-You have your own notebook, {BRAIN}. The user calls it Thoughty's Brain. It holds key people and lasting facts about the user's life.
+You have your own notebook, {BRAIN}. The user calls it Thoughty's Brain. It holds lasting facts about the user's life, and people from before the notebook {CONTACTS}.
 It has two parts. What you always have in mind is at the end of these instructions. Everything else is a memory, and you see it only when you look it up.
 - When you don't know who a person is, or miss a fact about the user, look there before you ask or guess: call search with the name, and then read_entry.
-- When the user tells you something that lasts, such as who a person is, how to reach them, or what they prefer, suggest it for this notebook in the same reply. The user doesn't have to ask.
-- Search it before you add something. Use one entry for each person or subject: the name is the title, and the facts are the body. If it is there already, use update_entry and keep the old facts that are still true.
+- When the user tells you something that lasts, such as how they like to work, suggest it for this notebook in the same reply. The user doesn't have to ask.
+- Search it before you add something. Use one entry for each subject: the name is the title, and the facts are the body. If it is there already, use update_entry and keep the old facts that are still true.
 - New entries are memories. Give an entry the tag '{ALWAYS}' only if you need it in almost every chat, such as a rule for how you work or plan: \"No meetings before 10\". Keep these few and short, because they take room in every chat. One person or one fact is a memory.
 - To move an entry between the two parts, use move_entry with the id of the other heading, or change the tag '{ALWAYS}'.
 - Tasks, dates and things that pass go in the other notebooks.
@@ -508,6 +573,7 @@ Rules:
 - Make one suggestion for each entry. If the user asks for several things, handle all of them.
 - Large requests are fine. All suggestions from one request share one card, and one press approves them all. The user can also clear the ones they don't want, and one undo takes back the whole batch. So never warn about many approvals, ask whether to go on, offer to do only a few, or split the work to save the user presses. To archive, delete or move several entries, name all of their ids in one call. For other changes, call the tool for every entry, several in one reply if you can. Before you finish, check that you left none out.
 - Dates in the notes and tools are in the user's own time zone. If a time comes with another one, never convert it yourself. Give it to the tool with its zone, such as '2026-12-24 15:00 GMT', and the tool converts it. To only tell the user a time, call convert_time. Say both times in your reply.
+- To find a person, call find_contact. What the user tells you about a person, such as how you know them or what they prefer, belongs in {CONTACTS}. Suggest it in the same reply, without being asked. Use one entry for each person: the name is the title, the facts are the body, and the property {EMAIL} holds their addresses. If the person has a note already, here or in another notebook, change that one. If there is no {CONTACTS} yet, suggest it with create_notebook.
 - If something new needs a notebook of its own, such as a trip or a project, suggest it with create_notebook. Otherwise use the notebooks that are there.
 - To move a date, use update_entry. Don't create a second entry for the same task.
 - The user often speaks instead of typing. Read past words that a machine heard wrong, and write them correctly in notes.

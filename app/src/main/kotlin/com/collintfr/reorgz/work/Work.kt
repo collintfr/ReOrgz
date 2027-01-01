@@ -112,7 +112,7 @@ class Timers(private val context: Context, private val graph: Graph) {
                 count != null -> context.resources.getQuantityString(count, c.waiting, c.waiting)
                 else -> c.words.ifEmpty { context.getString(R.string.task_done) }
             }
-            Notifications.thoughty(context, words, c.id, id = c.id.hashCode(), title = if (c.need.isEmpty()) c.title else "$HAND ${c.title}")
+            Notifications.thoughty(context, words, c.id, id = Notifications.idOf(c.id), title = if (c.need.isEmpty()) c.title else "$HAND ${c.title}", isQuiet = c.id in news.quiet)
         }
         nextLook = news?.next
         arm(now)

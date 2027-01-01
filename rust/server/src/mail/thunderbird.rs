@@ -14,6 +14,8 @@ use serde_json::{Value, json};
 use crate::bridge;
 use crate::clock::{local, moment};
 
+use super::{LISTEN, Sent, people};
+
 const MOST: usize = 200;
 
 #[derive(Clone, Debug)]
@@ -31,6 +33,13 @@ struct Found {
     subject: String,
     is_read: bool,
     date: chrono::DateTime<chrono::Utc>,
+}
+
+#[derive(Deserialize)]
+struct Wrote {
+    id: String,
+    date: chrono::DateTime<chrono::Utc>,
+    to: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -69,9 +78,19 @@ impl Thunderbird {
         let until = search.to.and_then(|d| d.plus_days(1)).map(start).transpose()?;
         let everywhere = !search.is_inbox();
         self.emails(json!({
-            "ask": "find", "words": search.words, "unread": search.unread, "since": since, "until": until, "everywhere": everywhere, "most": most,
+            "ask": "find", "words": search.words, "people": search.people, "unread": search.unread, "since": since, "until": until, "everywhere": everywhere, "most": most,
         }))
         .await
+    }
+
+    pub async fn sent(&self, since: DateTime) -> Result<Vec<Sent>> {
+        let found: Vec<Wrote> = self.ask(json!({ "ask": "sent", "since": moment(since)?.to_utc().to_rfc3339() })).await?;
+        Ok(found.into_iter().filter_map(|m| Some(Sent { id: m.id, at: local(m.date)?, to: m.to.iter().flat_map(|t| people(t)).collect() })).collect())
+    }
+
+    /// How often new email came in since Thunderbird started, once that differs from `seen`.
+    pub async fn wait(&self, seen: Option<u64>) -> Result<u64> {
+        tokio::time::timeout(LISTEN, self.ask(json!({ "ask": "wait", "seen": seen }))).await.unwrap_or_else(|_| Ok(seen.unwrap_or_default()))
     }
 
     pub async fn folders(&self) -> Result<Vec<String>> {

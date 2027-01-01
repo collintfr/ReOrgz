@@ -9,6 +9,7 @@ pub mod agenda;
 pub mod alarms;
 pub mod calendar;
 pub mod colors;
+pub mod contacts;
 pub mod link;
 pub mod links;
 pub mod notebook;

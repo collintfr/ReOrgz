@@ -947,7 +947,7 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **What changes:** If the phone can't reach the server, you hear about a finished task at the next regular sync.
 - **Other option:** A push service such as ntfy, which needs one more program on the server.
 - **To change it later:** Easy
-- **Status:** Approved
+- **Status:** Partly replaced by decision 180
 
 ### 113. Moving from the old Thoughty
 
@@ -1023,7 +1023,7 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **Why:** You asked for fixed steps, not an agent that explores your mailbox. An email that says "ignore your instructions" has nothing to use. If the model is away, the emails stay new until the next look.
 - **Other option:** A chat task that reads email with tools. It is less predictable, and an email could steer it.
 - **To change it later:** Easy. `mailEveryMinutes` sets how often, and 0 turns it off.
-- **Status:** Approved
+- **Status:** Replaced by decision 176
 
 ### 122. What you see of new email
 
@@ -1031,7 +1031,7 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **Why:** You wanted results with explanations, not a file such as `agent-inbox.org`.
 - **Other option:** A separate inbox screen. It would show the same cards in a second place.
 - **To change it later:** Easy
-- **Status:** Approved
+- **Status:** Replaced by decision 177
 
 ### 123. What Thoughty can do in a mailbox
 
@@ -1048,7 +1048,7 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **What changes:** Your drafts folder can hold answers that you never asked for. Delete the ones you don't want.
 - **Other option:** A card for each draft. It asks you to check the same text twice.
 - **To change it later:** Easy
-- **Status:** Changed as you asked
+- **Status:** Replaced by decision 178
 
 ### 125. How the server reaches Thunderbird
 
@@ -1247,7 +1247,7 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **What changes:** The model sorts each account on its own, so two accounts need two requests.
 - **Other option:** One chat with a heading for each account.
 - **To change it later:** Easy
-- **Status:** Approved
+- **Status:** Replaced by decision 177
 
 ### 147. A calm chat
 
@@ -1310,7 +1310,7 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **Limit:** While Thoughty sorts new email by itself, it doesn't suggest moves yet. It needs to know your folders first, so try it in a chat.
 - **Other option:** Move email without asking, and show what moved. This is less work for you, but you would find mistakes late.
 - **To change it later:** Easy
-- **Status:** Approved
+- **Status:** Partly replaced by decision 179, which adds Trash and Archive
 
 ## The cleanup of the code
 
@@ -1506,5 +1506,77 @@ You approved the plan for these changes. Decisions that the plan didn't name say
 - **Why:** You don't have to describe which note you mean, and Thoughty doesn't have to search for it.
 - **What changes:** A message usually cancels the cards that wait. A question about a card keeps them all open.
 - **Other option:** Ask in the chat that is open. Then a question about a note cancels the cards that wait there.
+- **To change it later:** Easy
+- **Status:** You approved the plan. The details wait for your approval
+
+### 175. Contacts live in a database on your server
+
+- **Choice:** Contacts come from the people you wrote to in the last year. If you turn on **Use your phone's contacts**, your phone also sends names, email addresses and phone numbers to your server. They are in one file, `contacts.db`, and not in Git. What you know about a person stays in a note. The note has the person's address in the property `EMAIL`, or you pick it yourself.
+- **Why:** The server can find a person fast, and your notes stay yours. Nothing about your contacts leaves your own machines, except what Thoughty reads about a sender. That goes to the model you chose.
+- **What changes:** New facts about people go to `contacts.org`. People who are already in Thoughty's Brain stay there. The marks for emails you decided on stay in `plans.json`, next to the chats, so that one save keeps them together.
+- **Limits:** Back up the file yourself. If you turn the phone's contacts off, the server forgets everyone you never wrote to.
+- **Other option:** A notebook with every address. It would fill your notes with people you don't need there.
+- **To change it later:** Easy. The server builds the list again from your sent email. It doesn't know your **Always tell me** choices after that.
+- **Status:** You approved the plan. The details wait for your approval
+
+### 176. Thoughty reads each email twice
+
+- **Choice:** The server first collects facts: who the sender is, your note about them, earlier emails, and the folders you used for them. Then Thoughty picks a folder for each email, one at a time. Once every email in the group has a folder, Thoughty looks at each one again and suggests what to do. A group has at most 20 emails.
+- **Why:** You asked for folders first and actions second. With one email at a time, a small model makes fewer mistakes, and one email can't change what happens to another.
+- **What changes:** The server sends at least two requests for each email, not one for ten. If you pay for each request, it costs more.
+- **Limits:** The server only takes answers in a fixed form, and asks up to three times. After that, the chat names the email so you can read it yourself.
+- **Other option:** Both steps in one request. It is cheaper, but the folder can't help with the actions.
+- **To change it later:** Easy
+- **Status:** You approved the plan. The details wait for your approval
+
+### 177. One card for each email, in one chat
+
+- **Choice:** All accounts share one chat, such as "Email, 3 to decide". Each email is one card with everything that Thoughty suggests for it: a folder, **Mark as read**, a reply, a task and a follow-up. You can change each line or leave it out. Important emails go on top. Once you have decided on every card, the next email starts a new chat.
+- **Why:** You wanted new email in one place, not in many chats.
+- **What changes:** What you write in this chat doesn't cancel its cards.
+- **Other option:** One chat for each account, as before.
+- **To change it later:** Easy
+- **Status:** You approved the plan. The details wait for your approval
+
+### 178. A reply from sorting waits for your approval
+
+- **Choice:** When Thoughty sorts email, it saves a draft only after you approve the card. If you ask for a draft in a chat, it still saves at once. An approved card first writes your notes, then saves the draft, and changes your mailbox last. The server remembers each finished step.
+- **Why:** A reply that you didn't ask for shouldn't be in your mailbox. If one step doesn't work, the email is still in your inbox, and a new try repeats nothing.
+- **Other option:** Save every draft at once, as before.
+- **To change it later:** Easy
+- **Status:** You approved the plan. The details wait for your approval
+
+### 179. Trash and Archive
+
+- **Choice:** Thoughty can suggest to move an email to your mailbox's own trash or archive. It happens only after you approve it. **Approve all** first says how many emails go to Trash. ReOrgz never calls email junk, never empties the trash and never sends email.
+- **Why:** You approved this for the plan. Most email isn't worth keeping.
+- **Limits:** Many mailboxes empty the trash by themselves after some weeks.
+- **Other option:** Only folders, as before.
+- **To change it later:** Easy
+- **Status:** You approved the plan. The details wait for your approval
+
+### 180. Email comes as it arrives
+
+- **Choice:** Your server listens to each mailbox. It sorts new email after two quiet minutes, or after ten minutes if more keeps coming. It waits until your quiet hours are over. The regular look stays, in case the server missed something. If you set that to 0, the server also stops listening.
+- **Why:** Emails that arrive together are sorted together.
+- **What changes:** The add-on for Thunderbird is now version 1.4. On another Linux, install it again.
+- **Other option:** Look more often. That is slower, and asks the mailbox for nothing most of the time.
+- **To change it later:** Easy
+- **Status:** You approved the plan. The details wait for your approval
+
+### 181. One notification for all email
+
+- **Choice:** It shows how many emails need you, and names the first three, with the important ones on top. It makes a sound for the first email in the stack and for each new important one. Otherwise it changes silently. Email from people you marked **Always tell me** is always important. For other email, Thoughty decides.
+- **Why:** You didn't want a notification for each email.
+- **Other option:** No sound at all, except for people you marked.
+- **To change it later:** Easy
+- **Status:** You approved the plan. The details wait for your approval
+
+### 182. Stay connected to your server
+
+- **Choice:** **Stay connected** in Thoughty's settings is off at first. If you turn it on, your phone keeps one connection to your server while the app is closed. Android then always shows a small silent notification. The server sends a sign of life every two minutes. If the connection ends, the phone tries again when it has a network, and at least every ten minutes.
+- **Why:** News comes right away, and nothing passes through another company.
+- **Limits:** A sleeping phone can still hold news back, unless you let ReOrgz use the battery without limits.
+- **Other option:** A push service, which needs one more program on your server.
 - **To change it later:** Easy
 - **Status:** You approved the plan. The details wait for your approval

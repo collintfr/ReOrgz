@@ -95,6 +95,12 @@ class ScreensTest : Scenario() {
             "notebook" to Asks.Edit(Change(ChangeKind.CREATE_NOTEBOOK, "Trips/Lisbon.org", null, null, "", "#+TITLE: Lisbon\n\n* Plan\n** TODO Book the train\nDEADLINE: ${stamp(day)}\n* What to pack\n", false)),
             "draft" to Asks.Draft(Draft("School", "Ana Lopez <ana@example.com>", "Re: Prices for the spring order", "Hi Ana,\n\nthanks for the lists. I compare them this week and write to you on Friday.\n\nBest", null)),
             "mail" to Asks.Mail(MailChange("School", listOf(MailName("a", "Ana Lopez", "Prices for the spring order")), true, "Work/Suppliers")),
+            "email" to Asks.Email(EmailPlan(
+                "School", MailName("b", "Ana Lopez <ana@example.com>", "Prices for the spring order"), "ana@example.com", today.atTime(9, 12), "Hi,\n\nhere are both lists. Can you tell me by Friday which one you want?\n\nAna", true, "Work/Suppliers", true,
+                Draft("School", "Ana Lopez <ana@example.com>", "Re: Prices for the spring order", "Hi Ana,\n\nthanks for the lists. I write to you on Friday.\n\nBest", "b"),
+                note(ChangeKind.CREATE, "* TODO Compare the prices\nDEADLINE: ${stamp(day)}\n", null, ""), note(ChangeKind.CREATE, "* TODO Ask Ana about the order\nSCHEDULED: ${stamp(day.plusDays(7))}\n", null, ""), emptyList(),
+            )),
+            "trash" to Asks.Email(EmailPlan("School", MailName("c", "Garden shop <news@shop.example>", "Only today: all pots half price"), "news@shop.example", today.atTime(7, 0), "All pots, today only.", false, "Trash", true, null, null, null, emptyList())),
             "task" to Asks.Task(TaskChange(ScheduledTask("t", "Morning plan", "Look at my day and suggest an order.", "$day 07:00 ++1d", emptySet(), true, today.atStartOfDay(), null), false, false)),
             "question" to Asks.Question("Which trip do you mean?", listOf("Lisbon in May", "Oslo in June", "The long one, by train through France and Spain, if we find the time")),
             "open-question" to Asks.Question("What should I call the new list of prices from Ana, and do you want it next to the old one or in its place?", emptyList()),
@@ -103,7 +109,7 @@ class ScreensTest : Scenario() {
         var at = 1L
         fun state(first: Int): ServerState {
             val cards = (asks.drop(first) + asks.take(first)).mapIndexed { i, (_, a) -> Card(i + 1, "c", a, CardStatus.OPEN, "", today.atStartOfDay(), 1, "The bill came on Monday.") }
-            return newServerState().copy(at = at++, chat = newChat().copy(id = "c$first", messages = words, cards = cards, nextId = 11))
+            return newServerState().copy(at = at++, chat = newChat().copy(id = "c$first", messages = words, cards = cards, nextId = 13))
         }
         var now = state(0)
         server.dispatcher = object : Dispatcher() {
@@ -120,14 +126,16 @@ class ScreensTest : Scenario() {
             asks.forEachIndexed { i, (kind, _) ->
                 now = state(i)
                 runBlocking { graph.thoughty.act(Act.Stop) }
-                see("1 of 10")
+                see("1 of 12")
                 until("The $kind card isn't there") { graph.thoughty.state.chat.id == "c$i" }
                 if (kind == "draft") { screen.onAllNodesWithText("Draft: Hi Ana,", substring = true).onFirst().performClick(); see("write to you on Friday") }
                 picture("$name-card-$kind")
+                if (kind == "email") { screen.onAllNodesWithText("Reply: Hi Ana,", substring = true).onFirst().performClick(); tap("Details"); picture("$name-card-email-open") }
+                if (kind == "trash") { tapIcon("More actions"); tap("Approve all 10"); until("No warning about the trash") { screen.onAllNodesWithText("1 email goes to Trash.", substring = true).fetchSemanticsNodes().isNotEmpty() }; tap("Cancel") }
                 if (kind == "move") { tapIcon("More actions"); tap("Reject and say why"); type("Why? (optional)", "It belongs in Bills"); picture("$name-card-reject") }
             }
             tapIcon("Fold the cards away")
-            see("10 suggestions wait for you")
+            see("12 suggestions wait for you")
             picture("$name-card-folded")
             tapIcon("Show the cards")
         }

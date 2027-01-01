@@ -27,6 +27,8 @@ object Notifications {
     const val RINGING_ID = 1
     private const val SUMMARY_ID = 2
     private const val THOUGHTY_ID = 3
+    private const val EMAIL_ID = 400
+    const val LIVE_ID = 401
     private const val UPDATE_ID = 4
     private const val SYNC_ID = 10
     private const val SILENT = "silent"
@@ -39,6 +41,7 @@ object Notifications {
     private const val THOUGHTY = "thoughty"
     private const val SUMMARY = "summary"
     private const val UPDATE = "update"
+    private const val LIVE = "live"
 
     fun createChannels(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
@@ -58,6 +61,7 @@ object Notifications {
                 channel(SUMMARY, R.string.channel_summary, NotificationManager.IMPORTANCE_DEFAULT),
                 channel(THOUGHTY, R.string.channel_thoughty, NotificationManager.IMPORTANCE_DEFAULT),
                 channel(UPDATE, R.string.updates, NotificationManager.IMPORTANCE_LOW),
+                channel(LIVE, R.string.channel_live, NotificationManager.IMPORTANCE_MIN),
                 channel(SYNC, R.string.channel_sync, NotificationManager.IMPORTANCE_LOW),
             )
         )
@@ -161,13 +165,20 @@ object Notifications {
             .setContentIntent(openScreen(context, SUMMARY_ID, MainActivity.AGENDA)).setAutoCancel(true).build(),
     )
 
-    fun thoughty(context: Context, text: String, chat: String?, id: Int = THOUGHTY_ID, title: String = context.getString(R.string.thoughty)) = post(
+    fun thoughty(context: Context, text: String, chat: String?, id: Int = THOUGHTY_ID, title: String = context.getString(R.string.thoughty), isQuiet: Boolean = false) = post(
         context, "thoughty", id,
-        base(context, THOUGHTY).setContentTitle(title).setLongText(text)
+        base(context, THOUGHTY).setContentTitle(title).setLongText(text).setOnlyAlertOnce(isQuiet).setSilent(isQuiet)
             .setContentIntent(open(context, id) { putExtra(MainActivity.SCREEN, MainActivity.THOUGHTY); putExtra(MainActivity.CHAT, chat) }).setAutoCancel(true).build(),
     )
 
-    fun thoughtyDone(context: Context, chat: String) = NotificationManagerCompat.from(context).cancel("thoughty", chat.hashCode())
+    fun thoughtyDone(context: Context, chat: String) = NotificationManagerCompat.from(context).cancel("thoughty", idOf(chat))
+
+    /** All chats about email share one notification. */
+    fun idOf(chat: String): Int = if (isMailChat(chat)) EMAIL_ID else chat.hashCode()
+
+    /** Android shows this for as long as the app stays connected. */
+    fun live(context: Context): Notification = base(context, LIVE).setContentTitle(context.getString(R.string.live_title)).setContentText(context.getString(R.string.live_text))
+        .setContentIntent(openScreen(context, LIVE_ID, MainActivity.THOUGHTY)).setOngoing(true).build()
 
     /** One notification for each service. It goes away when sync works again. */
     fun sync(context: Context, service: Service, notice: Notice, detail: String) {

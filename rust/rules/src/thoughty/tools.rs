@@ -186,12 +186,14 @@ pub static TOOLS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
             "Find emails in the user's mailboxes, newest first. Each one says whether the user has read it. For older email, give dates. You don't need words then.",
             vec![
                 param("query", "Words in the email, or a sender. Leave it out for all emails."),
+                param("person", "Only emails from or to this address, such as ana@example.com."),
                 param("from_date", "Only emails from this day on, such as 2026-03-01."),
                 param("to_date", "Only emails up to this day, and on it."),
                 param("account", "Only this account."),
                 param("unread", "true for only the emails that the user hasn't read.").of("boolean"),
             ],
         ),
+        tool("find_contact", "Find people that the user knows: their addresses, phone numbers, and the note about them.", vec![param("query", "A name, an address or a number.").required()]),
         tool("read_mail", "Show one email.", vec![param("id", "The email's id, such as m1a2b3c4d.").required()]),
         tool(
             "draft_mail",
@@ -207,7 +209,7 @@ pub static TOOLS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
         tool("mail_folders", "List the folders in the user's mailboxes.", vec![param("account", "Only this account.")]),
         tool(
             "change_mail",
-            "Suggest to mark emails as read or unread, or to move them to a folder. The user approves or rejects it. Put emails with the same change in one call. You can't delete email.",
+            "Suggest to mark emails as read or unread, or to move them to a folder. The user approves or rejects it. Put emails with the same change in one call. The folder Trash suggests that they go away, and Archive keeps them out of sight.",
             vec![
                 param("emails", "The ids of the emails, from find_mail.").required().of("array"),
                 param("read", "true to mark them as read, false for unread.").of("boolean"),
@@ -377,11 +379,23 @@ pub struct Context<'a> {
 }
 
 /// The tools that need the network or Git. The server runs them first, and puts each answer in [`super::Reply::outside`].
-pub const OUTSIDE: [&str; 5] = ["sync_calendars", "find_mail", "read_mail", "mail_folders", "note_history"];
+pub const OUTSIDE: [&str; 6] = ["sync_calendars", "find_contact", "find_mail", "read_mail", "mail_folders", "note_history"];
 
 /// The tools that Thoughty has while it sorts email. They only read.
-pub const LOOK: [&str; 11] =
-    ["list_notebooks", "read_notebook", "read_entry", "search", "grep", "links_to", "note_history", "agenda", "convert_time", "find_mail", "read_mail"];
+pub const LOOK: [&str; 12] = [
+    "list_notebooks",
+    "read_notebook",
+    "read_entry",
+    "search",
+    "grep",
+    "links_to",
+    "note_history",
+    "agenda",
+    "convert_time",
+    "find_contact",
+    "find_mail",
+    "read_mail",
+];
 
 /// Runs a tool.
 pub fn run<'a>(call: &ToolCall, context: &Context<'a>, ids: &mut IdBook<'a>) -> ToolResult {

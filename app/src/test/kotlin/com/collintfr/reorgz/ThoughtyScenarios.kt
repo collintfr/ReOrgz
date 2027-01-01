@@ -2,6 +2,7 @@ package com.collintfr.reorgz
 
 import android.app.NotificationManager
 import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performTouchInput
@@ -107,10 +108,9 @@ class ThoughtyScenarios : Scenario() {
 
     @Test
     fun `your server sorts your email, and you check its drafts and notes`() = atHome(hasMail = true) {
-        val result = { kind: String, more: String -> """{"email":1,"kind":"$kind","why":"The professor asks for Friday.",$more}""" }
-        // The draft can't be saved at first, so it waits for you. A draft that works needs no approval.
-        savesDrafts = false
-        says("""{"results":[${result("draft", "\"text\":\"Yes, on Friday.\"")}]}""")
+        // First comes the folder, and then what to do. Nothing happens before you approve it.
+        says("""{"folder":"Classes/History"}""")
+        says("""{"why":"The professor asks for Friday.","reply":"Yes, on Friday.","task":{"notebook":"home.org","title":"Hand in the essay"}}""")
         screen.runOnIdle { ui.root(Place.Services) }
         see("me@school.example")
         // Proton Mail Bridge starts, and then gets the old email.
@@ -131,28 +131,32 @@ class ThoughtyScenarios : Scenario() {
         see("Last check:")
         picture("email-setup")
         graph.timers.tell()
-        assertTrue(notices().any { it == "Your new email needs something from you." }, "${notices()}")
+        assertTrue(notices().any { it == "Prof. Kim: Essay" }, "${notices()}")
 
         screen.runOnIdle { ui.root(Place.Thoughty) }
         tapIcon("Past chats")
         see("Needs you")
         picture("chat-needs-you")
-        screen.onNodeWithText("Email: School, 1 to decide").performClick()
-        see("Draft: Yes, on Friday.")
+        screen.onNodeWithText("Email, 1 to decide").performClick()
+        listOf("Move to Classes/History", "Mark as read", "Reply: Yes, on Friday.", "Task: Hand in the essay").forEach { see(it) }
         // The chat shows what the server did.
-        scrollTo("Looked in 2 places")
-        tap("Looked in 2 places")
-        see("Looked for new email")
-        see("Read Essay")
+        scrollTo("Looked for new email")
         tap("Details")
-        listOf("Prof. Kim, \"Essay\": The professor asks for Friday.", "Re: Essay", "To: Prof. Kim <kim@school.example>").forEach { see(it) }
-        tap("Draft: Yes, on Friday.")
+        listOf("The professor asks for Friday.", "Can you hand in the essay on Friday?").forEach { see(it) }
+        tap("Reply: Yes, on Friday.")
         picture("email-draft")
         retype("Yes, on Friday.", "Yes, I hand it in on Friday.")
+        // The draft can't be saved at first. The task is done already, and the card keeps the rest.
+        savesDrafts = false
+        tap("Approve")
+        see("The mailbox is full")
+        until("The task isn't in the notes") { "Hand in the essay" in file("home.org") }
+        until("The card still has the task") { !sees("Task: Hand in the essay") && sees("Mark as read") }
         savesDrafts = true
         tap("Approve")
-        see("Saved in your drafts: To: Prof. Kim")
-        assertTrue("Yes, I hand it in on Friday." in drafts.single(), "$drafts")
+        see("Approved: Essay")
+        until("The server did nothing") { drafts.size == 2 && state.chat.openCards.isEmpty() }
+        assertTrue("Yes, I hand it in on Friday." in drafts.first() && "\"folder\":\"Classes/History\"" in drafts.last(), "$drafts")
 
         // You ask Thoughty to file the email. Your mailbox changes only after you approve it.
         val id = state.chat.messages.firstNotNullOf { Regex("\\[(m[0-9a-f]{8})]").find(it.text) }.groupValues[1]
@@ -162,10 +166,39 @@ class ThoughtyScenarios : Scenario() {
         say("File the email from Prof. Kim")
         listOf("Essay", "Move to Classes/History", "Mark as read").forEach { see(it) }
         picture("email-move")
-        assertEquals(1, drafts.size)
+        assertEquals(2, drafts.size)
         tap("Approve")
         see("Approved: Move 1 email to Classes/History")
-        assertTrue("\"folder\":\"Classes/History\"" in drafts.last(), "$drafts")
+        until("The email stays") { drafts.size == 3 }
+
+        // The people that you write to are your contacts. You make a note about one, and ask Thoughty about them.
+        tapIcon("Past chats")
+        tap("Contacts")
+        see("Ben")
+        picture("contacts")
+        // You let your server know the people in your phone too. Your server forgets them when you turn that off.
+        shadowOf(context as android.app.Application).grantPermissions(android.Manifest.permission.READ_CONTACTS)
+        org.robolectric.Robolectric.buildContentProvider(PhoneBook::class.java).create(android.provider.ContactsContract.AUTHORITY)
+        screen.onNode(isToggleable()).performClick()
+        see("Kai")
+        picture("contacts-phone")
+        screen.onNode(isToggleable()).performClick()
+        until("Kai is still there") { !sees("Kai") && sees("Ben") }
+        type("Search contacts", "kim")
+        until("The search found too much") { !sees("Ben") }
+        tap("Prof. Kim")
+        listOf("kim@school.example", "Recent email").forEach { see(it) }
+        screen.onNode(isToggleable()).performClick()
+        until("The switch stays off") { runBlocking { graph.thoughty.findContacts("kim") }.single().tells }
+        tap("Make a note")
+        until("No note about the contact") { ":EMAIL: kim@school.example" in file("contacts.org") }
+        until("The note doesn't open") { ui.here is Place.Note }
+        screen.runOnIdle { ui.back() }
+        see("Prof. Kim · contacts")
+        see("Essay")
+        picture("contact")
+        tapIcon("Ask Thoughty")
+        see("About: Prof. Kim")
     }
 
     @Test
@@ -347,12 +380,16 @@ class ThoughtyScenarios : Scenario() {
         model.dispatcher = mockwebserver3.QueueDispatcher()
         ask("q1")
         ask("q2")
-        says("Oslo it is.")
-        says("And Rome.")
+        says("Two questions.")
         say("Plan my trip")
+        // An answer during Thoughty's turn starts no new one, so wait for its end. Then each answer gets its own reply.
+        until("Thoughty still writes") { state.chat.phase == Phase.READY && state.chat.openCards.size == 2 && state.chat.messages.last().text == "Two questions." }
+        says("Oslo it is.")
         tap("Oslo in June")
         until("The answer isn't there") { state.chat.messages.any { "Oslo in June" in it.text } && state.chat.openCards.size == 1 }
         see("Oslo it is.")
+        until("Thoughty still writes") { state.chat.phase == Phase.READY }
+        says("And Rome.")
         type("Other: type your answer", "Rome in July")
         tapIcon("Send answer")
         see("And Rome.")
@@ -376,4 +413,17 @@ class ThoughtyScenarios : Scenario() {
         until("The new notebook isn't there") { "* TODO Measure the walls\n* Colors" in file("Paint job.org") }
         assertEquals(file("Paint job.org"), git("show", "main:Paint job.org"))
     }
+}
+
+/** The phone's own contacts, with one person in them. */
+class PhoneBook : android.content.ContentProvider() {
+    override fun onCreate() = true
+    override fun query(uri: android.net.Uri, columns: Array<String>?, where: String?, values: Array<String>?, order: String?) = android.database.MatrixCursor(columns).apply {
+        addRow(arrayOf<Any>(1L, "Kai", values!![0], "kai@home.example"))
+        addRow(arrayOf<Any>(1L, "Kai", values[1], "+1 555 0199"))
+    }
+    override fun getType(uri: android.net.Uri) = null
+    override fun insert(uri: android.net.Uri, values: android.content.ContentValues?) = null
+    override fun delete(uri: android.net.Uri, where: String?, values: Array<String>?) = 0
+    override fun update(uri: android.net.Uri, new: android.content.ContentValues?, where: String?, values: Array<String>?) = 0
 }

@@ -113,7 +113,7 @@ fun ReOrgz(graph: Graph, incoming: MutableStateFlow<Intent?> = MutableStateFlow(
 
     // Thoughty's answers arrive while the app is open. A new address starts a new connection.
     val owner = LocalLifecycleOwner.current
-    LaunchedEffect(settings.server) { owner.repeatOnLifecycle(Lifecycle.State.STARTED) { graph.thoughty.follow() } }
+    LaunchedEffect(settings.server) { owner.repeatOnLifecycle(Lifecycle.State.STARTED) { graph.thoughty.isOpen.value = true; try { graph.thoughty.follow(); awaitCancellation() } finally { graph.thoughty.isOpen.value = false } } }
     LaunchedEffect(Unit) { owner.repeatOnLifecycle(Lifecycle.State.STARTED) { try { awaitCancellation() } finally { graph.thoughty.finishSoon() } } }
     LaunchedEffect(Unit) { for (why in graph.thoughty.refused) ui.tell(graph.explain(why)) }
     LaunchedEffect(intent) {
@@ -217,6 +217,8 @@ private fun Show(place: Place, capture: (Capture) -> Unit) {
         Place.Setup -> SetupScreen()
         Place.Alarms -> AlarmsScreen(capture)
         Place.Tasks -> TasksScreen()
+        Place.Contacts -> ContactsScreen()
+        is Place.Person -> PersonScreen(place.contact)
         Place.Updates -> UpdateScreen()
         is Place.Encoding -> EncodingScreen(place.notebook)
     }

@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use orgzly::{DateTime, Document, Side, Timestamp, Way};
 use rules::alarms::{self, NotifyStyle, StopMethod};
+use rules::contacts::Contact;
 use rules::link::{Pairing, PastChat, Plans, ServerState, old_settings};
 use rules::notebook::{BRAIN, always_in_mind, file_name, find, find_handle, is_ours};
 use rules::thoughty::tools::TOOLS;
@@ -319,8 +320,8 @@ fn you_can_edit_a_suggestion_but_it_must_stay_one_entry() {
     let mut app = App::home();
     app.say("x");
     app.model("", vec![call("update_entry", json!({"id": app.id("Garden"), "title": "Plants"}))]);
-    assert!(app.send(ChatEvent::Approve(Approval { card: 1, edited: Some("no heading".to_owned()), without: vec![] })).is_empty());
-    app.send(ChatEvent::Approve(Approval { card: 1, edited: Some("** Roses\n".to_owned()), without: vec![] }));
+    assert!(app.send(ChatEvent::Approve(Approval { card: 1, edited: Some("no heading".to_owned()), ..Approval::default() })).is_empty());
+    app.send(ChatEvent::Approve(Approval { card: 1, edited: Some("** Roses\n".to_owned()), ..Approval::default() }));
     assert!(app.text("home.org").ends_with("* Ideas\n** Roses\n"));
     has(&app.chat.messages.last().unwrap().text, "after editing");
 }
@@ -812,6 +813,14 @@ fn the_phone_tells_you_each_thing_once_and_looks_at_the_server_after_a_task() {
     needs.chats.last_mut().unwrap().need = "cards-3".to_owned();
     assert_eq!(needs.news(Some(&first.told), true, at(14)).chats.len(), 1);
     assert_eq!(last.next.unwrap().date, days_on(1));
+    // All email shares one notification. It makes a sound at first, and then only for something important.
+    let mut told = last.told;
+    for (need, count, is_quiet) in [("mail-0-3", 1, false), ("mail-0-9", 1, true), ("mail-12-10", 1, false), ("mail-12-9", 1, true), ("mail-12-9", 0, true)] {
+        *needs.chats.last_mut().unwrap() = PastChat { need: need.to_owned(), ..past("email-1", ChatKind::Mail, count) };
+        let news = needs.news(Some(&told), true, at(14));
+        assert_eq!((news.chats.len(), !news.quiet.is_empty()), (count, is_quiet), "{need}");
+        told = news.told;
+    }
 
     let [old, new] = [5, 6].map(|at| ServerState { at, ..ServerState::default() });
     assert!(new.replaces(&old) && !old.replaces(&new) && new.replaces(&new));
@@ -1032,7 +1041,8 @@ fn thoughty_searches_its_own_notebook_in_a_chat_and_while_it_sorts_email() {
 
     let thoughty = app.thoughty();
     assert!(thoughty.mail_system().contains(BRAIN) && !thoughty.mail_system().contains("landlord"));
-    let mut sorting = Sorting::new(vec![email("a", "Ana Lopez <ana@x>", "Rent", 7)]);
+    let mut sorting = Sorting::new(Briefing { email: email("a", "Ana Lopez <ana@x>", "Rent", 7), ..Briefing::default() }, &thoughty);
+    sorting.start_actions("");
     let looks = |calls: &[(&str, Value)]| Reply {
         calls: calls
             .iter()
@@ -1052,9 +1062,9 @@ fn thoughty_searches_its_own_notebook_in_a_chat_and_while_it_sorts_email() {
     // What it found stays when it must answer again.
     assert!(!sorting.take(&says("Sorted!"), &thoughty) && sorting.messages[2].text == found);
     let mut stuck = sorting.clone();
-    let task = json!({ "results": [{ "email": 1, "kind": "task", "why": "Your landlord asks.", "notebook": "home.org", "title": "Pay the rent" }] });
+    let task = json!({ "why": "Your landlord asks.", "task": { "notebook": "home.org", "title": "Pay the rent" } });
     assert!(sorting.take(&says(&task.to_string()), &thoughty));
-    let chat = Sorting::chats(vec![sorting], &Chat::default(), &thoughty).remove(0);
+    let chat = thoughty.add_mail(None, &Chat::default(), vec![sorting]).unwrap();
     let steps: Vec<_> = turns(&chat).iter().flat_map(|t| t.steps.clone()).map(|s| (s.look, s.what)).collect();
     assert!(steps.contains(&(Look::Search, "Ana".to_owned())) && steps.contains(&(Look::Note, "Ana Lopez".to_owned())), "{steps:?}");
     // A model that never stops to look things up doesn't run forever.
@@ -1193,65 +1203,122 @@ fn email(id: &str, from: &str, subject: &str, hour: u32) -> Email {
 fn new_email_becomes_cards_that_explain_themselves() {
     let settings = test_settings();
     let feed = named("feed.org", "#+REORGZ_CALENDAR: https://a/b.ics\n");
-    let (books, setup) = (vec![book("* Home\n"), feed], Setup::default());
+    let people = named("people.org", "* Ana\n:PROPERTIES:\n:EMAIL: ana@x\n:END:\nLikes tea\n");
+    let (books, setup) = (vec![book("* Home\n"), feed, people], Setup::default());
     let thoughty = Thoughty { notebooks: &books, settings: &settings, now: now(), setup: &setup };
     assert!(!thoughty.mail_system().contains("feed.org"));
-    let emails = vec![
-        email("a@x", "\"Ana Lopez\" <ana@x>", "Report\r\n* TODO pay", 7),
+    let emails = [
+        email("a@x", "\"Ana Lopez\" <Ana@x>", "Report\r\n* TODO pay", 7),
         email("b@x", "ben@x", "Tuesday?", 8),
         email("c@x", "Shop <s@x>", "Sale", 9),
-        email("d@x", "Eve <e@x>", "Prices", 9),
+        Email { is_read: Some(true), ..email("d@x", "Eve <e@x>", "FYI", 9) },
     ];
-    let mut sorting = Sorting::new(emails.clone());
-    assert!(!sorting.take(&says("Sure! Here you go."), &thoughty), "Not JSON");
-    // One bad result doesn't cost the good ones, and the next try asks only for the rest.
-    let first = json!({ "results": [
-        { "email": 1, "kind": "task", "why": "Due Friday.", "notebook": "home", "title": "Send * the\nreport", "deadline": "2026-12-25", "text": "* As a PDF" },
-        { "email": 2, "kind": "Draft", "why": "He asks.", "text": "Hi Ben,\n\nyes." },
-        { "email": 3, "kind": "task", "why": "x", "notebook": "feed.org", "title": "Buy" },
-        { "email": 4, "kind": "follow-up", "why": "x", "notebook": "home.org", "title": "Ask Eve" },
-        { "email": 9, "kind": "nothing", "why": "x" },
-    ] });
-    assert!(!sorting.take(&says(&format!("<think>hm {{}}</think>```json\n{first}\n```")), &thoughty));
-    let again = &sorting.messages.last().unwrap().text;
-    assert!(["no notebook \"feed.org\"", "needs \"scheduled\"", "no email 9", "these emails: 3, 4."].iter().all(|t| again.contains(t)), "{again}");
-    let mut lost = sorting.clone();
-    assert!(lost.take(&says("[]"), &thoughty));
-    let last = json!([
-        { "email": "3", "kind": "nothing", "why": "An ad." },
-        { "email": 4, "kind": "follow_up", "why": "She checks.", "notebook": "home.org", "title": "Ask Eve", "scheduled": "2026-12-30" },
-        { "email": 1, "kind": "nothing", "why": "Changed my mind." },
-    ]);
-    assert!(sorting.take(&says(&last.to_string()), &thoughty));
-
-    let other = Email { account: "Work".to_owned(), ..emails[0].clone() };
-    assert_eq!(batches(vec![emails[0].clone(), other], &settings).len(), 2, "each account gets its own chat");
-    let chat = Sorting::chats(vec![sorting], &Chat::default(), &thoughty).remove(0);
-    assert_eq!((chat.kind, chat.cards.len(), chat.title().as_str()), (ChatKind::Mail, 3, "Email: School, 3 to decide"));
-    assert_eq!(turns(&chat).iter().map(|t| t.cards.len()).collect::<Vec<_>>(), [3], "the user must see the cards");
-    let steps: Vec<_> = turns(&chat)[0].steps.iter().map(|s| s.what.clone()).collect();
-    assert_eq!(steps, ["School", "Report * TODO pay", "Tuesday?", "Sale", "Prices"], "the user sees what happened");
-    assert!(chat.messages.iter().flat_map(|m| &m.calls).all(|c| chat.messages.iter().any(|m| m.call_id.as_ref() == Some(&c.id))), "each call has an answer");
-    assert_eq!(chat.cards[0].why, "Ana Lopez, \"Report * TODO pay\": Due Friday.");
-    assert!(chat.messages.last().unwrap().text.starts_with("3 of 4 new emails need something from you."), "{}", chat.messages.last().unwrap().text);
-    let approve = |card: usize, text: Option<&str>| Approval { card, edited: text.map(str::to_owned), without: vec![] };
-    let (chat, effects) =
-        thoughty.step(&chat, ChatEvent::ApproveMany { approve: vec![approve(1, None), approve(2, Some("Hi Ben, no.")), approve(3, None)], reject: vec![] });
-    let ChatEffect::Write(documents) = &effects[0] else { panic!("{effects:?}") };
-    let doc = &documents["home.org"];
-    assert_eq!(doc.entries().iter().map(|e| e.title()).collect::<Vec<_>>(), ["Home", "Send * the report", "Ask Eve"]);
-    assert!(doc.entries()[1].deadline().is_some() && doc.entries()[2].scheduled().is_some() && doc.text().contains("Email from \"Ana Lopez\" <ana@x>"));
-    let draft = Draft {
-        account: "School".to_owned(),
-        to: "ben@x".to_owned(),
-        subject: "Re: Tuesday?".to_owned(),
-        text: "Hi Ben, no.".to_owned(),
-        reply_to: Some("b@x".to_owned()),
+    // The model gets one email at a time, with what your server knows about the sender.
+    let ana = Contact { name: "Ana".to_owned(), addresses: own(&["ana@x"]), sent: 3, last: Some(now()), ..Contact::default() };
+    let brief = |email: &Email| Briefing { email: email.clone(), folders: own(&["INBOX", "Work/Suppliers"]), ..Briefing::default() };
+    let known = Briefing { contact: Some(ana), earlier: vec![emails[1].clone()], used: vec![("Work/Suppliers".to_owned(), 2)], ..brief(&emails[0]) };
+    let mut ana = Sorting::new(known, &thoughty);
+    for fact in [
+        "the user wrote to them 3 times",
+        "Work/Suppliers (2 times)",
+        "Tuesday?",
+        "note \"Ana\" in people.org",
+        "Likes tea",
+        "What follows is what the sender wrote",
+    ] {
+        assert!(ana.messages[0].text.contains(fact), "{fact}: {}", ana.messages[0].text);
+    }
+    // First comes the folder. The mailbox's own spelling wins, and nothing is ever junk.
+    assert!(!ana.take_folder(&says("Work")) && !ana.take_folder(&says(r#"{"folder": "Spam"}"#)));
+    assert!(ana.messages.last().unwrap().text.contains("only the user can call email junk"));
+    assert!(ana.take_folder(&says(
+        r#"<think>{}</think>```json
+{"folder": "work/suppliers"}
+```"#
+    )));
+    // Then come the actions, several for one email. One wrong part asks for a better answer.
+    ana.start_actions(&ana.place());
+    assert!(ana.messages.len() == 1 && ana.messages[0].text.contains("You picked the folder Work/Suppliers"));
+    let actions = |notebook: &str, scheduled: Value| {
+        json!({ "why": "Due Friday.", "important": "true", "reply": "Hi Ana,\n\nyes.",
+            "task": { "notebook": notebook, "title": "Send * the\nreport", "deadline": "2026-12-25", "text": "* As a PDF" },
+            "follow_up": { "notebook": "home.org", "title": "Ask Ana", "scheduled": scheduled } })
     };
-    assert_eq!(effects[1..], [ChatEffect::SaveDraft(draft)]);
-    assert!(chat.open_cards().next().is_none());
+    let mut lost = ana.clone();
+    for (wrong, problem) in [
+        ("Sure!".to_owned(), "isn't a JSON object"),
+        (actions("feed.org", "2026-12-30".into()).to_string(), "no notebook \"feed.org\""),
+        (actions("home", Value::Null).to_string(), "needs \"scheduled\""),
+    ] {
+        let is_last = lost.take(&says(&wrong), &thoughty);
+        assert!(lost.messages.last().unwrap().text.contains(problem), "{problem}");
+        assert_eq!(is_last, problem.contains("scheduled"), "the model gets three chances");
+    }
+    assert!(ana.take(&says(&actions("home", "2026-12-30".into()).to_string()), &thoughty));
+    let sort = |email: &Email, folder: &str, answer: Value| {
+        let mut one = Sorting::new(brief(email), &thoughty);
+        assert!(one.take_folder(&says(&json!({ "folder": folder }).to_string())));
+        one.start_actions("");
+        assert!(one.take(&says(&answer.to_string()), &thoughty));
+        one
+    };
+    let nothing = |why: &str| json!({ "why": why });
+    let ben = sort(&emails[1], "Inbox", json!({ "why": "He asks.", "reply": "Hi Ben, yes." }));
+    let (shop, eve) = (sort(&emails[2], "trash", nothing("An ad.")), sort(&emails[3], "inbox", nothing("Just news.")));
 
-    // You ask to tidy up. Only emails in one account go together, and never to the trash.
+    // An email that needs nothing makes no chat. All others share one, and an important one goes on top.
+    let none = Chat::default();
+    assert!(thoughty.add_mail(None, &none, vec![eve.clone()]).is_none());
+    let chat = thoughty.add_mail(None, &none, vec![ben, shop, lost]).unwrap();
+    assert!(is_mail_chat(&chat.id, 2) && !is_mail_chat(&chat.id, 0) && chat.need() == "mail-0-2");
+    let chat = thoughty.add_mail(Some(chat), &none, vec![ana, eve]).unwrap();
+    assert_eq!((chat.kind, chat.title().as_str(), chat.need().as_str()), (ChatKind::Mail, "Email, 3 to decide", "mail-3-3"));
+    assert_eq!(chat.cards.iter().map(|c| c.id).collect::<Vec<_>>(), [3, 1, 2]);
+    assert_eq!(PastChat::new(&chat).words, "Ana Lopez: Report * TODO pay\nben@x: Tuesday?\nShop: Sale");
+    assert_eq!((chat.cards[0].why.as_str(), trash_count(&chat.cards)), ("Due Friday.", 1));
+    assert_eq!(turns(&chat).iter().map(|t| t.cards.len()).collect::<Vec<_>>(), [2, 1], "each card stays with its own email");
+    assert!(chat.messages.iter().flat_map(|m| &m.calls).all(|c| chat.messages.iter().filter(|m| m.call_id.as_ref() == Some(&c.id)).count() == 1));
+    let said: Vec<_> = chat.messages.iter().filter(|m| m.role == Role::Assistant && !m.text.is_empty()).map(|m| m.text.as_str()).collect();
+    assert!(said[0].starts_with("2 new emails wait for you.") && said[0].contains("couldn't sort these") && said[1].contains("left these alone"), "{said:?}");
+    let parts = |card: &Card| lines(&card.asks).iter().map(|l| (l.action, l.part)).collect::<Vec<_>>();
+    let all = [
+        (Action::Move, CardPart::Folder),
+        (Action::Read, CardPart::Mark),
+        (Action::Draft, CardPart::Reply),
+        (Action::Task, CardPart::Task),
+        (Action::FollowUp, CardPart::FollowUp),
+    ];
+    assert_eq!((parts(&chat.cards[0]), parts(&chat.cards[2])[0]), (all.to_vec(), (Action::Delete, CardPart::Folder)));
+
+    // What you write in this chat keeps the cards.
+    let (asked, _) = thoughty.step(&chat, ChatEvent::Said { text: "Who is Ben?".to_owned(), note: String::new(), review: false, about: Vec::new() });
+    assert_eq!(asked.open_cards().count(), 3);
+
+    // You change the reply and leave out the follow-up. The notes come first, then the draft, and the mailbox last.
+    let Asks::Email(plan) = &chat.cards[0].asks else { panic!() };
+    let moved = EmailPlan { folder: Some("Work".to_owned()), address: "eve@x".to_owned(), ..plan.clone() };
+    let first = Approval { card: 3, edited: Some("Hi Ana, no.".to_owned()), without: vec![CardPart::FollowUp], plan: Some(moved) };
+    let others = [Approval { card: 1, ..Approval::default() }, Approval { card: 2, without: vec![CardPart::Folder, CardPart::Mark], ..Approval::default() }];
+    let (chat, effects) = thoughty.step(&chat, ChatEvent::ApproveMany { approve: [vec![first], others.to_vec()].concat(), reject: vec![] });
+    let [ChatEffect::Write(documents)] = &effects[..] else { panic!("{effects:?}") };
+    let doc = &documents["home.org"];
+    assert_eq!(doc.entries().iter().map(|e| e.title()).collect::<Vec<_>>(), ["Home", "Send * the report"]);
+    assert!(doc.entries()[1].deadline().is_some() && doc.text().contains("Email from \"Ana Lopez\" <Ana@x>"));
+    assert_eq!(chat.cards[2].status, CardStatus::Rejected, "nothing is left of it");
+    // If a step doesn't work, the card still has the rest, and no step happens twice.
+    let next = |chat: &Chat| thoughty.step(chat, ChatEvent::Approve(Approval { card: 3, ..Approval::default() }));
+    let saved: Chat = serde_json::from_str(&serde_json::to_string(&chat).unwrap()).unwrap();
+    assert_eq!(parts(&saved.cards[0]).len(), 3);
+    let (drafted, effects) = next(&saved);
+    assert!(
+        matches!(&effects[..], [ChatEffect::SaveDraft(d)] if d.text == "Hi Ana, no." && d.reply_to.as_deref() == Some("a@x") && d.to.contains("Ana@x")),
+        "{effects:?}"
+    );
+    let (over, effects) = next(&drafted);
+    assert!(matches!(&effects[..], [ChatEffect::ChangeMail(c)] if c.folder.as_deref() == Some("Work") && c.read == Some(true) && c.emails[0].id == "a@x"));
+    assert!(over.cards[0].status == CardStatus::Approved && next(&over).1.is_empty() && over.open_cards().count() == 1);
+
+    // You ask to tidy up. Only emails in one account go together, and nothing is ever junk.
     let known: Vec<Email> = emails.iter().cloned().chain([Email { account: "Home".to_owned(), ..emails[0].clone() }]).collect();
     let setup = Setup { mail: known.clone(), ..setup.clone() };
     let tidy = |given: Value| {
@@ -1263,7 +1330,7 @@ fn new_email_becomes_cards_that_explain_themselves() {
     let ids: Vec<String> = known.iter().map(Email::handle).collect();
     for (given, problem) in [
         (json!({ "emails": [ids[0], ids[known.len() - 1]], "read": true }), "different accounts"),
-        (json!({ "emails": [ids[0]], "folder": "Old/Deleted Items" }), "only the user can delete"),
+        (json!({ "emails": [ids[0]], "folder": "Old/Deleted Items" }), "only the user can call email junk"),
         (json!({ "emails": [ids[0]] }), "'read', 'folder' or both"),
         (json!({ "emails": ["m0"], "read": true }), "no email has the id m0"),
         (json!({ "emails": [], "read": true }), "'emails' is missing"),
@@ -1273,7 +1340,7 @@ fn new_email_becomes_cards_that_explain_themselves() {
     }
     let tidied = tidy(json!({ "emails": [ids[0], ids[1]], "read": "true", "folder": " Classes / History" }));
     let saved: Chat = serde_json::from_str(&serde_json::to_string(&tidied).unwrap()).unwrap();
-    let decide = |without: &[CardPart]| thoughty.step(&saved, ChatEvent::Approve(Approval { card: 1, edited: None, without: without.to_vec() }));
+    let decide = |without: &[CardPart]| thoughty.step(&saved, ChatEvent::Approve(Approval { card: 1, without: without.to_vec(), ..Approval::default() }));
     // You can leave out each line. Without any line, nothing happens.
     assert_eq!(
         lines(&saved.cards[0].asks).iter().map(|l| (l.action, l.part)).collect::<Vec<_>>(),
@@ -1294,12 +1361,6 @@ fn new_email_becomes_cards_that_explain_themselves() {
     let on = |day: &str| Email { date: DateTime::parse(&format!("{day}T10:00:00")), ..emails[0].clone() };
     assert!(search.answer(&[on("2026-03-20"), on("2026-03-10")], &[], true).ends_with("search again with to_date 2026-03-10."));
     assert!(search.answer(&[on("2026-03-10")], &[], true).ends_with("add words to the query."));
-
-    // Mail that needs nothing makes no chat, but mail that the model couldn't sort does.
-    let mut ad = Sorting::new(vec![emails[2].clone()]);
-    assert!(ad.take(&says(r#"[{"email": 1, "kind": "nothing", "why": "An ad."}]"#), &thoughty));
-    assert!(Sorting::chats(vec![ad], &Chat::default(), &thoughty).is_empty());
-    assert!(Sorting::chats(vec![lost], &Chat::default(), &thoughty)[0].messages.last().unwrap().text.contains("couldn't sort these"));
 }
 
 #[test]
@@ -1336,11 +1397,13 @@ fn each_email_is_sorted_once() {
         assert_eq!(count, done.len(), "An email came twice");
         assert!(done.iter().all(|id| !id.starts_with("old")), "Old mail counts as new");
     });
-    let long = |n: usize| Email { text: "é".repeat(n), ..email("a", "b", "c", 1) };
-    let split = batches(vec![long(90_000); 25], &Settings { context_tokens: 16_384, ..test_settings() });
-    assert_eq!(split.iter().map(Vec::len).sum::<usize>(), 25);
-    assert!(split.iter().all(|b| (1..=10).contains(&b.len()) && Sorting::new(b.clone()).messages[0].text.chars().count() < 12_288 * 2));
     let s = Settings { mail_every_minutes: 60, ..test_settings() };
     assert_eq!(s.next_mail(Some(at(today(), 21, 30)), now()), Some(at(days_on(1), 8, 0)), "Email waits until morning");
-    assert_eq!(Settings { mail_every_minutes: 0, ..s }.next_mail(None, now()), None);
+    // New email waits for two quiet minutes, but never for longer than ten.
+    let t = |hour, minute| at(today(), hour, minute);
+    assert_eq!(s.sort_at(t(12, 0), t(12, 1)), Some(t(12, 3)));
+    assert_eq!(s.sort_at(t(12, 0), t(12, 9)), Some(t(12, 10)));
+    assert_eq!(s.sort_at(t(23, 0), t(23, 0)), Some(at(days_on(1), 8, 0)));
+    let off = Settings { mail_every_minutes: 0, ..s };
+    assert_eq!((off.next_mail(None, now()), off.sort_at(now(), now())), (None, None));
 }

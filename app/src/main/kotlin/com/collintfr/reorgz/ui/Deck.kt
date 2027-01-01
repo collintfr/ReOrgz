@@ -85,6 +85,10 @@ private class Draftwork {
     /** The user's own text for the note or the draft. */
     var edit by mutableStateOf<String?>(null)
     var without by mutableStateOf(emptySet<CardPart>())
+    /** The plan for an email, after the user changed it. */
+    var plan by mutableStateOf<EmailPlan?>(null)
+    /** Which note of an email card the user changes: the task or the follow-up. */
+    var inside by mutableStateOf<CardPart?>(null)
     /** The lines that show everything. */
     var open by mutableStateOf(emptySet<CardPart>())
     /** The part that the user changes now. */
@@ -146,8 +150,9 @@ private fun TopCard(card: Card, w: Draftwork, all: List<Card>, place: Pair<Int, 
     val colors = MaterialTheme.colorScheme
     val original = card.change
     val change = original?.let { c -> w.edit?.let { c.copy(after = it) } ?: c }
-    val lines = remember(change, card) { cardLines(if (change == null) card else card.copy(asks = Asks.Edit(change))) }
-    val isNote = w.edit?.let { t -> if (original == null) t.isNotBlank() else original.kind == ChangeKind.CREATE_NOTEBOOK || Document.parse(t).let { it.size() == 1 && it.preamble().isBlank() } } != false
+    val email = w.plan ?: card.email
+    val lines = remember(change, email, card) { cardLines(if (email != null) card.copy(asks = Asks.Email(email)) else if (change == null) card else card.copy(asks = Asks.Edit(change))) }
+    val isNote = (email != null && CardPart.REPLY in w.without) || w.edit?.let { t -> if (original == null) t.isNotBlank() else original.kind == ChangeKind.CREATE_NOTEBOOK || Document.parse(t).let { it.size() == 1 && it.preamble().isBlank() } } != false
     val canApprove = card.question == null && isNote && lines.any { it.part !in w.without }
     val name = nameOf(card, change)
     fun approve() = onDecide(Decision(listOf(approval(card, w)), emptyList(), name))
@@ -157,9 +162,10 @@ private fun TopCard(card: Card, w: Draftwork, all: List<Card>, place: Pair<Int, 
     var asking by remember { mutableStateOf(false) }
     val open = all.filter { it.question == null }
     val gone = open.count { it.change?.kind == ChangeKind.DELETE }
+    val trash = trashCount(open.filter { CardPart.FOLDER !in others[it.id]?.without.orEmpty() }.map { c -> others[c.id]?.plan?.let { c.copy(asks = Asks.Email(it)) } ?: c }).toInt()
     val words = stringResource(R.string.all_cards, open.size)
     fun approveAll() = onDecide(Decision(open.map { c -> approval(c, others[c.id]) }, emptyList(), words))
-    if (asking) Ask(stringResource(R.string.approve_all_title, open.size), pluralStringResource(R.plurals.approve_all_deletes, gone, gone), R.string.approve_all_yes, { asking = false }, ::approveAll)
+    if (asking) Ask(stringResource(R.string.approve_all_title, open.size), listOfNotNull(pluralStringResource(R.plurals.approve_all_deletes, gone, gone).takeIf { gone > 0 }, pluralStringResource(R.plurals.approve_all_trash, trash, trash).takeIf { trash > 0 }).joinToString("\n"), R.string.approve_all_yes, { asking = false }, ::approveAll)
 
     // The whole card follows the finger. Right approves, and left rejects.
     var at by remember { mutableFloatStateOf(0f) }
@@ -202,11 +208,13 @@ private fun TopCard(card: Card, w: Draftwork, all: List<Card>, place: Pair<Int, 
                         Menu(menu, { menu = false }) {
                             if (all.size > 1) Item(R.string.next_card, onLater)
                             if (original != null && lines.none { it.part == CardPart.WHOLE && it.action in WHOLE_ONLY }) Item(if (w.org) R.string.show_note else R.string.edit_org) { w.org = !w.org }
-                            if (w.edit != null || w.without.isNotEmpty()) Item(R.string.undo_edit) { w.edit = null; w.without = emptySet(); w.org = false }
+                            if (email != null) Item(R.string.email_folder) { w.changing = CardPart.FOLDER }
+                            if (email != null) Item(R.string.show_contact) { ui.run { ui.ask { ui.go(Place.Person(ui.graph.thoughty.contactFor(nameIn(email.email.from), email.address))) } } }
+                            if (w.edit != null || w.plan != null || w.without.isNotEmpty()) Item(R.string.undo_edit) { w.edit = null; w.plan = null; w.without = emptySet(); w.org = false }
                             if (card.question == null) Item(R.string.ask_thoughty) { ui.about = listOf(About.Card(card.id, name)); ui.typeNow = true }
                             if (card.question == null) Item(R.string.reject_why) { w.why = "" }
                             if (open.size > 1) {
-                                Item(stringResource(R.string.approve_all, open.size)) { if (gone > 0) asking = true else approveAll() }
+                                Item(stringResource(R.string.approve_all, open.size)) { if (gone + trash > 0) asking = true else approveAll() }
                                 Item(stringResource(R.string.reject_all_cards, open.size)) { onDecide(Decision(emptyList(), open.map { it.id }, words)) }
                             }
                         }
@@ -218,6 +226,7 @@ private fun TopCard(card: Card, w: Draftwork, all: List<Card>, place: Pair<Int, 
                     else if (w.org && change != null) Box(Modifier.padding(horizontal = 8.dp)) { SoftField(change.after, label = R.string.org_text, lines = 4, mono = true) { w.edit = it } }
                     else if (change?.kind == ChangeKind.CREATE_NOTEBOOK) NotebookLines(change, lines, w)
                     else if (change != null) NoteLines(change, lines, w, ui)
+                    else if (email != null) lines.forEach { l -> EmailLine(email, l, w) }
                     else lines.forEach { l -> OtherLine(card, l, w) }
                     if (!isNote) Trouble(if (original == null) R.string.draft_empty else R.string.edit_not_a_note, Modifier.padding(horizontal = 8.dp))
                     if (card.question == null) Details(card, change, w)
@@ -235,13 +244,24 @@ private fun TopCard(card: Card, w: Draftwork, all: List<Card>, place: Pair<Int, 
         }
     }
     val entry = remember(change?.after) { change?.let { Document.parse(it.after) }?.takeIf { it.size() > 0 }?.entry(0) }
+    if (email != null) {
+        val note = when (w.inside) { CardPart.TASK -> email.task; CardPart.FOLLOW_UP -> email.followUp; else -> null }
+        val inside = remember(note?.after) { note?.let { Document.parse(it.after) }?.takeIf { it.size() > 0 }?.entry(0) }
+        if (w.changing == CardPart.FOLDER) FolderSheet(email.folder.orEmpty(), all.mapNotNull { it.email?.folder }, { w.changing = null }) { f -> w.plan = email.copy(folder = f); w.without -= CardPart.FOLDER; w.changing = null }
+        else if (inside != null) Changing(inside, w) { f ->
+            val new = note!!.copy(after = Document.parse(note.after).replace(0, f(inside)).text())
+            w.plan = if (w.inside == CardPart.TASK) email.copy(task = new) else email.copy(followUp = new)
+            w.without -= setOfNotNull(w.inside)
+            w.changing = null
+        }
+    }
     if (entry != null) Changing(entry, w) { f -> w.edit = Document.parse(change!!.after).replace(0, f(entry)).text(); w.without -= setOfNotNull(w.changing); w.changing = null }
 }
 
 /** Changes to a note that replace all of it. They have no org text to edit. */
 private val WHOLE_ONLY = setOf(Action.MOVE, Action.ARCHIVE, Action.DELETE)
 
-private fun approval(card: Card, w: Draftwork?) = Approval(card.id, w?.edit, w?.without.orEmpty().toList())
+private fun approval(card: Card, w: Draftwork?) = Approval(card.id, w?.edit, w?.without.orEmpty().toList(), w?.plan)
 
 @Composable
 private fun IconButtonSmall(icon: androidx.compose.ui.graphics.vector.ImageVector, label: Int, onClick: () -> Unit) =
@@ -251,6 +271,7 @@ private fun IconButtonSmall(icon: androidx.compose.ui.graphics.vector.ImageVecto
 @Composable
 private fun nameOf(card: Card, change: Change?): String = when {
     change != null -> titleOf(change)
+    card.email != null -> card.email!!.email.subject
     card.draft != null -> card.draft!!.subject
     card.task != null -> card.task!!.task.name
     card.mail != null -> card.mail!!.emails.singleOrNull()?.subject ?: pluralStringResource(R.plurals.emails, card.mail!!.emails.size, card.mail!!.emails.size)
@@ -263,6 +284,7 @@ private fun place(notebook: String, path: List<String>) = (listOf(notebook.remov
 private fun aboutOf(card: Card, change: Change?): String? = when {
     change?.kind == ChangeKind.CREATE || change?.kind == ChangeKind.CREATE_NOTEBOOK -> null
     change != null -> change.target?.let { place(it.notebook, it.path.dropLast(1)) }
+    card.email != null -> card.email!!.let { nameIn(it.email.from) + if (it.isImportant) " · " + stringResource(R.string.important) else "" }
     card.draft != null -> stringResource(R.string.draft_to, card.draft!!.to)
     card.mail != null -> card.mail!!.emails.singleOrNull()?.from ?: card.mail!!.account
     else -> null
@@ -270,7 +292,7 @@ private fun aboutOf(card: Card, change: Change?): String? = when {
 
 /** One action: its sign, and what it does. A tap opens its choices or shows all of it. */
 @Composable
-private fun LineRow(line: Line, w: Draftwork, onChange: (() -> Unit)?, canLeaveOut: Boolean = true, more: (@Composable ColumnScope.() -> Unit)? = null, text: @Composable () -> AnnotatedString) {
+private fun LineRow(line: Line, w: Draftwork, onChange: (() -> Unit)?, canLeaveOut: Boolean = true, changes: List<Pair<Int, () -> Unit>> = listOfNotNull(onChange?.let { R.string.change_line to it }), more: (@Composable ColumnScope.() -> Unit)? = null, text: @Composable () -> AnnotatedString) {
     val sign = SIGNS.getValue(line.action)
     val color = sign.shade.color(LocalMarks.current.dark)
     val isOut = line.part in w.without
@@ -294,7 +316,7 @@ private fun LineRow(line: Line, w: Draftwork, onChange: (() -> Unit)?, canLeaveO
             }
         }
         Menu(menu, { menu = false }) {
-            if (onChange != null) Item(R.string.change_line, onChange)
+            changes.forEach { (label, act) -> Item(label, act) }
             if (isOut) Item(R.string.put_back) { w.without -= line.part } else Item(R.string.leave_out) { w.without += line.part }
         }
     }
@@ -391,8 +413,52 @@ private fun OtherLine(card: Card, l: Line, w: Draftwork) {
             LineRow(l, w, null, canLeaveOut = false) { AnnotatedString(stringResource(if (task.removes) R.string.task_remove else if (task.replaces) R.string.task_change else R.string.task_new) + "\n" + taskTimes(task.task)) }
             if (!task.removes) Text(task.task.prompt, Modifier.padding(start = 52.dp, end = 8.dp, bottom = 4.dp), style = MaterialTheme.typography.bodyMedium)
         }
-        mail != null -> LineRow(l, w, null) { AnnotatedString(if (l.part == CardPart.FOLDER) stringResource(R.string.line_file, mail.folder.orEmpty()) else stringResource(if (mail.read == true) R.string.line_read else R.string.line_unread)) }
+        mail != null -> LineRow(l, w, null) { AnnotatedString(if (l.part == CardPart.FOLDER) folderText(l, mail.folder.orEmpty()) else stringResource(if (mail.read == true) R.string.line_read else R.string.line_unread)) }
     }
+}
+
+/** One line of the card for an email. */
+@Composable
+private fun EmailLine(plan: EmailPlan, l: Line, w: Draftwork) {
+    @Composable fun note(change: Change?, label: Int) {
+        val e = remember(change?.after) { change?.let { Document.parse(it.after) }?.takeIf { it.size() > 0 }?.entry(0) } ?: return
+        fun part(part: CardPart) = { w.inside = l.part; w.changing = part }
+        LineRow(l, w, null, changes = listOf(R.string.change_title to part(CardPart.TITLE), R.string.change_dates to part(CardPart.DUE), R.string.change_text to part(CardPart.TEXT))) {
+            AnnotatedString(listOf(stringResource(label, plain(e.title)), entryNote(e)).filter { it.isNotEmpty() }.joinToString("\n"))
+        }
+    }
+    when (l.part) {
+        CardPart.REPLY -> {
+            val text = w.edit ?: plan.reply?.text.orEmpty()
+            LineRow(l, w, null, more = { SoftField(text, label = R.string.draft_text, lines = 4) { w.edit = it }; Hint(stringResource(R.string.reply_hint, plan.account), Modifier.padding(top = 8.dp)) }) {
+                AnnotatedString(if (l.part in w.open) stringResource(R.string.reply) else stringResource(R.string.reply_start, text.lineSequence().filter { it.isNotBlank() }.joinToString(" ")))
+            }
+        }
+        CardPart.TASK -> note(plan.task, R.string.line_email_task)
+        CardPart.FOLLOW_UP -> note(plan.followUp, R.string.line_follow_up)
+        CardPart.FOLDER -> LineRow(l, w, { w.changing = CardPart.FOLDER }) { AnnotatedString(folderText(l, plan.folder.orEmpty())) }
+        else -> LineRow(l, w, null) { AnnotatedString(stringResource(if (plan.read == true) R.string.line_read else R.string.line_unread)) }
+    }
+}
+
+@Composable
+private fun folderText(l: Line, folder: String) = when (l.action) {
+    Action.DELETE -> stringResource(R.string.line_trash)
+    Action.ARCHIVE -> stringResource(R.string.line_archive)
+    else -> stringResource(R.string.line_file, folder)
+}
+
+/** The name in "Ana Lopez <ana@example.com>". */
+private fun nameIn(from: String) = from.substringBefore('<').trim().trim('"').ifEmpty { from }
+
+/** Picks where an email goes: a folder from the other cards, or any other one. */
+@Composable
+private fun FolderSheet(now: String, others: List<String>, onClose: () -> Unit, onSave: (String) -> Unit) = Sheet(stringResource(R.string.email_folder), onClose) {
+    var name by remember { mutableStateOf(now) }
+    Chips { (others + usualFolders()).distinct().forEach { f -> Choice(name == f, f) { name = f } } }
+    SoftField(name, label = R.string.folder) { name = it }
+    Hint(R.string.folder_hint)
+    WideButton(R.string.use_folder, name.isNotBlank()) { onSave(name.trim()) }
 }
 
 /** Why Thoughty suggests it, the emails it is about, and the exact change to the file. */
@@ -400,13 +466,18 @@ private fun OtherLine(card: Card, l: Line, w: Draftwork) {
 private fun Details(card: Card, change: Change?, w: Draftwork) {
     val mail = card.mail
     val diff = change?.takeIf { it.before != it.after || it.before.isNotEmpty() }
-    if (card.why.isBlank() && mail == null && diff == null) return
+    val email = card.email
+    if (card.why.isBlank() && mail == null && email == null && diff == null) return
     Row(Modifier.clip(RoundedCornerShape(14.dp)).clickable { w.details = !w.details }.padding(horizontal = 10.dp, vertical = 8.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
         Hint(R.string.details)
         Icon(if (w.details) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null, Modifier.size(18.dp), MaterialTheme.colorScheme.onSurfaceVariant)
     }
     if (w.details) Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp), Arrangement.spacedBy(8.dp)) {
         if (card.why.isNotBlank()) Hint(card.why)
+        if (email != null) {
+            Hint(listOfNotNull(email.email.from, email.date?.let { shortTime(it) }, email.account).joinToString(" · "))
+            Text(email.text.trim(), style = MaterialTheme.typography.bodyMedium)
+        }
         mail?.emails?.forEach { Text("${it.from}: ${it.subject}", style = MaterialTheme.typography.bodyMedium) }
         if (diff != null) {
             val canEdit = diff.kind == ChangeKind.CREATE_NOTEBOOK || diff.kind == ChangeKind.CREATE || diff.kind == ChangeKind.UPDATE

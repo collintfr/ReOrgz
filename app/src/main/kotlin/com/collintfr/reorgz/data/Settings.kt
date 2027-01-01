@@ -55,6 +55,10 @@ data class AppSettings(
     val reminders: SavedReminders = defaultReminders(),
     /** The address of the user's own server, which runs Thoughty. */
     val server: String = "",
+    /** Keeps a connection to the server while the app is closed, so that news comes right away. */
+    val staysConnected: Boolean = false,
+    /** Sends the phone's contacts to the server. */
+    val sendsContacts: Boolean = false,
     /** The speech service. The rest is from before Thoughty moved to the server. */
     val thoughty: SavedThoughty = defaultThoughty(),
     val webDav: WebDavSettings = WebDavSettings(), val git: GitSettings = GitSettings(), val syncthing: SyncthingSettings = SyncthingSettings(),

@@ -25,6 +25,12 @@ one thing has the same name on every screen.
 | Email account | A mailbox that your server can read, with a name that you choose |
 | Service | Something that your server is connected to, such as email |
 | Folder | A place for email in your mailbox, such as Classes/History. |
+| Trash, Archive | Your mailbox's own folders for email that you don't want, and for email that you are done with |
+| Contact | A person you wrote to, or someone from your phone's contacts |
+| Always tell me | Makes every email from a contact important |
+| Important email | Email that goes on top and makes a sound |
+| Follow-up | A task to check later whether someone answered |
+| Stay connected | Keeps a connection to your server while the app is closed |
 | Draft | An email that waits in your drafts folder. Only you can send it. |
 | Follow-up | A task to check later that somebody answered |
 | Thoughty | The agent. Never "the AI" or "the assistant". |

@@ -11,6 +11,7 @@ use crate::agenda::{self, AgendaDay, AgendaPage, AgendaView, Scope};
 use crate::alarms::{self, AlarmLine, ReminderSettings, Ring, StopMethod};
 use crate::calendar::{self, BadCalendar};
 use crate::colors::{self, Shade};
+use crate::contacts::{self, Contact, ContactChange, ContactMail, PhoneContact};
 use crate::link::{self, Act, News, Pairing, Phone, ServerState};
 use crate::links::{self, LinkTarget};
 use crate::notebook::{self, EntryRef, Notebook};
@@ -568,6 +569,64 @@ pub fn visible_text(text: &str) -> String {
     wire::visible(text)
 }
 
+/// How many emails these cards put in the trash.
+#[uniffi::export]
+pub fn trash_count(cards: &[Card]) -> usize {
+    thoughty::trash_count(cards)
+}
+
+/// True for the chats where email waits for the user.
+#[uniffi::export]
+pub fn is_mail_chat(id: &str) -> bool {
+    thoughty::is_mail_chat(id, 1)
+}
+
+/// Where an email can go in every mailbox: its archive and its trash.
+#[uniffi::export]
+pub fn usual_folders() -> Vec<String> {
+    [thoughty::ARCHIVE, thoughty::TRASH].map(str::to_owned).to_vec()
+}
+
+// Contacts
+
+#[uniffi::export]
+pub fn contact_title(contact: &Contact) -> String {
+    contact.title().to_owned()
+}
+
+/// The note about this person: the one that the user chose, or else one that has the address.
+#[uniffi::export]
+pub fn contact_note(contact: &Contact, notebooks: &[Notebook]) -> Option<EntryRef> {
+    contact.note_in(notebooks).map(|f| f.entry_ref())
+}
+
+/// The notebook for notes about people.
+#[uniffi::export]
+pub fn contacts_notebook() -> String {
+    contacts::CONTACTS.to_owned()
+}
+
+/// A new note about this person, as org text. `id` must be new.
+#[uniffi::export]
+pub fn new_contact_note(contact: &Contact, id: &str) -> String {
+    contacts::new_note(contact, id)
+}
+
+#[uniffi::export]
+pub fn read_contacts(json: &str) -> Result<Vec<Contact>, Unreadable> {
+    Ok(serde_json::from_str(json)?)
+}
+
+#[uniffi::export]
+pub fn read_contact_mail(json: &str) -> Result<Vec<ContactMail>, Unreadable> {
+    Ok(serde_json::from_str(json)?)
+}
+
+#[uniffi::export]
+pub fn write_phone_contacts(all: &[PhoneContact]) -> Result<String, Unreadable> {
+    Ok(serde_json::to_string(all)?)
+}
+
 // Calendars
 
 /// The link behind a notebook, or null if no calendar fills it.
@@ -662,6 +721,8 @@ saved! {
     Act write_act read_act
     AlarmState write_alarm_state read_alarm_state
     Chat write_chat read_chat
+    Contact write_contact read_contact
+    ContactChange write_contact_change read_contact_change
     EntryRef write_entry_ref read_entry_ref
     Health write_health read_health
     Phone write_phone read_phone

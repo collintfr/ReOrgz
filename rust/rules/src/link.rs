@@ -10,7 +10,8 @@ use serde_json::Value;
 use crate::alarms::ReminderSettings;
 use crate::programs::{MailProgram, ProgramState};
 use crate::thoughty::{
-    About, Approval, Chat, ChatEvent, ChatKind, Email, Mark, Phase, ScheduledTask, SentReminder, Settings, Setup, TaskChange, last_words, reminder_chat,
+    About, Approval, Chat, ChatEvent, ChatKind, Email, Mark, Phase, ScheduledTask, SentReminder, Settings, Setup, TaskChange, last_words, mail_words,
+    reminder_chat,
 };
 
 /// What the app needs to reach the server. A QR code holds it as one line of text.
@@ -160,7 +161,7 @@ impl PastChat {
             last: chat.last,
             kind: chat.kind,
             waiting,
-            words: last_words(chat).to_owned(),
+            words: if chat.kind == ChatKind::Mail && waiting > 0 { mail_words(chat) } else { last_words(chat).to_owned() },
             failed: chat.phase == Phase::Failed,
             need: chat.need(),
         }
@@ -233,6 +234,13 @@ impl ServerState {
         let is_new_chat = |c: &PastChat| c.kind != ChatKind::User && !is_told(&c.id) && !(c.kind == ChatKind::Review && c.waiting == 0);
         let is_new_need = |c: &PastChat| !c.need.is_empty() && told.is_some_and(|t| !t.contains(&need(c)));
         let chats = self.chats.iter().filter(|c| is_new_chat(c) || is_new_need(c)).cloned().collect();
+        // The one notification about email makes a sound for its first email, and for each new important one.
+        let important = |need: &str| need.split_once("#mail-").and_then(|(id, n)| Some((id.to_owned(), n.split('-').next()?.parse::<usize>().ok()?)));
+        let is_quiet = |c: &&PastChat| {
+            let Some((id, new)) = important(&need(c)) else { return false };
+            told.into_iter().flatten().filter_map(|t| important(t)).any(|(old, last)| old == id && new <= last)
+        };
+        let quiet = self.chats.iter().filter(is_quiet).map(|c| c.id.clone()).collect();
         let is_over = |t: &&String| t.contains('#') && !needs().any(|c| t.starts_with(&format!("{}#", c.id)));
         let over = told.into_iter().flatten().filter(is_over).filter_map(|t| Some(t.split_once('#')?.0.to_owned())).collect();
         let known = self.coming.iter().filter(|r| r.at <= now).map(id);
@@ -243,7 +251,7 @@ impl ServerState {
         let look = self.running > 0 || self.chat.phase == Phase::Thinking || looks.iter().any(|at| *at <= now);
         let again = if look && is_reachable { now.plus_minutes(2) } else { None };
         let next = looks.into_iter().chain(self.coming.iter().map(|r| r.at)).filter(|at| *at > now).chain(again).min();
-        News { reminders, chats, over, told, look, next }
+        News { reminders, chats, quiet, over, told, look, next }
     }
 }
 
@@ -254,6 +262,8 @@ pub struct News {
     pub reminders: Vec<SentReminder>,
     /// Chats that ran on their own, and every chat that needs the user now.
     pub chats: Vec<PastChat>,
+    /// The ones of these that change their notification without a sound.
+    pub quiet: Vec<String>,
     /// Chats that no longer need the user, so their notifications can go.
     pub over: Vec<String>,
     /// The chats that the phone knows from now on.

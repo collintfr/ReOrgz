@@ -1,8 +1,8 @@
 {
   "manifest_version": 2,
   "name": "ReOrgz for Thunderbird",
-  "description": "Lets Thoughty read your email on this machine and save drafts. If you approve it, Thoughty can also mark and move email. It can't send or delete any.",
-  "version": "1.3",
+  "description": "Lets Thoughty read your email on this machine and save drafts. If you approve it, Thoughty can also mark and move email. It can't send any, and it never empties the trash.",
+  "version": "1.4",
   "browser_specific_settings": { "gecko": { "id": "thoughty@reorgz", "strict_min_version": "140.0" } },
   "permissions": ["accountsFolders", "accountsRead", "compose", "compose.save", "messagesMove", "messagesRead", "messagesUpdate", "nativeMessaging"],
   "content_security_policy": "default-src 'none'; script-src 'self'",

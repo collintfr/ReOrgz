@@ -36,7 +36,7 @@ class LiveThoughtyTest : Scenario() {
         check(chat.phase == Phase.READY) { "no answer: ${chat.error}" }
     }
 
-    private fun approveAll() = act(Act.Approve(chat.openCards.filter { it.question == null }.map { Approval(it.id, null, emptyList()) }, emptyList()))
+    private fun approveAll() = act(Act.Approve(chat.openCards.filter { it.question == null }.map { Approval(it.id, null, emptyList(), null) }, emptyList()))
 
     /** One request, and what the notes or the answer must hold after you approve every card. */
     private class Task(val name: String, val says: List<String>, val extra: String = "", val check: (files: String, answer: String) -> Boolean)

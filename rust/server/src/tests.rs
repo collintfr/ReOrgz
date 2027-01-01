@@ -154,7 +154,7 @@ async fn start(config: &str) -> (String, Arc<Runner>) {
 async fn reply(Shared(replies): Shared<Replies>, Json(request): Json<Value>) -> String {
     let mut replies = replies.lock().unwrap();
     // A name for a chat comes at any time, so it must not take an answer that a test wants.
-    if request.get("tools").is_none() {
+    if request["messages"][0]["content"].as_str().is_some_and(|s| s.starts_with("Name this chat")) {
         let name = json!({ "choices": [{ "delta": { "content": format!("\"About {}.\"", request["messages"][1]["content"].as_str().unwrap().split(['\n', ' ']).nth(2).unwrap()) } }] });
         return format!("data: {name}\n\ndata: [DONE]\n\n");
     }

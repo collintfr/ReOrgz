@@ -20,6 +20,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -33,6 +34,8 @@ import okhttp3.sse.EventSource
 import okhttp3.sse.EventSourceListener
 import okhttp3.sse.EventSources
 import java.io.IOException
+import java.net.URLEncoder
+import java.security.MessageDigest
 import java.time.LocalDateTime
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
@@ -52,6 +55,8 @@ data class LinkData(
     val commit: String = "",
     /** What the server last heard about this phone. */
     val phone: String = "",
+    /** What the server last heard about the phone's contacts, in short. */
+    val contacts: String = "",
 )
 
 /** What the model has written so far, and the chat that it comes after. When the finished message is there, this is over. */
@@ -68,12 +73,18 @@ data class Decision(val approve: List<Approval>, val reject: List<Int>, val name
 class Thoughty(
     http: OkHttpClient, private val settings: Store<AppSettings>, private val secrets: Secrets, private val saved: Store<LinkData>,
     private val notes: Notes, private val syncer: Syncer, private val syncData: Store<SyncData>, private val scope: CoroutineScope,
-    private val phone: () -> Phone, private val forgetGit: () -> Unit, private val onNews: () -> Unit,
+    private val phone: () -> Phone, private val contacts: () -> List<PhoneContact>, private val forgetGit: () -> Unit, private val onNews: () -> Unit,
 ) {
     // Before it answers, the server gets the latest notes from Git. That can take a minute.
     private val http = http.newBuilder().readTimeout(150, TimeUnit.SECONDS).build()
     // The server sends a sign of life every few seconds.
     private val live = http.newBuilder().readTimeout(45, TimeUnit.SECONDS).build()
+    // While the app is closed, the signs are two minutes apart.
+    private val resting = http.newBuilder().readTimeout(5, TimeUnit.MINUTES).build()
+    /** The phone has a network again, so a new try makes sense. */
+    private val networkBack = Channel<Unit>(Channel.CONFLATED)
+    /** True while the user has the app open. It has a connection of its own then. */
+    val isOpen = MutableStateFlow(false)
     private val pulling = Mutex()
     private val partial = MutableStateFlow(Typing())
     private val failure = MutableStateFlow<LinkFailure?>(null)
@@ -199,6 +210,7 @@ class Thoughty(
                 settings.update { s -> s.copy(tasks = s.tasks.filter { it.id != task.id }) }
             }
             if (!introduce()) take(ask(request("state")))
+            shareContacts()
         }
         pull()
     }
@@ -211,6 +223,35 @@ class Thoughty(
         saved.update { it.copy(phone = about) }
         return true
     }
+
+    /** Sends the phone's contacts if the user wants that and they changed. If the user stops it, the server forgets them. */
+    private suspend fun shareContacts() {
+        val all = if (settings.value.sendsContacts) contacts() else emptyList()
+        val text = writePhoneContacts(all)
+        val mark = if (all.isEmpty()) "" else MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
+        if (mark == saved.value.contacts) return
+        words(request("contacts").put(text.toRequestBody(JSON)))
+        saved.update { it.copy(contacts = mark) }
+    }
+
+    /** Runs [work], and says so if another program answers at the address. */
+    private suspend fun <T> read(request: Request.Builder, work: (String) -> T): T = watched {
+        val text = words(request)
+        runCatching { work(text) }.getOrElse { throw LinkFailure(LinkProblem.OTHER, text.take(200)) }
+    }
+
+    /** The contacts on the server that fit the words. */
+    suspend fun findContacts(words: String): List<Contact> = read(request("contacts?query=" + URLEncoder.encode(words, "UTF-8")), ::readContacts)
+
+    /** The newest email from and to a contact. */
+    suspend fun mailWith(contact: Contact): List<ContactMail> = read(request("contacts/${contact.id}"), ::readContactMail)
+
+    suspend fun changeContact(contact: Contact, change: ContactChange): Contact =
+        read(request("contacts/${contact.id}").post(writeContactChange(change).toRequestBody(JSON)), ::readContact)
+
+    /** Finds the contact for a sender, or makes one. */
+    suspend fun contactFor(name: String, address: String): Contact =
+        read(request("contacts").post(JsonObject(mapOf("name" to JsonPrimitive(name), "address" to JsonPrimitive(address))).toString().toRequestBody(JSON)), ::readContact)
 
     private suspend fun send(act: Act) = take(ask(request("act").post(writeAct(act).toRequestBody(JSON))))
 
@@ -263,27 +304,29 @@ class Thoughty(
         if (act is Act.Approve) notes.undoable(work) else work()
     }
 
-    /** Follows the server for as long as the app is open. */
-    suspend fun follow() {
+    fun onNetwork() { networkBack.trySend(Unit) }
+
+    /** Follows the server until the caller stops it. While the app is closed, it [rests] between tries to save the battery. */
+    suspend fun follow(rests: Boolean = false) {
         if (!isOn) return
         var wait = 1L
         while (true) {
             val began = System.nanoTime()
             runCatching { refresh() }
-            if (failure.value == null) failure.value = listen()
+            if (failure.value == null) failure.value = listen(rests)
             // A wrong token stays wrong until the user changes it.
             if (failure.value?.problem == LinkProblem.TOKEN || failure.value?.problem == LinkProblem.ADDRESS) return
-            wait = if (System.nanoTime() - began > 60_000_000_000) 1 else (wait * 2).coerceAtMost(30)
-            delay(wait * 1000)
+            wait = if (System.nanoTime() - began > 60_000_000_000) 1 else (wait * 2).coerceAtMost(if (rests) 600 else 30)
+            withTimeoutOrNull(wait * 1000) { networkBack.receive() }
         }
     }
 
     /** Returns when the connection ends. */
-    private suspend fun listen(): LinkFailure? {
-        val request = try { request("live").build() } catch (e: LinkFailure) { return e }
+    private suspend fun listen(rests: Boolean): LinkFailure? {
+        val request = try { request(if (rests) "live?rests=true" else "live").build() } catch (e: LinkFailure) { return e }
         return suspendCancellableCoroutine { c ->
             fun end(why: LinkFailure?) { if (c.isActive) c.resume(why) }
-            val source = EventSources.createFactory(live).newEventSource(request, object : EventSourceListener() {
+            val source = EventSources.createFactory(if (rests) resting else live).newEventSource(request, object : EventSourceListener() {
                 override fun onEvent(eventSource: EventSource, id: String?, type: String?, data: String) {
                     if (!c.isActive) return
                     when (type) {

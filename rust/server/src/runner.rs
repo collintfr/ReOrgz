@@ -1,6 +1,6 @@
 //! Carries out what the rules decide: calls the model, commits approved changes and runs scheduled tasks.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -10,17 +10,18 @@ use anyhow::{Context, Result, anyhow};
 use futures_util::StreamExt;
 use futures_util::future::join_all;
 use itertools::Itertools;
-use orgzly::Document;
+use orgzly::{DateTime, Document};
 use parking_lot::Mutex as Shared;
 use rules::Notebook;
 use rules::calendar::refresh;
+use rules::contacts::{self, Contact, ContactMail, address_of};
 use rules::link::{Act, MailState, Phone, Plans, ServerState};
 use rules::notebook::{new_brain, with_brain};
 use rules::programs::{Download, MailProgram, ProgramState};
 use rules::thoughty::tools::{LOOK, OUTSIDE};
 use rules::thoughty::{
-    Approval, Asks, CardStatus, Chat, ChatEffect, ChatEvent, Draft, Email, KnownId, MailChange, Message, Phase, Reply, ScheduledTask, Search, SentReminder,
-    Settings, Setup, Sorting, Thoughty, ToolCall, Tools, batches, chat_name, naming, remember, reminder_chat, task_chat, with,
+    Approval, Asks, Briefing, CardStatus, Chat, ChatEffect, ChatEvent, Draft, Email, KnownId, MailChange, Message, Phase, Reply, ScheduledTask, Search,
+    SentReminder, Settings, Setup, Sorting, Thoughty, ToolCall, Tools, chat_name, is_mail_chat, naming, remember, reminder_chat, task_chat, with,
 };
 use serde_json::Value;
 use tokio::sync::{Mutex, broadcast};
@@ -33,10 +34,21 @@ use crate::files::{self, Chats};
 use crate::mail::{Account, Accounts, Look, MOST_NEW, Programs};
 use crate::model::{Answer, Call, Model};
 use crate::notes::{MOST_VERSIONS, Notes, Saved};
+use crate::store::Store;
 
 const PUSH_TRIES: usize = 4;
 /// Mail servers allow only a few connections at once.
 const READS_AT_ONCE: usize = 4;
+/// The most contacts for one search by the model.
+const MOST_PEOPLE: usize = 20;
+/// The first time, the server reads who the user wrote to in the last year.
+const SENT_DAYS: i64 = 365;
+/// How long to wait before listening to a mailbox again, if that didn't work.
+const LISTEN_AGAIN: Duration = Duration::from_secs(60);
+/// How many earlier emails from a sender the model sees.
+const MOST_EARLIER: usize = 5;
+/// How long new cards wait before they look again whether Thoughty is done with its answer.
+const SHORT_WAIT: Duration = Duration::from_secs(1);
 /// How often the server looks for work that is due.
 const TICK: Duration = Duration::from_secs(15);
 
@@ -53,6 +65,7 @@ pub struct Runner {
     /// Every email account now. A new sign-in can change this.
     mail: Shared<Arc<Accounts>>,
     programs: Programs,
+    pub store: Store,
     /// The user's own names for accounts, by address.
     names: BTreeMap<String, String>,
     data: PathBuf,
@@ -77,6 +90,8 @@ struct Inner {
     /// Why the server can't read an email account, by its name.
     mail_problems: BTreeMap<String, String>,
     is_sorting: bool,
+    /// When the first and the last new email came in, since the server sorted any.
+    came: Option<(DateTime, DateTime)>,
     /// What the email programs said last.
     programs: Vec<ProgramState>,
     /// True if an account changed, so look at its email soon.
@@ -121,6 +136,7 @@ impl Runner {
             running: 0,
             mail_problems: BTreeMap::new(),
             is_sorting: false,
+            came: None,
             programs: Vec::new(),
             has_new_account: false,
         };
@@ -131,6 +147,7 @@ impl Runner {
             model,
             mail: Shared::new(Arc::new(mail)),
             programs: config.programs.clone(),
+            store: Store::open(&data.join("contacts.db"))?,
             names: config.names(),
             data,
             names_chats: config.name_chats,
@@ -423,10 +440,16 @@ impl Runner {
     /// the notes, and trying again saves no draft twice.
     async fn approve_all(&self, inner: &mut Inner, event: ChatEvent) -> Result<Vec<ChatEffect>> {
         let ChatEvent::ApproveMany { approve, reject } = event else { return self.approve(inner, event).await };
-        let is_mail = |a: &Approval| inner.chat.open_cards().any(|c| c.id == a.card && matches!(c.asks, Asks::Draft(_) | Asks::Mail(_)));
-        let (mail, notes): (Vec<_>, Vec<_>) = approve.into_iter().partition(is_mail);
+        let asks = |chat: &Chat, card: usize| chat.open_cards().find(|c| c.id == card).map(|c| c.asks.clone());
+        let is_mail = |a: &Approval| matches!(asks(&inner.chat, a.card), Some(Asks::Draft(_) | Asks::Mail(_)));
+        let (mut mail, notes): (Vec<_>, Vec<_>) = approve.into_iter().partition(is_mail);
+        // A card about one email does several things. Its notes come first, with the others, and then the rest.
+        let emails = notes.iter().filter(|a| matches!(asks(&inner.chat, a.card), Some(Asks::Email(_)))).map(|a| a.card).collect_vec();
+        mail.extend(emails.into_iter().map(|card| Approval { card, ..Approval::default() }));
         let mut effects = self.approve(inner, ChatEvent::ApproveMany { approve: notes, reject }).await?;
-        for one in mail {
+        let mut mail: VecDeque<Approval> = mail.into();
+        while let Some(one) = mail.pop_front() {
+            let card = one.card;
             let (chat, more) = self.look(inner).await?.thoughty().step(&inner.chat, ChatEvent::Approve(one));
             for effect in &more {
                 let (what, done) = match effect {
@@ -439,7 +462,15 @@ impl Runner {
                     return Err(anyhow!("Your server couldn't {what}, because {e:#}. The card stays open. Everything that you approved before it is done."));
                 }
             }
+            if let (Some(Asks::Email(plan)), Some(ChatEffect::ChangeMail(MailChange { folder: Some(folder), .. }))) = (asks(&inner.chat, card), more.first()) {
+                self.store.file(&plan.email.id, &plan.address, &plan.account, folder)?;
+            }
             inner.chat = chat;
+            // Keep each finished step, so that a stop of the server can't repeat it.
+            self.save(inner)?;
+            if !more.is_empty() && asks(&inner.chat, card).is_some() {
+                mail.push_front(Approval { card, ..Approval::default() });
+            }
             effects.extend(more);
         }
         Ok(effects)
@@ -514,6 +545,13 @@ impl Runner {
         let arg = |name: &str| given[name].as_str().unwrap_or_default().trim().trim_matches(['[', ']']);
         match call.name.as_str() {
             "sync_calendars" => self.sync_calendars().await.context("the calendars didn't sync"),
+            "find_contact" => {
+                let found: Vec<Contact> = contacts::search(&self.store.all()?, arg("query")).into_iter().take(MOST_PEOPLE).collect();
+                let mut inner = self.inner.lock().await;
+                let books = self.look(&mut inner).await?.thoughty().visible();
+                let lines = found.iter().map(|c| c.line(&books)).join("\n");
+                Ok(if lines.is_empty() { "No contact matches.".to_owned() } else { lines })
+            }
             "find_mail" => {
                 let search = Search::read(&given).map_err(|e| anyhow!(e))?;
                 let (found, problems, more) = self.mail().find(&search).await?;
@@ -549,7 +587,7 @@ impl Runner {
         Ok(past.show())
     }
 
-    /// Looks for new mail in every account, and lets the model sort it. The results wait in one chat for each account.
+    /// Looks for new mail in every account, and lets the model sort it. Every card waits in one chat.
     fn sort_mail(self: &Arc<Self>, inner: &mut Inner) {
         if inner.is_sorting || self.mail().0.is_empty() {
             return;
@@ -558,10 +596,7 @@ impl Runner {
         inner.running += 1;
         let me = self.clone();
         tokio::spawn(async move {
-            let mut done = me.sort_new_mail().await;
-            for chat in done.iter_mut().flatten() {
-                *chat = me.save_drafts(std::mem::take(chat), 0).await;
-            }
+            let done = me.sort_new_mail().await.map(|()| Vec::new());
             let mut inner = me.inner.lock().await;
             inner.is_sorting = false;
             me.put_away(&mut inner, done, "can't sort the new email");
@@ -639,6 +674,30 @@ impl Runner {
         self.save(&inner)
     }
 
+    /// Learns from the sent email who the user writes to. Without it, the rest still works.
+    async fn learn_people(&self) {
+        let mail = self.mail();
+        let own: Vec<String> = mail.0.iter().map(|a| a.address.clone()).collect();
+        let learn = async |account: &Account| {
+            let (start, last) = (now(), self.store.read_until(&account.name)?);
+            // One day more, because a mail server can count days in another time zone.
+            let since = last.and_then(|at| at.plus_days(-1)).or_else(|| start.plus_days(-SENT_DAYS)).unwrap_or(start);
+            self.store.add_sent(&account.name, &account.sent(since).await?, &own, start)
+        };
+        for (account, done) in mail.0.iter().zip(join_all(mail.0.iter().map(learn)).await) {
+            if let Err(e) = done {
+                tracing::warn!("can't read the sent email in {}: {e:#}", account.name);
+            }
+        }
+    }
+
+    /// The newest email from and to a contact.
+    pub async fn mail_with(&self, contact: &Contact) -> Vec<ContactMail> {
+        let own = |e: &Email| !contact.addresses.contains(&address_of(&e.from));
+        let found = self.mail().with(&contact.addresses, MOST_PEOPLE).await;
+        found.into_iter().map(|e| ContactMail { is_own: own(&e), subject: e.subject, account: e.account, date: e.date }).collect()
+    }
+
     async fn new_mail(&self) -> Vec<Email> {
         let (marks, programs) = {
             let inner = self.inner.lock().await;
@@ -677,20 +736,79 @@ impl Runner {
         with_text.collect()
     }
 
-    async fn sort_new_mail(&self) -> Result<Vec<Chat>> {
-        let new = self.new_mail().await;
-        let mut sorted = Vec::new();
+    /// Sorts new email in groups, until there is none left. Each group shows its cards as soon as it is done.
+    async fn sort_new_mail(&self) -> Result<()> {
+        self.learn_people().await;
+        loop {
+            let new = self.new_mail().await;
+            let has_more = new.len() == MOST_NEW;
+            let (sorted, problem) = self.sort_group(new).await?;
+            let is_empty = sorted.is_empty();
+            self.show_sorted(sorted).await?;
+            if let Some(problem) = problem {
+                // The rest stays new, so it comes again at the next look.
+                return Err(anyhow!(problem));
+            }
+            if !has_more || is_empty {
+                return Ok(());
+            }
+        }
+    }
+
+    /// What the server knows about each email before Thoughty looks at it.
+    async fn briefings(&self, new: Vec<Email>) -> Result<Vec<Briefing>> {
+        let mail = self.mail();
+        let accounts: Vec<&Account> = mail.0.iter().filter(|a| new.iter().any(|e| e.account == a.name)).collect();
+        let folders = join_all(accounts.iter().map(|a| a.folders())).await;
+        let folders: BTreeMap<&str, Vec<String>> = accounts.iter().zip(folders).map(|(a, f)| (a.name.as_str(), f.unwrap_or_default())).collect();
+        let brief = async |email: Email| {
+            let contact = self.store.with_address(&email.from)?;
+            let people = contact.as_ref().map_or_else(|| vec![address_of(&email.from)], |c| c.addresses.clone());
+            let earlier = mail.get(&email.account)?.with(&people, MOST_EARLIER + 1).await.unwrap_or_default();
+            let earlier = earlier.into_iter().filter(|e| e.id != email.id).take(MOST_EARLIER).collect();
+            let used = self.store.folders(&email.from, &email.account)?;
+            let folders = folders.get(email.account.as_str()).cloned().unwrap_or_default();
+            anyhow::Ok(Briefing { contact, earlier, folders, used, email })
+        };
+        futures_util::stream::iter(new.into_iter().map(brief)).buffered(READS_AT_ONCE).collect::<Vec<_>>().await.into_iter().collect()
+    }
+
+    /// Picks a folder for each email, and then looks at each one again to suggest what to do. Returns what is done, and
+    /// why the model stopped, if it did.
+    async fn sort_group(&self, new: Vec<Email>) -> Result<(Vec<Sorting>, Option<String>)> {
+        if new.is_empty() {
+            return Ok((Vec::new(), None));
+        }
+        let briefings = self.briefings(new).await?;
         let (settings, mut native) = {
             let inner = self.inner.lock().await;
             (self.settings(&inner), inner.chat.native_tools)
         };
-        for batch in batches(new, &settings) {
-            let mut sorting = Sorting::new(batch);
+        let scene = async || {
+            let mut inner = self.inner.lock().await;
+            self.pull(&mut inner).await;
+            anyhow::Ok(Scene { settings: settings.clone(), ..self.look(&mut inner).await? })
+        };
+        let first = scene().await?;
+        let mut group: Vec<Sorting> = briefings.into_iter().map(|b| Sorting::new(b, &first.thoughty())).collect();
+        let system = first.thoughty().folder_system();
+        for sorting in &mut group {
             loop {
-                let mut inner = self.inner.lock().await;
-                self.pull(&mut inner).await;
-                let scene = Scene { settings: settings.clone(), ..self.look(&mut inner).await? };
-                drop(inner);
+                let call = Call { system: &system, messages: &sorting.messages, tools: Tools::none(), first_id: 0 };
+                match self.model.ask(&call, |_| {}).await {
+                    Answer::Good(reply) if sorting.take_folder(&reply) => break,
+                    Answer::Good(_) => {}
+                    Answer::NoTools => return Ok((Vec::new(), Some("the model doesn't answer".to_owned()))),
+                    Answer::Bad(problem) => return Ok((Vec::new(), Some(problem))),
+                }
+            }
+        }
+        let places = group.iter().map(Sorting::place).join("\n");
+        let mut sorted = Vec::new();
+        for mut sorting in group {
+            sorting.start_actions(&places);
+            let scene = scene().await?;
+            loop {
                 let thoughty = scene.thoughty();
                 let call = Call { system: &thoughty.mail_system(), messages: &sorting.messages, tools: Tools::look(native), first_id: sorting.messages.len() };
                 match self.model.ask(&call, |_| {}).await {
@@ -700,27 +818,47 @@ impl Runner {
                             break;
                         }
                     }
-                    Answer::NoTools => native = false,
-                    // This mail stays new, so it comes again at the next look.
-                    Answer::Bad(problem) => {
-                        return self.sorted(sorted).await.and_then(|chats| if chats.is_empty() { Err(anyhow!(problem)) } else { Ok(chats) });
-                    }
+                    Answer::NoTools if native => native = false,
+                    Answer::NoTools => return Ok((sorted, Some("the model doesn't answer".to_owned()))),
+                    Answer::Bad(problem) => return Ok((sorted, Some(problem))),
                 }
             }
             sorted.push(sorting);
         }
-        self.sorted(sorted).await
+        Ok((sorted, None))
     }
 
-    /// Marks this mail as done, and makes the chat that shows the results.
-    async fn sorted(&self, sorted: Vec<Sorting>) -> Result<Vec<Chat>> {
+    /// Marks this mail as done, and adds its cards to the chat about email.
+    async fn show_sorted(&self, sorted: Vec<Sorting>) -> Result<()> {
+        if sorted.is_empty() {
+            return Ok(());
+        }
         let mut inner = self.inner.lock().await;
-        for email in sorted.iter().flat_map(Sorting::emails) {
+        // Thoughty may be in the middle of an answer in that chat.
+        while is_mail_chat(&inner.chat.id, inner.chat.open_cards().count()) && inner.chat.phase == Phase::Thinking {
+            drop(inner);
+            tokio::time::sleep(SHORT_WAIT).await;
+            inner = self.inner.lock().await;
+        }
+        for email in sorted.iter().map(Sorting::email) {
             inner.plans.marks.entry(email.account.clone()).or_default().finish(email, now());
             remember(&mut inner.plans.known_mail, std::slice::from_ref(email));
         }
         let scene = self.look(&mut inner).await?;
-        Ok(Sorting::chats(sorted, &inner.chat, &scene.thoughty()))
+        if is_mail_chat(&inner.chat.id, inner.chat.open_cards().count()) {
+            let old = inner.chat.clone();
+            if let Some(chat) = scene.thoughty().add_mail(Some(old.clone()), &old, sorted) {
+                inner.chat = chat;
+            }
+        } else {
+            let id = inner.chats.list(&inner.chat).into_iter().find(|c| is_mail_chat(&c.id, c.waiting)).map(|c| c.id);
+            let old = id.map(|id| inner.chats.get(&id)).transpose()?.flatten();
+            if let Some(chat) = scene.thoughty().add_mail(old, &inner.chat, sorted) {
+                inner.chats.save(&chat)?;
+            }
+        }
+        self.save(&inner)?;
+        Ok(())
     }
 
     /// Gets every calendar that Thoughty may see, and saves the ones that changed. Returns a report for the model.
@@ -829,8 +967,56 @@ impl Runner {
         if chat.id != inner.chat.id && inner.chats.get(&chat.id)?.is_none() { inner.chats.save(&chat) } else { Ok(()) }
     }
 
+    /// Listens to every mailbox, for as long as the server runs. The regular look finds what this misses.
+    pub async fn watch_mail(self: Arc<Self>) {
+        let mut watching: BTreeMap<String, AbortHandle> = BTreeMap::new();
+        loop {
+            let is_on = self.settings(&*self.inner.lock().await).mail_every_minutes > 0;
+            // A new password or a new address makes another account out of it.
+            let wanted: BTreeMap<String, Account> = self.mail().0.iter().filter(|_| is_on).map(|a| (a.key(), a.clone())).collect();
+            watching.retain(|key, task| {
+                if !wanted.contains_key(key) {
+                    task.abort();
+                }
+                wanted.contains_key(key)
+            });
+            for (key, account) in wanted {
+                watching.entry(key).or_insert_with(|| tokio::spawn(self.clone().watch(account)).abort_handle());
+            }
+            tokio::time::sleep(LISTEN_AGAIN).await;
+        }
+    }
+
+    async fn watch(self: Arc<Self>, account: Account) {
+        let mut seen = None;
+        loop {
+            match account.wait(&mut seen).await {
+                Ok(true) => {
+                    let mut inner = self.inner.lock().await;
+                    inner.came = Some((inner.came.map_or_else(now, |(first, _)| first), now()));
+                }
+                Ok(false) => {}
+                Err(e) => {
+                    tracing::debug!("can't listen to {}: {e:#}", account.name);
+                    tokio::time::sleep(LISTEN_AGAIN).await;
+                }
+            }
+            // A mail server that can't tell the news answers at once.
+            tokio::time::sleep(SHORT_WAIT).await;
+        }
+    }
+
     async fn tick(self: &Arc<Self>) -> Result<()> {
         let mut inner = self.inner.lock().await;
+        let settings = self.settings(&inner);
+        if !inner.is_sorting && inner.came.is_some_and(|(first, last)| settings.sort_at(first, last).is_none_or(|at| at <= now())) {
+            inner.came = None;
+            if settings.mail_every_minutes > 0 {
+                inner.plans.last_mail = Some(now());
+                self.sort_mail(&mut inner);
+                self.save(&inner)?;
+            }
+        }
         let before = inner.plans.clone();
         let due = {
             let settings = self.settings(&inner);

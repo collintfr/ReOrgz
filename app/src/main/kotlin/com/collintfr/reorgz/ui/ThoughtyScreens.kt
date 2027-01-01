@@ -57,6 +57,7 @@ import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
@@ -192,7 +193,7 @@ fun ThoughtyScreen() {
     if (renaming) RenameChat(chat.id, chatTitle(chat)) { renaming = false }
     BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
 
-    ModalNavigationDrawer({ PastChats(chat.id, ::newChat, { scope.launch { drawer.snapTo(DrawerValue.Closed); ui.go(Place.Tasks) } }) { id -> editing = false; ui.about = emptyList(); follow = true; ui.act(Act.OpenChat(id)); scope.launch { drawer.close() } } }, drawerState = drawer) {
+    ModalNavigationDrawer({ PastChats(chat.id, ::newChat, { to -> scope.launch { drawer.snapTo(DrawerValue.Closed); ui.go(to) } }) { id -> editing = false; ui.about = emptyList(); follow = true; ui.act(Act.OpenChat(id)); scope.launch { drawer.close() } } }, drawerState = drawer) {
         Page(
             if (chat.kind == ChatKind.SCHEDULED && chat.topic.isEmpty()) stringResource(R.string.reminder_chat) else if (chat.kind == ChatKind.USER && chat.topic.isEmpty()) stringResource(R.string.thoughty) else chatTitle(chat),
             onTitle = if (ready && chat.id.isNotEmpty()) ({ renaming = true }) else null,
@@ -342,7 +343,7 @@ private fun SmallPress(icon: ImageVector, label: Int, onClick: () -> Unit) = Ico
 
 /** Such as "About: Pay rent" or "About 3 notes". */
 @Composable
-private fun aboutText(about: List<About>): String = about.singleOrNull()?.let { stringResource(R.string.about_one, plain(when (it) { is About.Note -> it.v1.title; is About.Card -> it.title })) }
+private fun aboutText(about: List<About>): String = about.singleOrNull()?.let { stringResource(R.string.about_one, plain(when (it) { is About.Note -> it.v1.title; is About.Card -> it.title; is About.Contact -> it.name.ifBlank { it.addresses.firstOrNull().orEmpty() } })) }
     ?: pluralStringResource(R.plurals.about_notes, about.size, about.size)
 
 /** The user's own words. A tap or a long press opens the menu. */
@@ -519,7 +520,7 @@ private fun ChatRow(c: PastChat, isOpen: Boolean, showsTime: Boolean, onOpen: ()
 
 /** The panel with every chat. The ones that need the user come first. */
 @Composable
-private fun PastChats(now: String, onNew: () -> Unit, onTasks: () -> Unit, onOpen: (String) -> Unit) = ModalDrawerSheet(Modifier.fillMaxWidth(0.94f), drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+private fun PastChats(now: String, onNew: () -> Unit, onGo: (Place) -> Unit, onOpen: (String) -> Unit) = ModalDrawerSheet(Modifier.fillMaxWidth(0.94f), drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
     val ui = LocalUi.current
     val link by ui.graph.thoughty.data.collectAsState()
     val chats = link.state.chats
@@ -542,7 +543,8 @@ private fun PastChats(now: String, onNew: () -> Unit, onTasks: () -> Unit, onOpe
     var shown by remember { mutableStateOf(emptyMap<Int, Int>()) }
     LazyColumn(Modifier.padding(horizontal = 12.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
         item { NavigationDrawerItem({ Text(stringResource(R.string.new_chat)) }, false, onNew, icon = { Icon(Icons.Default.EditNote, null, tint = LocalMarks.current.thoughty) }) }
-        item { NavigationDrawerItem({ Text(stringResource(R.string.scheduled_tasks)) }, false, onTasks, icon = { Icon(Icons.Default.Schedule, null) }) }
+        item { NavigationDrawerItem({ Text(stringResource(R.string.scheduled_tasks)) }, false, { onGo(Place.Tasks) }, icon = { Icon(Icons.Default.Schedule, null) }) }
+        item { NavigationDrawerItem({ Text(stringResource(R.string.contacts)) }, false, { onGo(Place.Contacts) }, icon = { Icon(Icons.Default.Person, null) }) }
         if (chats.isEmpty() && coming.isEmpty()) item { Hint(R.string.no_chats, Modifier.padding(16.dp)) }
         listOf(R.string.needs_you, R.string.today, R.string.this_week, R.string.scheduled_chats, R.string.mail_chats, R.string.review_chats, R.string.older).forEach { g ->
             val every = groups[g].orEmpty()

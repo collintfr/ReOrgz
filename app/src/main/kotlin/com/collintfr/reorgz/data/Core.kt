@@ -30,6 +30,7 @@ val Card.change: Change? get() = (asks as? Asks.Edit)?.v1
 val Card.task: TaskChange? get() = (asks as? Asks.Task)?.v1
 val Card.draft: Draft? get() = (asks as? Asks.Draft)?.v1
 val Card.mail: MailChange? get() = (asks as? Asks.Mail)?.v1
+val Card.email: EmailPlan? get() = (asks as? Asks.Email)?.v1
 val Card.question: String? get() = (asks as? Asks.Question)?.text
 
 val Keywords.all: List<String> get() = todo + done

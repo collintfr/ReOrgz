@@ -11,9 +11,10 @@ use strum::{EnumIter, IntoEnumIterator};
 
 use super::change::{Change, ChangeKind};
 use super::preview::Preview;
-use super::{Asks, MailChange};
+use super::{ARCHIVE, Asks, MailChange, TRASH};
 use crate::alarms::{ALARM, TAGS};
 use crate::colors::{NOTEBOOKS, Shade};
+use crate::contacts::CONTACTS;
 
 /// What Thoughty can ask for. The words for it always stand next to the sign, so nobody needs the color.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, EnumIter)]
@@ -109,6 +110,11 @@ pub enum CardPart {
     Folder,
     /// The mark for emails: read or unread.
     Mark,
+    /// The draft that answers an email.
+    Reply,
+    /// The note that an email brings with it: something to do, or something to look at again.
+    Task,
+    FollowUp,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -116,6 +122,18 @@ pub enum CardPart {
 pub struct Line {
     pub action: Action,
     pub part: CardPart,
+}
+
+fn to_folder(folder: &str) -> Action {
+    match folder {
+        TRASH => Action::Delete,
+        ARCHIVE => Action::Archive,
+        _ => Action::Move,
+    }
+}
+
+fn mark(read: bool) -> Action {
+    if read { Action::Read } else { Action::Unread }
 }
 
 pub fn lines(asks: &Asks) -> Vec<Line> {
@@ -132,9 +150,19 @@ pub fn lines(asks: &Asks) -> Vec<Line> {
         Asks::Draft(_) => whole(Action::Draft),
         Asks::Question { .. } => whole(Action::Question),
         Asks::Mail(mail) => {
-            let folder = mail.folder.as_ref().map(|_| Line { action: Action::Move, part: CardPart::Folder });
-            let mark = mail.read.map(|read| Line { action: if read { Action::Read } else { Action::Unread }, part: CardPart::Mark });
+            let folder = mail.folder.as_ref().map(|f| Line { action: to_folder(f), part: CardPart::Folder });
+            let mark = mail.read.map(|read| Line { action: mark(read), part: CardPart::Mark });
             folder.into_iter().chain(mark).collect()
+        }
+        Asks::Email(plan) => {
+            let action = |part: CardPart| match part {
+                CardPart::Folder => to_folder(plan.folder.as_deref().unwrap_or_default()),
+                CardPart::Mark => mark(plan.read != Some(false)),
+                CardPart::Reply => Action::Draft,
+                CardPart::FollowUp => Action::FollowUp,
+                _ => Action::Task,
+            };
+            plan.parts().into_iter().map(|part| Line { action: action(part), part }).collect()
         }
     }
 }
@@ -163,7 +191,13 @@ fn of_note(change: &Change) -> Vec<Line> {
     let (reminds, tags): (Vec<_>, Vec<_>) = p.tags.iter().filter(|t| t.side != orgzly::diff::Side::Same).partition(|t| is_reminding(&t.tag));
     let (alarms, properties): (Vec<_>, Vec<_>) = p.properties.iter().filter(|x| x.old != x.new).partition(|x| is_alarm(&x.name));
     let rings = [&old, new].iter().any(|e| e.has_tag(ALARM));
-    let whole = if new.is_open() && new.state().is_some() { Action::Task } else { Action::NewNote };
+    let whole = if change.notebook == CONTACTS {
+        Action::Contact
+    } else if new.is_open() && new.state().is_some() {
+        Action::Task
+    } else {
+        Action::NewNote
+    };
     let found = [
         (is_new, whole, CardPart::Whole),
         (a.title != b.title, Action::Title, CardPart::Title),
@@ -209,7 +243,7 @@ fn without(e: Entry, old: &Entry, part: CardPart) -> Entry {
         names.iter().fold(e, |e, n| if e.property(n) == old.property(n) { e } else { e.with_property(n, old.property(n)) })
     };
     match part {
-        CardPart::Whole | CardPart::Folder | CardPart::Mark => e,
+        CardPart::Whole | CardPart::Folder | CardPart::Mark | CardPart::Reply | CardPart::Task | CardPart::FollowUp => e,
         CardPart::Title => e.with_title(old.title()),
         CardPart::State => e.with_state(old.state()).with_plan(Plan::Closed, old.closed().as_ref()),
         CardPart::Start => e.with_plan(Plan::Scheduled, old.scheduled().as_ref()),

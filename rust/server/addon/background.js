@@ -43,13 +43,18 @@ async function folders(account) {
     const above = names.get(folder.path.slice(0, folder.path.lastIndexOf("/")));
     const name = above ? `${above}/${folder.name}` : folder.name;
     names.set(folder.path, name);
-    found.push({ id: folder.id, name, path: folder.path, isGoing: folder.specialUse.some((u) => u === "trash" || u === "junk") });
+    found.push({ id: folder.id, name, path: folder.path, uses: folder.specialUse, isGoing: folder.specialUse.some((u) => u === "trash" || u === "junk") });
   }
   return found;
 }
 
 /** The folder with this name. Makes it, and the folders that hold it, if they aren't there. */
 async function target(account, wanted) {
+  // The account has its own folders for these two, whatever it calls them.
+  const use = { Trash: "trash", Archive: "archives" }[wanted];
+  const own = use && (await folders(account)).find((f) => f.uses.includes(use));
+  if (own) return own.id;
+  if (use === "trash") throw new Error("this account has no trash");
   let place = account.rootFolder.id;
   let name = "";
   for (const part of wanted.split("/")) {
@@ -86,7 +91,27 @@ async function save(tab, details) {
   return true;
 }
 
+/** How often new email came into an inbox, and who waits for the next one. */
+let came = 0;
+const waiting = new Set();
+messenger.messages.onNewMailReceived.addListener(() => {
+  came++;
+  for (const tell of waiting) tell();
+  waiting.clear();
+});
+
 const answers = {
+  /** Answers once the count differs from the one that the server knows, or after ten minutes. */
+  async wait({ seen }) {
+    if (came === seen) {
+      await new Promise((done) => {
+        waiting.add(done);
+        setTimeout(() => { waiting.delete(done); done(); }, 600000);
+      });
+    }
+    return came;
+  },
+
   /** The address of each email account. Thunderbird also counts its own folders, news and chats as accounts. */
   async accounts() {
     const other = ["none", "local", "nntp", "rss", "im"];
@@ -95,7 +120,7 @@ const answers = {
   },
 
   /** The newest emails that fit: in the inbox, or in the whole account. */
-  async find({ address, since, until, words, unread, everywhere, most }) {
+  async find({ address, since, until, words, people, unread, everywhere, most }) {
     const { account } = await open(address);
     const query = { messagesPerPage: 500, ...(unread && { unread: true }) };
     if (since) query.fromDate = new Date(since);
@@ -107,8 +132,20 @@ const answers = {
       if (!inbox) throw new Error("this account has no inbox in Thunderbird");
       query.folderId = inbox.id;
     }
-    const found = await all(query);
-    if (words) {
+    const found = [];
+    if (people?.length) {
+      const known = new Set();
+      for (const person of people) {
+        for (const side of ["author", "recipients"]) {
+          const fits = (await all({ ...query, [side]: person })).filter((m) => !known.has(m.id));
+          for (const m of fits) known.add(m.id);
+          found.push(...fits);
+        }
+      }
+    } else {
+      found.push(...await all(query));
+    }
+    if (words && !people?.length) {
       // Thunderbird adds new email to its search index only after a while, so look at the latest by hand.
       const known = new Set(found.map((m) => m.id));
       const wanted = words.toLowerCase().split(/\s+/);
@@ -120,6 +157,15 @@ const answers = {
     return found.sort((a, b) => b.date - a.date).slice(0, most).map((m) => ({
       id: m.headerMessageId, from: m.author, to: m.recipients.join(", "), subject: m.subject, date: m.date.toISOString(), isRead: m.read,
     }));
+  },
+
+  /** Who the user wrote to since a day. */
+  async sent({ address, since }) {
+    const { account } = await open(address);
+    const folders = await messenger.folders.query({ accountId: account.id, specialUse: ["sent"] });
+    const found = [];
+    for (const folder of folders) found.push(...await all({ messagesPerPage: 500, folderId: folder.id, fromDate: new Date(since) }));
+    return found.map((m) => ({ id: m.headerMessageId, date: m.date.toISOString(), to: [...m.recipients, ...m.ccList] }));
   },
 
   /** Whether the user has read an email, and the parts that hold its text. The server turns them into plain text. */
@@ -147,6 +193,8 @@ const answers = {
     const { account } = await open(address);
     const going = new Set((await folders(account)).filter((f) => f.isGoing).map((f) => f.id));
     const place = folder ? await target(account, folder) : null;
+    // An email that is in the trash already needs no move.
+    going.delete(place);
     const move = [];
     let missing = 0;
     for (const email of emails) {

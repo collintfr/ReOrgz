@@ -29,6 +29,7 @@ import com.collintfr.reorgz.update.UpdateData
 import com.collintfr.reorgz.update.UpdateWorker
 import com.collintfr.reorgz.update.Updater
 import com.collintfr.reorgz.widget.Widgets
+import com.collintfr.reorgz.work.LiveService
 import com.collintfr.reorgz.work.SyncWorker
 import com.collintfr.reorgz.work.Timers
 import kotlinx.coroutines.CoroutineScope
@@ -120,7 +121,8 @@ class Graph(private val app: ReOrgzApp, box: Box) {
     val speech = Speech(http)
     val thoughty = Thoughty(
         http, settings, secrets, store("thoughty.json", LinkData()), notes, syncer, syncData, scope,
-        { Phone(alarms.flow.value.codes.map { it.name }, alarms.flow.value.items.map { it.name }, settings.value.reminders, java.time.ZoneId.systemDefault().id) }, git::forget, { timers.tell() },
+        { Phone(alarms.flow.value.codes.map { it.name }, alarms.flow.value.items.map { it.name }, settings.value.reminders, java.time.ZoneId.systemDefault().id) },
+        { phoneContacts(app) }, git::forget, { timers.tell() },
     )
     val timers = Timers(app, this)
     private val diskChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -160,8 +162,9 @@ class Graph(private val app: ReOrgzApp, box: Box) {
         }
         scope.launch { settings.flow.map { it.folder }.distinctUntilChanged().drop(1).collect { notes.reload(); watch() } }
         app.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) { if (syncData.value.health.values.any { it.failures > 0 }) scope.launch { syncer.run(Trigger.NETWORK_BACK) } }
+            override fun onAvailable(network: Network) { thoughty.onNetwork(); if (syncData.value.health.values.any { it.failures > 0 }) scope.launch { syncer.run(Trigger.NETWORK_BACK) } }
         })
+        scope.launch { settings.flow.map { it.staysConnected && it.server.isNotBlank() }.distinctUntilChanged().collect { LiveService.turn(app, it) } }
         SyncWorker.schedule(app, settings.value.syncMinutes)
         UpdateWorker.schedule(app, settings.value.checkUpdates)
         timers.arm()
