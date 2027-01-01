@@ -139,3 +139,20 @@ tasks.test {
     environment("LC_ALL", "C.UTF-8")
     forDesktop()
 }
+
+/** Puts the app and its libraries in one folder, for the Nix package. */
+abstract class Collect : DefaultTask() {
+    @get:InputFiles @get:PathSensitive(PathSensitivity.NAME_ONLY) abstract val libraries: ConfigurableFileCollection
+    @get:OutputDirectory abstract val folder: DirectoryProperty
+
+    // Some libraries have the same file name, and Java must read them in this order. So each name starts with a number.
+    @TaskAction fun copy() {
+        folder.get().asFile.run { deleteRecursively(); mkdirs() }
+        libraries.files.forEachIndexed { i, jar -> jar.copyTo(folder.file("%03d-%s".format(i, jar.name)).get().asFile) }
+    }
+}
+
+tasks.register<Collect>("collect") {
+    libraries.from(tasks.jar, configurations.runtimeClasspath)
+    folder = layout.buildDirectory.dir("app")
+}

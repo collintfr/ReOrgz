@@ -9,7 +9,7 @@ You need:
 - a Git repository for your notes. The NixOS service can keep one on the same machine.
 - a model with an OpenAI-compatible address, such as Ollama or llama.cpp
 - **Git** turned on in the app, under Sync, with that same repository. If the NixOS service makes it, pairing does this.
-- a private network between your phone and the server, such as Tailscale
+- a private network between your devices and the server, such as Tailscale
 
 **Keep the server off the open internet.** It doesn't encrypt its traffic, because your private network does.
 
@@ -52,6 +52,7 @@ You need:
 
        sudo reorgz pair
 
+   For the [desktop app](DESKTOP.md), paste the line that starts with `reorgz:` instead.
    If your private network isn't Tailscale, add the server's address: `--address http://my-server:8630`.
 
 To see what the server does, run `journalctl -u reorgz`. It never writes your notes or messages there.
@@ -64,16 +65,16 @@ If you have no Git server, let this machine be one. Use this in place of `git.ur
     services.reorgz.git.host = true;
 
 The service makes the repository in `/srv/git/notes.git`, and lets the server in by itself. When you scan the code from
-`sudo reorgz pair`, the app also turns on Git sync: it makes a key, and the server lets that key in. The first sync brings
+`sudo reorgz pair` or paste its line, the app also turns on Git sync: it makes a key, and the server lets that key in. The first sync brings
 your notes to the server. If you paired your phone before, press **Set up Git** under **Settings > Thoughty settings**.
 
 - To let in another computer, add its public key to `services.reorgz.git.phoneKeys`.
-- To lock out a phone, delete its line in `/var/lib/reorgz/phone-keys`. If you lost the phone, first make a new token.
-- The phone's key opens only Git. It gives no terminal on the machine.
+- To lock out a device, delete its line in `/var/lib/reorgz/phone-keys`. If you lost the device, first make a new token.
+- Each device's key opens only Git. It gives no terminal on the machine.
 - `services.openssh.enable` opens SSH on every network. If you don't want that, set
   `services.openssh.openFirewall = false` and open port 22 only for your private network, as for port 8630 above.
 - If your SSH settings use `AllowUsers`, add `git` to it.
-- Your notes are then on the phone and on this machine. Back up `/srv/git` if you want a third copy.
+- Your notes are then on your devices and on this machine. Back up `/srv/git` if you want a third copy.
 
 ### The server's secrets
 

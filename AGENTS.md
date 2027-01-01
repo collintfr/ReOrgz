@@ -1,6 +1,6 @@
 # Rules for working on ReOrgz
 
-ReOrgz is an org app for Android. These rules apply to people and to AI agents.
+ReOrgz is an org app for Android and Linux. These rules apply to people and to AI agents.
 The agent inside the app is called **Thoughty**. Use that name in all text and docs.
 This file is the only place for agent rules. Don't add a `CLAUDE.md`.
 
@@ -32,6 +32,9 @@ Run every command through it:
     nix build .#checks.x86_64-linux.server  # test the server on a NixOS machine
     nix build .#checks.x86_64-linux.mail    # test Thunderbird and Proton Mail Bridge there
     nix run .#install    # install the app on a connected phone
+    nix run .#desktop    # start the desktop app
+    nix build .#checks.x86_64-linux.desktop  # test the desktop app on a virtual screen
+    nix run .#desktop-libraries  # list the desktop app's libraries again, after you change one
     nix run .#setup-key  # make the signing key and give it to GitHub
 
 Add tools to `flake.nix`, not to your machine. Add Kotlin and Android libraries to
@@ -42,12 +45,13 @@ Use a well-kept library before you write your own code.
 
 - `rust/orgzly` parses and edits org text. `rust/rules` makes decisions. Both are pure Rust, and the
   app and the server share them.
-- `rust/phone` builds them into one library for Android. UniFFI writes the Kotlin code that calls it.
+- `rust/phone` builds them into one library for Android and for the desktop. UniFFI writes the Kotlin code that calls it.
 - `rust/server` runs Thoughty on the user's own server. It is a thin outer layer too. See `docs/SERVER.md`.
 - `:app` is a thin outer layer in Kotlin. It reads files, calls the network and talks to Android.
+- `:desktop` is the same for Linux. `shared` holds the screens and the sync code of both apps. Put code there if both need it.
 - Each call from Kotlin into Rust copies its data. In a list, ask once for all rows, not once for each.
 - Pure code takes the time and random values as inputs. `./gradlew checkPurity` checks this.
-- A decision that needs a test belongs in `rust/rules` or `rust/orgzly`, not in `:app`.
+- A decision that needs a test belongs in `rust/rules` or `rust/orgzly`, not in `:app`, `:desktop` or `shared`.
 
 ## 4. Choose the right test
 

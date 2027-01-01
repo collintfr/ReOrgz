@@ -39,6 +39,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -87,6 +88,11 @@ fun Modifier.onRightClick(act: () -> Unit): Modifier {
             }
         }
     }
+}
+
+/** Ctrl+Enter saves, from any line of a text box. */
+internal fun Modifier.savesWithCtrlEnter(save: () -> Unit): Modifier = onPreviewKeyEvent { e ->
+    (e.isCtrlPressed && e.type == KeyEventType.KeyDown && e.key == Key.Enter).also { if (it) save() }
 }
 
 /** With a real keyboard, Enter sends the text, and Shift+Enter starts a new line. */

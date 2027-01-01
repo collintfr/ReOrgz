@@ -1660,3 +1660,30 @@ You approved the plan for these changes. Decisions that the plan didn't name say
 - **Other option:** Only menus.
 - **To change it later:** Easy
 - **Status:** You approved the plan. The details wait for your approval
+
+### 192. Nix builds and updates the desktop app
+
+- **Choice:** You get the desktop app with Nix, as a package or with `nix run`. The file `nix/desktop-libraries.json` lists every library with its checksum. After a change to a library, `nix run .#desktop-libraries` writes it again.
+- **Why:** Your computer runs NixOS. The same package works for everyone, and nobody can swap a library without a build that fails.
+- **What changes:** GitHub builds the package for each push, and uses it with a mouse and keyboard on a virtual screen. This adds a job of a few minutes, which runs next to the others.
+- **Limits:** It runs on x86-64 only, and has no update button. An update comes from `main`, not from a release.
+- **Other option:** A Flatpak or an AppImage, which also work without Nix.
+- **To change it later:** Easy
+- **Status:** You approved the plan. The details wait for your approval
+
+### 193. A small Java inside the desktop app
+
+- **Choice:** The package has only the parts of Java that the app uses. They take 127 MB in place of 573 MB.
+- **Why:** You download less.
+- **Limits:** If a new library needs another part, add it to `nix/desktop.nix`.
+- **Other option:** The whole Java kit.
+- **To change it later:** Easy
+- **Status:** Waits for your approval
+
+### 194. The desktop app ends at once
+
+- **Choice:** After it saves and syncs, the app ends without the last clean-up of its system libraries.
+- **Why:** In a trial, the graphics library once waited there forever. The next start would have found that hidden copy, and shown no window.
+- **Other option:** Wait for a newer graphics library.
+- **To change it later:** Easy
+- **Status:** Waits for your approval

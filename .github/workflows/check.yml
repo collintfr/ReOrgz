@@ -88,11 +88,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [server, mail]
+        part: [server, mail, desktop]
     steps:
       - uses: actions/checkout@v4
       - uses: cachix/install-nix-action@v31
-      - name: Test the server on a NixOS machine
+      - name: Test the package
         run: nix build -L .#checks.x86_64-linux.${{ matrix.part }}
   build:
     needs: tested

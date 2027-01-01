@@ -34,12 +34,21 @@
         pkgs = import nixpkgs { inherit system; overlays = [ rust-overlay.overlays.default ]; };
       in
       {
-        packages.server = pkgs.callPackage ./nix/server.nix { rust = pkgs.rust-bin.stable.latest.minimal; };
-        # On a Linux without NixOS, install this add-on in your own Thunderbird.
-        packages.thunderbird-addon = self.legacyPackages.${system}.mail.addon;
+        packages = {
+          server = pkgs.callPackage ./nix/server.nix { rust = pkgs.rust-bin.stable.latest.minimal; };
+          # On a Linux without NixOS, install this add-on in your own Thunderbird.
+          thunderbird-addon = self.legacyPackages.${system}.mail.addon;
+        } // nixpkgs.lib.optionalAttrs (system == "x86_64-linux") {
+          # The desktop app. See docs/DESKTOP.md.
+          desktop = pkgs.callPackage ./nix/desktop.nix { rust = pkgs.rust-bin.stable.latest.minimal; version = "0.1.0"; };
+        };
         legacyPackages.mail = pkgs.callPackage ./nix/thunderbird.nix { };
-        checks.server = pkgs.testers.runNixOSTest (import ./nix/test.nix self.nixosModules.default);
-        checks.mail = pkgs.testers.runNixOSTest (import ./nix/test-mail.nix self.nixosModules.default);
+        checks = {
+          server = pkgs.testers.runNixOSTest (import ./nix/test.nix self.nixosModules.default);
+          mail = pkgs.testers.runNixOSTest (import ./nix/test-mail.nix self.nixosModules.default);
+        } // nixpkgs.lib.optionalAttrs (system == "x86_64-linux") {
+          desktop = pkgs.callPackage ./nix/test-desktop.nix { reorgz = self.packages.${system}.desktop; };
+        };
       }) // {
       nixosModules.default = import ./nix/module.nix self.packages self.legacyPackages;
     } // flake-utils.lib.eachSystem [ "x86_64-linux" "aarch64-darwin" "x86_64-darwin" ] (system:
@@ -106,6 +115,10 @@
           fuzz = program rustTools "fuzz" ''
             cd rust
             PROPTEST_CASES="''${1:-1000}" cargo test --release
+          '';
+          # Writes down every library of the desktop app again, with its checksum.
+          desktop-libraries = program [ ] "desktop-libraries" ''
+            "$(nix build --no-link --print-out-paths .#desktop.mitmCache.updateScript)"
           '';
           # Only GitHub runs this. See docs/RELEASES.md.
           release = commandWith [ pkgs.semantic-release ] "release" ''semantic-release "$@"'';

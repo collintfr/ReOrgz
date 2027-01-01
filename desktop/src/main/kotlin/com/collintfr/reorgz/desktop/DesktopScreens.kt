@@ -110,7 +110,7 @@ fun SetupView() {
                         when (step) {
                             0 -> { Text(stringResource(R.string.welcome_text), Modifier.padding(vertical = 8.dp)); FolderChoice() }
                             1 -> { Text(stringResource(R.string.setup_thoughty), Modifier.padding(vertical = 8.dp)); ThoughtyParts(all = false) }
-                            else -> { Text(stringResource(R.string.setup_sync), Modifier.padding(vertical = 8.dp)); SyncWays() }
+                            else -> { Text(stringResource(R.string.setup_sync_desktop), Modifier.padding(vertical = 8.dp)); SyncWays() }
                         }
                     }
                     Row2(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {

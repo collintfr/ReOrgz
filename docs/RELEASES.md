@@ -10,6 +10,9 @@ GitHub makes each release. You don't choose a version or build an app by hand.
    [releases page](https://github.com/collintfr/ReOrgz/releases).
 5. Within a day, the app on your phone tells you about it.
 
+The desktop app has no download. Nix builds it from `main`, so an update is there as soon as you merge. The release notes
+cover both apps.
+
 ## How commit messages choose the version
 
 | Message starts with | What it means | Version |

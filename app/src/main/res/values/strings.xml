@@ -304,7 +304,7 @@
 
     <!-- Links and old files -->
     <string name="link_gone">ReOrgz can\'t find what this link points to.</string>
-    <string name="link_no_app">Your phone has no app that can open this link.</string>
+    <string name="link_no_app">This device has no app that can open this link.</string>
     <string name="convert_utf8">Convert to UTF-8</string>
     <string name="convert_about">This notebook uses an old way to store letters. UTF-8 works in every current app and with every language.</string>
     <string name="text_language">Language of the text</string>
@@ -323,6 +323,7 @@
     <!-- Thoughty -->
     <string name="thoughty_hello">What can I do for you?</string>
     <string name="thoughty_not_ready">Thoughty runs on your own server. Connect the app to it first.</string>
+    <string name="contacts_not_ready">Your contacts are on your own server. Connect the app to it first.</string>
     <string name="set_up_thoughty">Set up Thoughty</string>
     <string name="try_plan">Help me plan today</string>
     <string name="try_late">What is late, and what should I do about it?</string>
@@ -422,7 +423,7 @@
     <string name="disconnect_text">Your chats and scheduled tasks stay on the server. To see them again, connect again.</string>
     <string name="server_bad_address">This address isn\'t valid. Check that it starts with http:// or https://.</string>
     <string name="server_bad_token">The server refused the token. Connect again with a new code from the server.</string>
-    <string name="server_offline">ReOrgz can\'t reach your server. Check that your phone is in your private network and that the server runs.</string>
+    <string name="server_offline">ReOrgz can\'t reach your server. Check that this device is in your private network and that the server runs.</string>
     <string name="server_problem">The server couldn\'t do this. Try again.</string>
     <string name="server_no_git">Your server can\'t reach the Git repository, so Thoughty may see old notes. Run the server\'s \"check\" command to find out why.</string>
     <string name="server_needs_git">Turn on Git sync</string>
@@ -502,7 +503,7 @@
 
     <!-- Settings -->
     <string name="look">Look</string>
-    <string name="theme_system">Same as phone</string>
+    <string name="theme_system">Same as this device</string>
     <string name="theme_light">Light</string>
     <string name="theme_dark">Dark</string>
     <string name="phone_colors">Use the phone\'s colors</string>
@@ -533,7 +534,8 @@
     <string name="setup_style">This is how dates remind you. You can change it later for each tag or notebook.</string>
     <string name="setup_stop_ways">You can also stop alarms with a code, an item or a small task. Look in Settings, under \"Ways to stop alarms\".</string>
     <string name="setup_sync">You can keep your notes the same on all your devices. Use one of these ways, more than one, or none.</string>
-    <string name="setup_thoughty">Thoughty is a helper that plans, finds notes and suggests changes. It needs a server of your own. You can skip this step and set it up later.</string>
+    <string name="setup_sync_desktop">Git keeps your notes the same on all your devices. If you paste the line from your server, Git may be on already.</string>
+    <string name="setup_thoughty">Thoughty is an agent that plans, finds notes and suggests changes. It needs a server of your own. You can skip this step and set it up later.</string>
     <string name="finish_setup">Start using ReOrgz</string>
     <string name="next">Next</string>
     <string name="setup_again">Go through setup again</string>
@@ -598,7 +600,7 @@
     <string name="token">Token or password</string>
     <string name="token_hint">Create a token on your Git service and let it read and write this repository.</string>
     <string name="ssh_key">SSH key</string>
-    <string name="ssh_key_hint">Add this public key to your Git service. The private key stays on this phone.</string>
+    <string name="ssh_key_hint">Add this public key to your Git service. The private key stays on this device.</string>
     <string name="create_key">Create key</string>
     <string name="copy_key">Copy public key</string>
     <string name="forget_server">Forget this server\'s identity</string>
@@ -619,7 +621,7 @@
     <string name="conflict_changed">The notebook changed while you were choosing. Look at the parts again.</string>
     <string name="conflict_settled">Your choices are saved</string>
     <string name="save_choices">Save choices</string>
-    <string name="keep_mine">Keep this phone\'s version</string>
+    <string name="keep_mine">Keep this device\'s version</string>
     <string name="keep_theirs">Keep the other version</string>
     <string name="keep_both">Keep both</string>
     <string name="deleted_text">(deleted)</string>
@@ -705,8 +707,8 @@
         <item quantity="other">This folder has %1$d org files.</item>
     </plurals>
     <plurals name="deletes_waiting">
-        <item quantity="one">Sync wants to delete %1$d file from this phone or the server.</item>
-        <item quantity="other">Sync wants to delete %1$d files from this phone or the server.</item>
+        <item quantity="one">Sync wants to delete %1$d file from this device or the server.</item>
+        <item quantity="other">Sync wants to delete %1$d files from this device or the server.</item>
     </plurals>
     <plurals name="words">
         <item quantity="one">%1$d word</item>

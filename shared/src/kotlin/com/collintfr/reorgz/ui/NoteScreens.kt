@@ -504,10 +504,20 @@ fun CaptureSheet(start: Capture, onClose: () -> Unit) {
         Panel.MOVE -> return MoveSheet(null, { panel = null }) { n, p -> notebook = n; parent = p; panel = null }
         null -> Unit
     }
+    fun save() {
+        onClose()
+        ui.run {
+            val made = ui.graph.actions.add(notebook, parent) { k ->
+                draft.withKeywords(k).withTitle(title.trim()).withState(if (isTask) k.todo.first() else null).let { if (text.isBlank()) it else it.withText(text) }
+            }
+            ui.graph.actions.useTags(draft.tags)
+            ui.sayWithUndo(if (made == null) R.string.not_saved else R.string.note_saved)
+        }
+    }
     Sheet(stringResource(R.string.new_note), onClose) {
-        OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth().focusRequester(focus), label = { Text(stringResource(R.string.title)) })
+        OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth().focusRequester(focus).savesWithCtrlEnter { if (title.isNotBlank()) save() }, label = { Text(stringResource(R.string.title)) })
         LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-        OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.text)) }, minLines = 2, maxLines = 8)
+        OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().savesWithCtrlEnter { if (title.isNotBlank()) save() }, label = { Text(stringResource(R.string.text)) }, minLines = 2, maxLines = 8)
         Chips {
             Choice(isTask, R.string.task) { isTask = !isTask }
             val date = draft.scheduled ?: draft.deadline
@@ -516,16 +526,7 @@ fun CaptureSheet(start: Capture, onClose: () -> Unit) {
             val label = books.named(notebook)?.label() ?: notebook.removeSuffix(".org")
             Choice(false, stringResource(R.string.save_in, listOfNotNull(label, parent?.let { plain(it.title) }).joinToString(" › "))) { panel = Panel.MOVE }
         }
-        WideButton(R.string.save_note, title.isNotBlank()) {
-            onClose()
-            ui.run {
-                val made = ui.graph.actions.add(notebook, parent) { k ->
-                    draft.withKeywords(k).withTitle(title.trim()).withState(if (isTask) k.todo.first() else null).let { if (text.isBlank()) it else it.withText(text) }
-                }
-                ui.graph.actions.useTags(draft.tags)
-                ui.sayWithUndo(if (made == null) R.string.not_saved else R.string.note_saved)
-            }
-        }
+        WideButton(R.string.save_note, title.isNotBlank(), onClick = ::save)
     }
 }
 

@@ -43,6 +43,9 @@ one thing has the same name on every screen.
 | Stack | The open cards above the text box. You see the top one |
 | Leave out | To approve a card without one of its lines |
 | Details | The part of a card with the reason, the emails and the exact change |
+| Left bar | The list on the left of the desktop app, with your pages, notebooks and chats |
+| Tab | A page that stays open in the desktop app |
+| Side by side | Two tabs that you see at once |
 | Ask Thoughty | The choice that tells Thoughty which note or card your next message is about |
 | Older version | What a note said before a change |
 | View | One of the three pages of the agenda: Today, Upcoming or Repeating |

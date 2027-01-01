@@ -59,6 +59,10 @@ fun ContactsScreen() {
     var words by rememberSaveable { mutableStateOf("") }
     var found by remember { mutableStateOf<List<Contact>?>(null) }
     var trouble by remember { mutableStateOf("") }
+    val settings by ui.graph.settings.flow.collectAsState()
+    if (settings.server.isBlank()) return Page(stringResource(R.string.contacts)) { space ->
+        Welcome(Modifier.fillMaxSize().padding(space), R.string.contacts_not_ready) { Button({ ui.go(Place.ThoughtySetup) }) { Text(stringResource(R.string.set_up_thoughty)) } }
+    }
     // Search after a short rest, so that each letter doesn't make a request.
     LaunchedEffect(words, link.contacts) {
         if (found != null) delay(250)

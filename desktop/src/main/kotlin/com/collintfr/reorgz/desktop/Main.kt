@@ -3,6 +3,7 @@ package com.collintfr.reorgz.desktop
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -30,6 +31,8 @@ import java.nio.channels.ServerSocketChannel
 import java.nio.channels.SocketChannel
 import java.nio.file.StandardOpenOption
 import kotlin.concurrent.thread
+import com.sun.jna.Library
+import com.sun.jna.Native
 import kotlin.system.exitProcess
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -66,6 +69,17 @@ private class MiddleClicks : EventQueue() {
     )
 }
 
+private interface LibC : Library { fun _exit(code: Int) }
+
+/**
+ * Ends the app at once. Java's own way first lets each system library clean up. The graphics library then sometimes
+ * waits forever for a window thread that Java has already stopped, and the next start would find this copy still there.
+ */
+private fun end(): Nothing {
+    Native.load("c", LibC::class.java)._exit(0)
+    exitProcess(0)
+}
+
 fun main() {
     val one = OneCopy(home())
     if (!one.isFirst) exitProcess(0)
@@ -75,7 +89,7 @@ fun main() {
     graph.start()
     val saved = Store(File(device.home, "window.json"), SavedDesk.serializer(), SavedDesk())
     Toolkit.getDefaultToolkit().systemEventQueue.push(MiddleClicks())
-    application {
+    application(exitProcessOnExit = false) {
         val scope = rememberCoroutineScope()
         val desk = remember { Desk(graph, scope, saved) }
         val state = rememberWindowState(if (saved.value.isMaximized) WindowPlacement.Maximized else WindowPlacement.Floating, size = DpSize(saved.value.width.dp, saved.value.height.dp))
@@ -93,7 +107,7 @@ fun main() {
                     exitApplication()
                 }
             },
-            state, title = device.text(R.string.app_name), onPreviewKeyEvent = desk::onKey,
+            state, title = device.text(R.string.app_name), icon = rememberVectorPainter(LOGO), onPreviewKeyEvent = desk::onKey,
             onKeyEvent = { e ->
                 if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) { if (desk.carry.what != null) { desk.carry.letGo(); true } else device.goBack() }
                 // Only a typed letter that no text box took gets here.
@@ -106,4 +120,5 @@ fun main() {
             DeskView(desk)
         }
     }
+    end()
 }

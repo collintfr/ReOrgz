@@ -260,7 +260,7 @@ fun ThoughtyScreen() {
 }
 
 @Composable
-private fun Welcome(modifier: Modifier, words: Int, content: @Composable () -> Unit) = Column(modifier, Arrangement.spacedBy(12.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
+internal fun Welcome(modifier: Modifier, words: Int, content: @Composable () -> Unit) = Column(modifier, Arrangement.spacedBy(12.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
     Icon(Icons.Default.AutoAwesome, null, Modifier.size(40.dp), LocalMarks.current.thoughty)
     Text(stringResource(words), Modifier.padding(horizontal = 24.dp, vertical = 8.dp), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium)
     content()

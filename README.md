@@ -1,6 +1,6 @@
 # ReOrgz
 
-ReOrgz is an org app for Android. It keeps your notes, tasks and alarms in plain org files
+ReOrgz is an org app for Android and Linux. It keeps your notes, tasks and alarms in plain org files
 that Emacs and other apps can open. Orgzly Revived is its main inspiration.
 
 ## What it does
@@ -23,12 +23,18 @@ that Emacs and other apps can open. Orgzly Revived is its main inspiration.
   It suggests changes, and you approve each one.
 - **Voice notes:** speak with your phone's voice typing, and Thoughty suggests notes.
 
-ReOrgz needs Android 12 or later.
+- **Desktop app:** tabs, two pages side by side, and Thoughty next to your notes.
+
+The phone app needs Android 12 or later. The desktop app needs Linux on an ordinary PC (x86-64).
 
 ## Get it
 
 Download the latest app from the [releases page](https://github.com/collintfr/ReOrgz/releases).
 After that, ReOrgz checks for updates every day and offers to install them.
+
+On Linux, start the desktop app with [Nix](https://nixos.org/download/). See [Desktop app](docs/DESKTOP.md) to keep it in your app menu.
+
+    nix run github:collintfr/ReOrgz#desktop
 
 ## Build it
 
@@ -45,9 +51,10 @@ To make the key that signs releases, run `nix run .#setup-key`. See
 
 - [How ReOrgz uses org files](docs/ORG_FORMAT.md)
 - [Run Thoughty on your server](docs/SERVER.md)
+- [Use ReOrgz on your computer](docs/DESKTOP.md)
 - [Decisions](docs/DECISIONS.md)
 - [Releases](docs/RELEASES.md)
-- [Check these on your phone](docs/PHONE_CHECK.md)
+- [Check these on your phone](docs/PHONE_CHECK.md) and [on your computer](docs/DESKTOP_CHECK.md)
 - [How we test](docs/TESTING.md)
 - [Words we use](docs/WORDING.md)
 - [Rules for working on ReOrgz](AGENTS.md)
