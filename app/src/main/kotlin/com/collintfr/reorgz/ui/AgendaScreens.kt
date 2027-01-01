@@ -83,8 +83,11 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material.icons.filled.CheckBox
 import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
 import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -134,42 +137,66 @@ fun AgendaScreen(capture: (Capture) -> Unit) {
     val today = LocalDate.now()
     // Groups that the user opened or closed. "Repeating" starts closed on later days.
     var turned by rememberSaveable { mutableStateOf(emptyList<String>()) }
-    val page = remember(books, search, today, settings.agendaDays, settings.comingDays, settings.agendaDone) { agendaPage(books, settings.agendaDays, today, settings.comingDays, search.takeIf { it.isNotEmpty() }, settings.agendaDone) }
+    var view by rememberSaveable { mutableStateOf(AgendaView.TODAY) }
+    val page = remember(books, view, search, today, settings.agendaDays, settings.upcomingDays, settings.agendaDone) { agendaPage(books, view, settings.agendaDays, today, settings.upcomingDays, search.takeIf { it.isNotEmpty() }, settings.agendaDone) }
     val names = DayPart.entries.associateWith { stringResource(partName(it)) }
     Page(
         stringResource(R.string.agenda), back = false, fab = { AddButton { capture(Capture()) } },
-        actions = { SyncButton(); Press(Icons.Default.Search, R.string.search) { ui.go(Place.Search()) }; Press(Icons.Default.Settings, R.string.settings) { ui.go(Place.Settings) } },
-    ) { space ->
-        LazyColumn(Modifier.fillMaxSize().padding(space)) {
-            if (missing) item { TextButton({ ui.go(Place.PickFolder) }) { Trouble(R.string.check_files) } }
-            item {
-                Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
-                    if (settings.searches.isNotEmpty()) Choice(search.isEmpty(), R.string.all) { search = "" }
-                    settings.searches.forEach { s -> Choice(search == s.query, s.name) { search = s.query } }
-                    ShowDone(settings.agendaDone) { on -> ui.graph.settings.update { it.copy(agendaDone = on) } }
+        actions = {
+            SyncButton()
+            Box {
+                var choosing by remember { mutableStateOf(false) }
+                val filters = search.isNotEmpty() || settings.agendaDone
+                Press(Icons.Default.FilterList, R.string.filter, if (filters) MaterialTheme.colorScheme.primary else Color.Unspecified) { choosing = true }
+                DropdownMenu(choosing, { choosing = false }) {
+                    Ticked(stringResource(R.string.show_done), settings.agendaDone) { ui.graph.settings.update { it.copy(agendaDone = !it.agendaDone) } }
+                    settings.searches.forEach { s -> Ticked(s.name, search == s.query) { search = if (search == s.query) "" else s.query } }
                 }
             }
-            group("coming", { stringResource(R.string.coming_up) }, page.coming, settings.comingOpen, { ui.graph.settings.update { it.copy(comingOpen = !it.comingOpen) } })
-            group("late", { stringResource(R.string.late) }, page.late, "late" !in turned, { turned = turned.turn("late") }, isLate = true)
-            page.days.forEach { (day, all) ->
-                val parts = all.groupBy { it.part }
-                if (parts.isEmpty() && day != today) return@forEach
-                stickyHeader(day.toString()) {
-                    Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.background) {
-                        Text(dayName(day, today), Modifier.padding(horizontal = 16.dp, vertical = 8.dp), if (day == today) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium)
+            Press(Icons.Default.Search, R.string.search) { ui.go(Place.Search()) }; Press(Icons.Default.Settings, R.string.settings) { ui.go(Place.Settings) }
+        },
+    ) { space ->
+        Column(Modifier.fillMaxSize().padding(space)) {
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                AgendaView.entries.forEachIndexed { i, v ->
+                    SegmentedButton(view == v, { view = v }, SegmentedButtonDefaults.itemShape(i, AgendaView.entries.size), icon = {}) { Text(stringResource(viewName(v)), maxLines = 1) }
+                }
+            }
+            LazyColumn(Modifier.fillMaxSize()) {
+                if (missing) item { TextButton({ ui.go(Place.PickFolder) }) { Trouble(R.string.check_files) } }
+                val isEmpty = page.coming.isEmpty() && page.days.all { it.items.isEmpty() }
+                if (isEmpty && view != AgendaView.TODAY) item { Hint(if (view == AgendaView.UPCOMING) R.string.no_upcoming else R.string.no_repeating, Modifier.padding(16.dp)) }
+                if (view == AgendaView.UPCOMING) group("coming", { stringResource(R.string.upcoming) }, page.coming, "coming" !in turned, { turned = turned.turn("coming") })
+                group("late", { stringResource(R.string.late) }, page.late, "late" !in turned, { turned = turned.turn("late") }, isLate = true)
+                page.days.forEach { (day, all) ->
+                    val parts = all.groupBy { it.part }
+                    if (parts.isEmpty() && (day != today || view != AgendaView.TODAY)) return@forEach
+                    stickyHeader(day.toString()) {
+                        Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.background) {
+                            Text(dayName(day, today), Modifier.padding(horizontal = 16.dp, vertical = 8.dp), if (day == today) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium)
+                        }
+                    }
+                    if (parts.isEmpty()) item { Text(stringResource(R.string.nothing_today), Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) }
+                    parts.forEach { (part, items) ->
+                        val key = "$day$part"
+                        val startsOpen = day == today || view == AgendaView.REPEATING || part != DayPart.REPEATING
+                        group(key, { names.getValue(part) }, items, startsOpen != (key in turned), { turned = turned.turn(key) })
                     }
                 }
-                if (parts.isEmpty()) item { Text(stringResource(R.string.nothing_today), Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) }
-                parts.forEach { (part, items) ->
-                    val key = "$day$part"
-                    val startsOpen = day == today || part != DayPart.REPEATING
-                    group(key, { names.getValue(part) }, items, startsOpen != (key in turned), { turned = turned.turn(key) })
-                }
+                if (view == AgendaView.REPEATING) group("coming", { stringResource(R.string.later) }, page.coming, "coming" !in turned, { turned = turned.turn("coming") })
+                item { Spacer(Modifier.height(96.dp)) }
             }
-            item { Spacer(Modifier.height(96.dp)) }
         }
     }
 }
+
+fun viewName(view: AgendaView): Int = when (view) { AgendaView.TODAY -> R.string.today; AgendaView.UPCOMING -> R.string.upcoming; AgendaView.REPEATING -> R.string.part_repeating }
+
+/** A line in a menu that is on or off. */
+@Composable
+private fun Ticked(label: String, on: Boolean, onClick: () -> Unit) = DropdownMenuItem(
+    { Text(label) }, onClick, leadingIcon = { Icon(if (on) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank, null, Modifier.size(18.dp)) },
+)
 
 /** The tick box for finished tasks. */
 @Composable

@@ -156,13 +156,25 @@ pub struct AlarmState {
     pub waiting: Vec<Ring>,
     #[serde(default)]
     pub quiet_used: bool,
+    /// When the plan was last made.
+    #[serde(default)]
+    pub changed: Option<DateTime>,
+    /// Rings that locked before the plan changed. They ring even if their notes changed or went away.
+    #[serde(default)]
+    pub locked: Vec<Ring>,
+    /// Rings that the user got a notice about.
+    #[serde(default)]
+    pub told: Vec<Ring>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "phone", derive(uniffi::Enum))]
 pub enum AlarmEvent {
-    /// Notes or settings changed. This is the new plan, for the rings after [`AlarmState::handled`].
-    Changed(Vec<Ring>),
+    /// Notes or settings changed. This is the new plan, for the rings after [`AlarmState::handled`],
+    /// and the snoozed rings that still matter.
+    Changed(Vec<Ring>, Vec<Later>),
+    /// The user doesn't want this ring. The note says so a moment later.
+    Skip(Ring),
     Tick,
     Snooze,
     Stop(Proof),
@@ -182,6 +194,14 @@ pub enum AlarmEffect {
     Notify(Ring),
     ShowMissed(Ring),
     Remove(String),
+    /// An alarm rings soon. The user can still skip it.
+    Soon(Ring),
+    RemoveSoon(Ring),
+}
+
+/// The same ring of the same note. Its settings can differ.
+fn is_same(a: &Ring, b: &Ring) -> bool {
+    a.at == b.at && a.key() == b.key()
 }
 
 fn later(now: DateTime, minutes: i32) -> DateTime {
@@ -190,19 +210,38 @@ fn later(now: DateTime, minutes: i32) -> DateTime {
 
 impl AlarmState {
     pub fn new(handled: DateTime) -> AlarmState {
-        AlarmState { handled, planned: Vec::new(), snoozed: Vec::new(), nagging: Vec::new(), ringing: None, waiting: Vec::new(), quiet_used: false }
+        AlarmState {
+            handled,
+            planned: Vec::new(),
+            snoozed: Vec::new(),
+            nagging: Vec::new(),
+            ringing: None,
+            waiting: Vec::new(),
+            quiet_used: false,
+            changed: None,
+            locked: Vec::new(),
+            told: Vec::new(),
+        }
     }
 
     pub fn step(mut self, event: AlarmEvent, now: DateTime, nag_minutes: i32, ways: &WaysOut) -> (AlarmState, Vec<AlarmEffect>) {
         match event {
-            AlarmEvent::Changed(plan) => {
+            AlarmEvent::Changed(plan, snoozed) => {
+                let locked = self.locked_rings(now);
+                let plan = keep_locked(plan, &locked, &self.planned);
                 // Stop repeating a notification for a task that is done or gone.
                 let lives = |l: &Later| plan.iter().any(|r| r.key() == l.ring.key() || r.entry_ref == l.ring.entry_ref);
                 let (live, gone): (Vec<_>, Vec<_>) = self.nagging.into_iter().partition(lives);
                 let mut effects: Vec<AlarmEffect> = gone.iter().map(|l| AlarmEffect::Remove(l.ring.key())).collect();
-                let (state, more) = AlarmState { planned: plan, nagging: live, ..self }.fire(now, nag_minutes);
+                let (state, more) = AlarmState { planned: plan, nagging: live, snoozed, locked, changed: Some(now), ..self }.fire(now, nag_minutes);
                 effects.extend(more);
                 (state, effects)
+            }
+            AlarmEvent::Skip(ring) => {
+                if !self.is_locked(&ring, now) {
+                    self.planned.retain(|r| !is_same(r, &ring));
+                }
+                self.fire(now, nag_minutes)
             }
             AlarmEvent::Tick => self.fire(now, nag_minutes),
             AlarmEvent::Snooze => match self.ringing.clone().filter(|r| r.snooze_minutes > 0) {
@@ -240,12 +279,27 @@ impl AlarmState {
         }
     }
 
+    /// The rings that the user can't get out of any more. A ring that was first planned after its
+    /// lock began doesn't count, so the user can still fix a mistake in a new alarm.
+    pub fn locked_rings(&self, now: DateTime) -> Vec<Ring> {
+        let has_locked = |r: &&Ring| r.locks.is_some_and(|at| at <= now && self.changed.is_none_or(|changed| changed < at));
+        let fresh = self.planned.iter().filter(has_locked).filter(|r| !self.locked.iter().any(|l| is_same(l, r)));
+        self.locked.iter().chain(fresh).filter(|r| r.at > now).cloned().collect()
+    }
+
+    pub fn is_locked(&self, ring: &Ring, now: DateTime) -> bool {
+        self.locked_rings(now).iter().any(|l| is_same(l, ring))
+    }
+
     /// The next times to wake up: one for alarms, one for notifications.
     pub fn next_wake(&self) -> (Option<DateTime>, Option<DateTime>) {
         let planned = self.planned.iter().filter(|r| r.at > self.handled).map(|r| (r.at, r.style));
         let snoozed = self.snoozed.iter().map(|l| (l.at, l.ring.style));
         let nagging = self.nagging.iter().map(|l| (l.at, NotifyStyle::Nag));
-        let (alarms, others): (Vec<_>, Vec<_>) = planned.chain(snoozed).chain(nagging).partition(|r| r.1 == NotifyStyle::Alarm);
+        // A notice comes before the alarm, and goes away when the alarm locks.
+        let notices = self.planned.iter().filter_map(|r| r.notice).filter(|at| *at > self.handled);
+        let quiet = notices.chain(self.told.iter().filter_map(|r| r.locks)).map(|at| (at, NotifyStyle::Silent));
+        let (alarms, others): (Vec<_>, Vec<_>) = planned.chain(snoozed).chain(nagging).chain(quiet).partition(|r| r.1 == NotifyStyle::Alarm);
         let first = |rings: Vec<(DateTime, NotifyStyle)>| rings.into_iter().map(|r| r.0).min();
         (first(alarms), first(others))
     }
@@ -263,6 +317,14 @@ impl AlarmState {
         let (alarms, notes): (Vec<_>, Vec<_>) = fresh.chain(woken).partition(|d| d.0.style == NotifyStyle::Alarm);
         let (on_time, missed): (Vec<_>, Vec<_>) = alarms.into_iter().partition(|d| d.1.plus_minutes(LATEST_RING_MINUTES).is_none_or(|end| end >= now));
         let mut effects: Vec<AlarmEffect> = missed.into_iter().map(|d| AlarmEffect::ShowMissed(d.0.clone())).collect();
+
+        let can_skip = |r: &Ring| r.at > now && r.locks.is_none_or(|at| at > now) && self.planned.iter().any(|p| is_same(p, r));
+        let (mut told, over): (Vec<Ring>, Vec<Ring>) = self.told.iter().cloned().partition(can_skip);
+        effects.extend(over.into_iter().map(AlarmEffect::RemoveSoon));
+        let soon = self.planned.iter().filter(|r| r.notice.is_some_and(|at| at > self.handled && at <= now));
+        let soon: Vec<Ring> = soon.filter(|r| can_skip(r) && !told.iter().any(|t| is_same(t, r))).cloned().collect();
+        effects.extend(soon.iter().cloned().map(AlarmEffect::Soon));
+        told.extend(soon);
 
         let nags = || self.nagging.iter().filter(|l| l.at <= now).map(|l| &l.ring);
         // Of the rings that share a key, only the first counts.
@@ -287,9 +349,21 @@ impl AlarmState {
             waiting: queue,
             planned: self.planned.into_iter().filter(|r| r.at > now).collect(),
             snoozed: self.snoozed.into_iter().filter(|l| l.at > now).collect(),
+            changed: self.changed,
+            locked: self.locked.into_iter().filter(|r| r.at > now).collect(),
+            told,
         };
         (state, effects)
     }
+}
+
+/// Puts the locked rings back in a new plan, as they were when they locked.
+fn keep_locked(plan: Vec<Ring>, locked: &[Ring], old: &[Ring]) -> Vec<Ring> {
+    let has = |rings: &[Ring], ring: &Ring| rings.iter().any(|r| is_same(r, ring));
+    // A new name or place makes the same alarm look like a new one.
+    let was_renamed = |r: &Ring| !has(old, r) && locked.iter().any(|l| l.at == r.at && r.style == l.style && !has(&plan, l));
+    let others = plan.iter().filter(|r| !has(locked, r) && !was_renamed(r));
+    others.chain(locked).cloned().sorted_by_key(|r| r.at).collect()
 }
 
 /// Takes out the first ring, if there is one.

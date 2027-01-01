@@ -40,6 +40,10 @@ pub const DELETE: i32 = 0xC62828;
 pub const ON_DELETE: i32 = 0xFFFFFF;
 pub const ARCHIVE: i32 = 0xFACC15;
 pub const ON_ARCHIVE: i32 = 0x241A00;
+/// Behind a chat that needs the user, the glow around its raised hand, and the cross that deletes a chat.
+pub const NEEDS_BACK: Shade = Shade::new(0x332C12, 0xFFF6D6);
+pub const GLOW: Shade = Shade::new(0xFACC15, 0xFFD54A);
+pub const CROSS: Shade = Shade::new(0xE39A9A, 0xB85C5C);
 /// Behind a selected note, and behind the notes under it, which move along.
 pub const SELECTED: Shade = Shade::new(0x333333, 0xE4E4E4);
 pub const ALONGSIDE: Shade = Shade::new(0x1D1D1D, 0xF2F2F2);

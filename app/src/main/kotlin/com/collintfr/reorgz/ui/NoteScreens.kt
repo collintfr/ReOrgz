@@ -434,6 +434,11 @@ fun NoteScreen(ref: EntryRef) {
                 }
             })
         }
+        if (ORG.alarm in e.tags) {
+            val reminders = ui.graph.settings.flow.collectAsState().value.reminders
+            val now = rememberNow()
+            remember(found.notebook, reminders, now) { alarmList(listOf(found.notebook), now, reminders) }.firstOrNull { it.ref == ref }?.let { AlarmChoices(it, now) }
+        }
         e.repeatUntil?.let { Hint(stringResource(R.string.repeats_until, shortDay(it))) }
         if (!editing) {
             HorizontalDivider(Modifier.padding(vertical = 8.dp))

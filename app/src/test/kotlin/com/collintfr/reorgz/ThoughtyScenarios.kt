@@ -2,6 +2,9 @@ package com.collintfr.reorgz
 
 import android.app.NotificationManager
 import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -24,6 +27,7 @@ class ThoughtyScenarios : Scenario() {
     private fun call(id: String, name: String, arguments: String, i: Int = 0) = """{"index":$i,"id":"$id","type":"function","function":{"name":"$name","arguments":${JsonPrimitive(arguments)}}}"""
     private fun add(id: String, i: Int, title: String) = call(id, "create_entry", """{"notebook":"home.org","title":"$title","state":"TODO"}""", i)
     private fun say(text: String) { type("Ask Thoughty", text); tapIcon("Send") }
+    private fun showsHand() = screen.onAllNodesWithContentDescription("Needs you", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     private fun notices() = shadowOf(context.getSystemService(NotificationManager::class.java)).allNotifications.map { shadowOf(it).contentText?.toString() }
 
     /** Starts the user's server, and opens the app with a connection to it. */
@@ -128,8 +132,9 @@ class ThoughtyScenarios : Scenario() {
 
         screen.runOnIdle { ui.root(Place.Thoughty) }
         tapIcon("Past chats")
-        see("Email: School")
-        tap("1 thing waits for you")
+        see("Needs you")
+        picture("chat-needs-you")
+        screen.onNodeWithText("Email: School, 1 to decide").performClick()
         see("New draft")
         // The chat shows what the server did.
         scrollTo("Looked in 2 places")
@@ -192,9 +197,13 @@ class ThoughtyScenarios : Scenario() {
             see("Hi again.")
             tapIcon("Past chats")
             see("Today")
+            // You give the first chat a better name.
+            // The test can't open a dialog with a text field, so it sends the new name itself.
+            runBlocking { graph.thoughty.act(Act.RenameChat(state.chats.single { it.title == "Wake me at 7" }.id, "Weekday alarm")) }
+            see("Weekday alarm")
             picture("chat-list")
-            tap("Wake me at 7")
-            until("The first chat isn't open") { chatTitle(state.chat) == "Wake me at 7" && state.chats.size == 2 }
+            tap("Weekday alarm")
+            until("The first chat isn't open") { chatTitle(state.chat) == "Weekday alarm" && state.chats.size == 2 }
             see("Canceled: Wake up")
 
             // The first chat goes on, and "Try again" asks the same thing once more.
@@ -233,11 +242,25 @@ class ThoughtyScenarios : Scenario() {
         say("Plan my day each morning")
         see("New scheduled task")
         see("Here it is.")
+        // The chat on the screen sends no notification. Once you leave it, a new need does, and it goes when you decide.
+        assertTrue(notices().none { it == "1 suggestion waits for you." }, "${notices()}")
+        assertTrue(showsHand())
         picture("task-card")
         assertTrue(state.tasks.isEmpty())
         tap("Approve")
         until("The task isn't saved") { state.tasks.singleOrNull()?.name == "Morning plan" }
         repeat(2) { heard() }
+        screen.runOnIdle { ui.root(Place.Agenda) }
+        until("The chat is still open") { screen.waitForIdle(); graph.thoughty.watching == null }
+        says("", add("n", 0, "Buy milk"))
+        says("Look at the card.")
+        runBlocking { graph.thoughty.act(Act.Say("I need milk")) }
+        until("No notification: ${notices()}") { "1 suggestion waits for you." in notices() }
+        assertTrue(showsHand())
+        runBlocking { graph.thoughty.act(Act.Reject(state.chat.openCards.single().id, "")) }
+        until("The notification stays") { "1 suggestion waits for you." !in notices() && !showsHand() }
+        repeat(2) { heard() }
+        screen.runOnIdle { ui.root(Place.Thoughty) }
 
         tapIcon("Past chats")
         tap("Scheduled tasks")

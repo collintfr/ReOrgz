@@ -46,7 +46,7 @@ import com.collintfr.reorgz.data.*
 /** ReOrgz's own colors for the screen now. See [Fixed] for what each one means. */
 data class Marks(
     val dark: Boolean, val todo: Color, val otherState: Color, val done: Color, val late: Color, val thoughty: Color, val fresh: Color,
-    val lateBack: Color, val lateRow: Color, val selected: Color, val alongside: Color, val delete: Color, val onDelete: Color, val archive: Color, val onArchive: Color,
+    val lateBack: Color, val lateRow: Color, val needsBack: Color, val glow: Color, val cross: Color, val selected: Color, val alongside: Color, val delete: Color, val onDelete: Color, val archive: Color, val onArchive: Color,
 )
 
 val LocalMarks = staticCompositionLocalOf<Marks> { error("No colors") }
@@ -60,7 +60,7 @@ fun Shade.color(dark: Boolean) = full(on(dark))
 fun marks(dark: Boolean, phone: Color): Marks = with(FIXED) {
     Marks(
         dark, todo.color(dark), otherState.color(dark), done.color(dark), late.color(dark), thoughtyShade(phone.toArgb() and 0xFFFFFF).color(dark), fresh.color(dark),
-        lateBack.color(dark), lateRow.color(dark), selected.color(dark), alongside.color(dark), full(delete), full(onDelete), full(archive), full(onArchive),
+        lateBack.color(dark), lateRow.color(dark), needsBack.color(dark), glow.color(dark), cross.color(dark), selected.color(dark), alongside.color(dark), full(delete), full(onDelete), full(archive), full(onArchive),
     )
 }
 

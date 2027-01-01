@@ -41,15 +41,15 @@ data class SyncthingSettings(val on: Boolean = false, val url: String = "https:/
 
 /** How one widget looks. The calendar uses only [showDone]. [rows] 0 means as many as fit. */
 @Serializable
-data class WidgetLook(val days: Int = 7, val rows: Int = 0, val textSize: Int = 14, val search: String = "", val showBackground: Boolean = true, val showDone: Boolean = false)
+data class WidgetLook(val days: Int = 7, val rows: Int = 0, val textSize: Int = 14, val search: String = "", val showBackground: Boolean = true, val showDone: Boolean = false, val view: SavedAgendaView = AgendaView.TODAY)
 
 @Serializable
 data class AppSettings(
     val folder: String = "", val ready: Boolean = false,
     val theme: ThemeMode = ThemeMode.SYSTEM, val phoneColors: Boolean = true, val pureBlack: Boolean = true,
     val inbox: String = "inbox.org", val agendaDays: Int = 7,
-    /** How many days ahead "Coming up" looks. 0 hides it. */
-    val comingDays: Int = 14, val comingOpen: Boolean = true, val showText: Boolean = true,
+    /** How many days ahead "Upcoming" looks. */
+    val comingDays: Int = 14, val showText: Boolean = true,
     val agendaDone: Boolean = false, val calendarDone: Boolean = false,
     val weekStartsMonday: Boolean = true,
     val reminders: SavedReminders = defaultReminders(),
@@ -67,6 +67,9 @@ data class AppSettings(
     val coming: List<SavedSentReminder> = emptyList(),
     val tasks: List<SavedTask> = emptyList(),
 ) {
+    /** Before it was a view of its own, 0 hid this group. */
+    val upcomingDays: Int get() = if (comingDays == 0) 14 else comingDays
+
     /** True if the user turned on a way to sync. */
     val syncs: Boolean get() = webDav.on || git.on || syncthing.on
 

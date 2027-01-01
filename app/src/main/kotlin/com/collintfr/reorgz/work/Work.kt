@@ -3,6 +3,7 @@ package com.collintfr.reorgz.work
 import com.collintfr.orgzly.*
 import com.collintfr.reorgz.core.*
 import com.collintfr.reorgz.data.*
+import com.collintfr.reorgz.ui.HAND
 import androidx.work.NetworkType
 import androidx.work.Constraints
 import android.app.AlarmManager
@@ -103,10 +104,15 @@ class Timers(private val context: Context, private val graph: Graph) {
     fun tell(now: LocalDateTime = LocalDateTime.now()) {
         val news = graph.thoughty.news(now)
         news?.reminders?.forEach { Notifications.thoughty(context, it.text, null, id = it.hashCode()) }
-        news?.chats?.forEach { c ->
-            val isReview = c.kind == ChatKind.REVIEW
-            val words = if (isReview) context.resources.getQuantityString(R.plurals.review_ready, c.waiting, c.waiting) else if (c.failed) context.getString(R.string.task_failed) else c.words.ifEmpty { context.getString(R.string.task_done) }
-            Notifications.thoughty(context, words, c.id, id = c.id.hashCode(), title = if (isReview) context.getString(R.string.thoughty) else c.title)
+        news?.over?.forEach { Notifications.thoughtyDone(context, it) }
+        news?.chats?.filter { it.id != graph.thoughty.watching }?.forEach { c ->
+            val count = when (c.kind) { ChatKind.REVIEW -> R.plurals.review_ready; ChatKind.USER -> R.plurals.chat_ready; else -> null }
+            val words = when {
+                c.failed -> context.getString(if (c.kind == ChatKind.TASK) R.string.task_failed else R.string.chat_failed)
+                count != null -> context.resources.getQuantityString(count, c.waiting, c.waiting)
+                else -> c.words.ifEmpty { context.getString(R.string.task_done) }
+            }
+            Notifications.thoughty(context, words, c.id, id = c.id.hashCode(), title = if (c.need.isEmpty()) c.title else "$HAND ${c.title}")
         }
         nextLook = news?.next
         arm(now)

@@ -15,6 +15,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
@@ -35,7 +36,6 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -49,7 +49,6 @@ import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -91,22 +90,33 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.collintfr.orgzly.*
 import com.collintfr.reorgz.R
+import com.collintfr.reorgz.alarm.Notifications
 import com.collintfr.reorgz.core.*
 import com.collintfr.reorgz.data.*
 import com.collintfr.reorgz.data.Secrets
@@ -115,6 +125,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 
 /** A message on its way, and the chat that it comes after. */
@@ -132,6 +143,7 @@ fun ThoughtyScreen() {
     val typing by ui.graph.thoughty.typing.collectAsState()
     val settings by ui.graph.settings.flow.collectAsState()
     val drawer = rememberDrawerState(DrawerValue.Closed)
+    var renaming by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var text by rememberSaveable { mutableStateOf("") }
     var editing by rememberSaveable { mutableStateOf(false) }
@@ -173,11 +185,23 @@ fun ThoughtyScreen() {
     val end = listOf(hello, sending != null, failed).count { it } + turns.size - 1
     LaunchedEffect(list) { snapshotFlow { list.isScrollInProgress }.collect { moving -> if (!moving) follow = !list.canScrollForward } }
     LaunchedEffect(ui.typeNow) { if (ui.typeNow) { ui.typeNow = false; if (ready) type() } }
+    // The user sees this chat, so it needs no notification.
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(chat.id) {
+        owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            ui.graph.thoughty.watching = chat.id
+            Notifications.thoughtyDone(ui.context, chat.id)
+            try { awaitCancellation() } finally { if (ui.graph.thoughty.watching == chat.id) ui.graph.thoughty.watching = null }
+        }
+    }
+    if (renaming) RenameChat(chat.id, chatTitle(chat)) { renaming = false }
     BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
 
     ModalNavigationDrawer({ PastChats(chat.id, ::newChat, { scope.launch { drawer.snapTo(DrawerValue.Closed); ui.go(Place.Tasks) } }) { id -> editing = false; follow = true; ui.act(Act.OpenChat(id)); scope.launch { drawer.close() } } }, drawerState = drawer) {
         Page(
-            if (chat.kind == ChatKind.TASK || chat.kind == ChatKind.MAIL) chat.name else stringResource(when (chat.kind) { ChatKind.USER -> R.string.thoughty; ChatKind.REVIEW -> R.string.review_chat; else -> R.string.reminder_chat }), lead = { Press(Icons.Default.Menu, R.string.past_chats) { keyboard?.hide(); scope.launch { drawer.open() } } },
+            if (chat.kind == ChatKind.SCHEDULED && chat.topic.isEmpty()) stringResource(R.string.reminder_chat) else if (chat.kind == ChatKind.USER && chat.topic.isEmpty()) stringResource(R.string.thoughty) else chatTitle(chat),
+            onTitle = if (ready && chat.id.isNotEmpty()) ({ renaming = true }) else null,
+            lead = { Press(Icons.Default.Menu, R.string.past_chats) { keyboard?.hide(); scope.launch { drawer.open() } } },
             actions = {
                 if (turns.isNotEmpty()) Press(Icons.Default.EditNote, R.string.new_chat) { newChat() }
                 Press(Icons.Default.Settings, R.string.thoughty_settings) { ui.go(Place.ThoughtySetup) }
@@ -419,6 +443,7 @@ private fun stepText(s: Step, done: Boolean): String = when (s.look) {
     Look.SEARCH -> stringResource(if (done) R.string.did_search else R.string.doing_search, s.what)
     Look.AGENDA -> stringResource(if (done) R.string.did_agenda else R.string.doing_agenda)
     Look.STOPS -> stringResource(if (done) R.string.did_stops else R.string.doing_stops)
+    Look.TIME -> stringResource(if (done) R.string.did_time else R.string.doing_time)
     Look.CALENDARS -> stringResource(if (done) R.string.did_calendars else R.string.doing_calendars)
     Look.MAIL -> stringResource(if (done) R.string.did_mail else R.string.doing_mail, s.what)
     Look.INBOX -> stringResource(if (done) R.string.did_inbox else R.string.doing_inbox)
@@ -427,63 +452,105 @@ private fun stepText(s: Step, done: Boolean): String = when (s.look) {
     Look.HELP -> stringResource(if (done) R.string.did_help else R.string.doing_help)
 }
 
-/** The panel with every chat. */
+/** The sign for a chat that needs the user. It means the same in the list, on the tab and in a notification. */
+const val HAND = "✋"
+private const val CHATS_AT_FIRST = 5
+private const val CHATS_MORE = 20
+
+/** The raised hand in a soft glow. */
 @Composable
-private fun PastChats(now: String, onNew: () -> Unit, onTasks: () -> Unit, onOpen: (String) -> Unit) = ModalDrawerSheet(Modifier.width(310.dp), drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+fun Hand(size: Dp = 20.dp) {
+    val (glow, label) = LocalMarks.current.glow to stringResource(R.string.needs_you)
+    Text(
+        HAND, Modifier.semantics { contentDescription = label }.drawBehind {
+            val reach = this.size.maxDimension * 0.95f
+            drawCircle(Brush.radialGradient(listOf(glow.copy(alpha = 0.75f), glow.copy(alpha = 0.3f), Color.Transparent), center, reach), reach)
+        }, fontSize = with(LocalDensity.current) { size.toSp() },
+    )
+}
+
+@Composable
+private fun RenameChat(id: String, name: String, onClose: () -> Unit) {
+    val ui = LocalUi.current
+    AskText(R.string.rename_chat, R.string.chat_name, name, R.string.rename, onClose) { ui.act(Act.RenameChat(id, it)) }
+}
+
+/** One chat in the list. A long press opens the menu. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ChatRow(c: PastChat, isOpen: Boolean, showsTime: Boolean, onOpen: () -> Unit, onRename: () -> Unit, onDelete: () -> Unit) = Box(Modifier.padding(vertical = 2.dp)) {
+    val marks = LocalMarks.current
+    val needsYou = c.need.isNotEmpty()
+    var menu by remember { mutableStateOf(false) }
+    val back = if (needsYou) marks.needsBack else if (isOpen) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
+    val edge = if (needsYou) BorderStroke(if (isOpen) 2.dp else 1.dp, marks.glow.copy(alpha = if (isOpen) 0.9f else 0.45f)) else null
+    Surface(Modifier.fillMaxWidth(), RoundedCornerShape(16.dp), back, MaterialTheme.colorScheme.onSurface, border = edge) {
+        Row(
+            Modifier.combinedClickable(onLongClickLabel = stringResource(R.string.more_actions), onLongClick = { menu = true }, onClick = onOpen).padding(start = 14.dp, top = 4.dp, bottom = 4.dp, end = 2.dp).semantics { selected = isOpen },
+            Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
+        ) {
+            if (needsYou) Hand()
+            Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+                Text(c.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+                val about = listOfNotNull(
+                    if (c.kind == ChatKind.MAIL && c.waiting > 0) null /* The title says it. */ else if (c.waiting > 0) pluralStringResource(R.plurals.review_waiting, c.waiting, c.waiting) else if (c.failed) stringResource(R.string.try_again) else null,
+                    c.last?.takeIf { showsTime }?.let { shortTime(it) },
+                )
+                if (about.isNotEmpty()) Hint(about.joinToString(" · "))
+            }
+            IconButton(onDelete) { Icon(Icons.Default.Close, stringResource(R.string.delete_chat), Modifier.size(18.dp), marks.cross) }
+        }
+    }
+    Menu(menu, { menu = false }) {
+        Item(R.string.rename_chat, onRename)
+        Item(R.string.delete_chat, onDelete)
+    }
+}
+
+/** The panel with every chat. The ones that need the user come first. */
+@Composable
+private fun PastChats(now: String, onNew: () -> Unit, onTasks: () -> Unit, onOpen: (String) -> Unit) = ModalDrawerSheet(Modifier.fillMaxWidth(0.94f), drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
     val ui = LocalUi.current
     val link by ui.graph.thoughty.data.collectAsState()
     val chats = link.state.chats
     var deleting by remember { mutableStateOf<PastChat?>(null) }
+    var renaming by remember { mutableStateOf<PastChat?>(null) }
     var canceling by remember { mutableStateOf<SentReminder?>(null) }
     deleting?.let { c -> Ask(stringResource(R.string.delete_chat_title), stringResource(R.string.delete_chat_text), R.string.delete, { deleting = null }) { ui.act(Act.DeleteChat(c.id)) } }
+    renaming?.let { c -> RenameChat(c.id, c.title) { renaming = null } }
     canceling?.let { r -> Ask(stringResource(R.string.cancel_reminder_title), r.text, R.string.cancel_reminder, { canceling = null }) { ui.act(Act.CancelReminder(r)) } }
     val today = LocalDate.now()
     val coming = link.state.coming.sortedBy { it.at }
     val groups = chats.groupBy { c ->
-        when (c.kind) {
+        if (c.need.isNotEmpty()) R.string.needs_you else when (c.kind) {
             ChatKind.SCHEDULED, ChatKind.TASK -> R.string.scheduled_chats
             ChatKind.REVIEW -> R.string.review_chats
             ChatKind.MAIL -> R.string.mail_chats
             ChatKind.USER -> c.last?.toLocalDate().let { d -> if (d == today) R.string.today else if (d != null && d > today.minusDays(7)) R.string.this_week else R.string.older }
         }
     }
-    // The sections that Thoughty fills start short, so the user's own chats stay in view.
-    val filled = listOf(R.string.scheduled_chats, R.string.mail_chats, R.string.review_chats)
-    var all by remember { mutableStateOf(emptySet<Int>()) }
+    var shown by remember { mutableStateOf(emptyMap<Int, Int>()) }
     LazyColumn(Modifier.padding(horizontal = 12.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
         item { NavigationDrawerItem({ Text(stringResource(R.string.new_chat)) }, false, onNew, icon = { Icon(Icons.Default.EditNote, null, tint = LocalMarks.current.thoughty) }) }
         item { NavigationDrawerItem({ Text(stringResource(R.string.scheduled_tasks)) }, false, onTasks, icon = { Icon(Icons.Default.Schedule, null) }) }
         if (chats.isEmpty() && coming.isEmpty()) item { Hint(R.string.no_chats, Modifier.padding(16.dp)) }
-        (filled + listOf(R.string.today, R.string.this_week, R.string.older)).forEach { g ->
+        listOf(R.string.needs_you, R.string.today, R.string.this_week, R.string.scheduled_chats, R.string.mail_chats, R.string.review_chats, R.string.older).forEach { g ->
             val every = groups[g].orEmpty()
-            val part = if (g in all || g !in filled) every else every.take(3)
+            val part = every.take(shown[g] ?: CHATS_AT_FIRST)
             val next = if (g == R.string.scheduled_chats) coming else emptyList()
             if (every.isEmpty() && next.isEmpty()) return@forEach
-            item { Text(stringResource(g), Modifier.padding(start = 16.dp, top = 18.dp, bottom = 6.dp), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge) }
+            item { Text(stringResource(g), Modifier.padding(start = 14.dp, top = 18.dp, bottom = 6.dp), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge) }
             items(next.size, { "next-$g-$it" }) { i ->
-                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(next[i].text, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+                        Text(next[i].text, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
                         Hint(stringResource(R.string.reminds_at, shortTime(next[i].at)))
                     }
-                    SmallPress(Icons.Default.Close, R.string.cancel_reminder) { canceling = next[i] }
+                    IconButton({ canceling = next[i] }) { Icon(Icons.Default.Close, stringResource(R.string.cancel_reminder), Modifier.size(18.dp), LocalMarks.current.cross) }
                 }
             }
-            items(part.size, { part[it].id }) { i ->
-                val c = part[i]
-                NavigationDrawerItem(
-                    {
-                        Column {
-                            val byTime = c.kind == ChatKind.REVIEW
-                            Text(if (byTime && c.last != null) shortTime(c.last) else c.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (c.kind != ChatKind.USER && c.waiting > 0) Hint(pluralStringResource(R.plurals.review_waiting, c.waiting, c.waiting))
-                            if (!byTime && g != R.string.today) c.last?.let { Hint(if (c.kind == ChatKind.USER) shortDay(it.toLocalDate()) else shortTime(it)) }
-                        }
-                    }, c.id == now, { onOpen(c.id) },
-                    badge = { SmallPress(Icons.Default.Delete, R.string.delete_chat) { deleting = c } },
-                )
-            }
-            if (part.size < every.size) item { TextButton({ all = all + g }, Modifier.padding(start = 4.dp)) { Text(pluralStringResource(R.plurals.more_chats, every.size - part.size, every.size - part.size)) } }
+            items(part.size, { part[it].id }) { i -> part[i].let { c -> ChatRow(c, c.id == now, g != R.string.today, { onOpen(c.id) }, { renaming = c }) { deleting = c } } }
+            if (part.size < every.size) item { TextButton({ shown = shown + (g to part.size + CHATS_MORE) }, Modifier.padding(start = 2.dp)) { Text(stringResource(R.string.show_more)) } }
         }
     }
 }

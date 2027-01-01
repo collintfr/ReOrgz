@@ -120,7 +120,7 @@ class Graph(private val app: ReOrgzApp, box: Box) {
     val speech = Speech(http)
     val thoughty = Thoughty(
         http, settings, secrets, store("thoughty.json", LinkData()), notes, syncer, syncData, scope,
-        { Phone(alarms.flow.value.codes.map { it.name }, alarms.flow.value.items.map { it.name }, settings.value.reminders) }, git::forget, { timers.tell() },
+        { Phone(alarms.flow.value.codes.map { it.name }, alarms.flow.value.items.map { it.name }, settings.value.reminders, java.time.ZoneId.systemDefault().id) }, git::forget, { timers.tell() },
     )
     val timers = Timers(app, this)
     private val diskChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -168,8 +168,8 @@ class Graph(private val app: ReOrgzApp, box: Box) {
         watch()
     }
 
-    /** Marks tasks done that the user finished on the alarm screen. */
-    suspend fun applyFinished() = alarms.takeFinished().forEach { try { actions.finish(it.ref, it.at) } catch (_: LockedNotebook) { } }
+    /** Marks tasks done that the user finished on the alarm screen or in a notification, and writes down the rings to skip. */
+    suspend fun applyFinished() = alarms.takeFinished().forEach { try { if (it.skip != null) actions.skipRing(it.ref, it.skip) else actions.finish(it.ref, it.at) } catch (_: LockedNotebook) { } }
 
     /** Uses a new folder. Sync starts fresh, so that a different folder never looks like deleted notebooks. */
     suspend fun useFolder(address: String) = syncer.pause {

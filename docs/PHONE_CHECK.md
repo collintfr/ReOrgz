@@ -24,3 +24,10 @@ No test here can check these. Use a **copy** of your org files until you trust t
 13. **Email:** add each account on the server. Open **Settings > Services**, and sign in to each one. Send yourself an email that asks a question, and
    press **Check email now**. Look for the answer in the drafts folder of that account. Check that
    the email is still unread and that nothing was sent.
+14. **Skip and lock:** set an alarm that repeats each day. Press **Skip next ring**, and check that it rings the day after.
+   Then give an alarm a lock of 1 hour that starts soon. Once the lock starts, try to skip it and to delete its note.
+   Check that it still rings.
+15. **Raised hand:** ask Thoughty for a change, and leave the app at once. Check that a notification comes, and that it
+   goes away after you decide.
+16. **Time zone:** change the time zone in your phone's settings, open the app, and ask Thoughty what time it is. Ask for
+   an event at "15:00 GMT", and check the time on the card.

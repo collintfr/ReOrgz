@@ -18,6 +18,8 @@ one thing has the same name on every screen.
 | Archive | A file next to the notebook that holds finished notes |
 | Alarm | Rings over the lock screen until you stop it |
 | Reminder | A notification |
+| Skip | Turn off only the next ring of an alarm |
+| Lock | The time before an alarm when nothing can turn it off |
 | Way to sync | Syncthing, WebDAV or Git |
 | Calendar link | An address that gives the events of a calendar. Others call it ICS, iCal or webcal. |
 | Email account | A mailbox that your server can read, with a name that you choose |
@@ -27,13 +29,17 @@ one thing has the same name on every screen.
 | Follow-up | A task to check later that somebody answered |
 | Thoughty | The agent. Never "the AI" or "the assistant". |
 | Thoughty's Brain | The notebook where Thoughty keeps people and facts about your life |
+| Always in mind | The part of Thoughty's Brain that is in every chat |
+| Memory | Something in Thoughty's Brain that it looks up only when it needs it |
 | Suggestion | A change that Thoughty wants to make. You approve or reject it. |
 | Review | A regular look over your notes by Thoughty |
 | Card | The box that shows a suggestion or a question |
-| Coming up | Tasks due later, at the top of the agenda |
+| View | One of the three pages of the agenda: Today, Upcoming or Repeating |
+| Upcoming | Tasks due later |
 | Late | One-time tasks from before today |
 | Repeating | Tasks with a repeat |
 | Chat | One conversation with Thoughty |
+| Needs you ✋ | A chat with open cards, or one that Thoughty couldn't finish |
 
 ## Words we avoid
 

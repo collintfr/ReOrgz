@@ -83,6 +83,7 @@ class PlanningScenarios : Scenario() {
             screen.runOnIdle { ui.root(place) }
             see("Paint the fence")
             assertTrue(!sees("Buy a brush"), "$place")
+            if (place == Place.Agenda) tapIcon("Choose what to show")
             tap("Show done")
             see("Buy a brush")
             tap("Show done")
@@ -182,6 +183,14 @@ class PlanningScenarios : Scenario() {
         until("The alarm still rings") { manager.nextAlarmClock.triggerTime > first }
         tapIcon("Alarm for Wake up")
         until("The alarm is still off") { "ALARM_OFF" !in file() && manager.nextAlarmClock.triggerTime == first }
+        // You finished early, so skip only the next ring.
+        tap("Leave for the train")
+        tap("Skip next ring")
+        until("The file doesn't name the skipped ring") { ":ALARM_SKIP: ${soon.toLocalDate().plusDays(3)}T06:15" in file("work.org") }
+        see("Skips")
+        picture("alarm-skipped")
+        tap("Ring again")
+        until("The alarm is still skipped") { "ALARM_SKIP" !in file("work.org") }
         tap("Wake up")
         see("Open note")
         picture("alarm-menu", sheet = true)
@@ -328,7 +337,7 @@ class PlanningScenarios : Scenario() {
         val book = graph.notes.notebooks.value
         // The app also plans by itself. It must not do so between the two halves of this.
         synchronized(graph.alarms) {
-            graph.alarms.send(AlarmEvent.Changed(alarmPlan(book, at.minusMinutes(1), graph.settings.value.reminders).map { it.copy(at = graph.alarms.data.state.handled.plusNanos(1)) }))
+            graph.alarms.send(AlarmEvent.Changed(alarmPlan(book, at.minusMinutes(1), graph.settings.value.reminders).map { it.copy(at = graph.alarms.data.state.handled.plusNanos(1)) }, emptyList()))
         }
         val ring = assertNotNull(graph.alarms.data.state.ringing)
         assertEquals("Wake up", ring.ref.title)

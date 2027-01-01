@@ -106,9 +106,9 @@ fun SettingsScreen() {
 
         Heading(R.string.agenda)
         Stepper(s.agendaDays, 1..60, pluralStringResource(R.plurals.days, s.agendaDays, s.agendaDays)) { v -> change { it.copy(agendaDays = v) } }
-        Label(R.string.coming_up)
-        Hint(R.string.coming_hint)
-        Stepper(s.comingDays, 0..90, if (s.comingDays == 0) stringResource(R.string.off) else pluralStringResource(R.plurals.days, s.comingDays, s.comingDays)) { v -> change { it.copy(comingDays = v) } }
+        Label(R.string.upcoming)
+        Hint(R.string.upcoming_hint)
+        Stepper(s.upcomingDays, 1..90, pluralStringResource(R.plurals.days, s.upcomingDays, s.upcomingDays)) { v -> change { it.copy(comingDays = v) } }
         Toggle(R.string.show_text, s.showText, R.string.show_text_hint) { v -> change { it.copy(showText = v) } }
         Toggle(R.string.week_monday, s.weekStartsMonday) { v -> change { it.copy(weekStartsMonday = v) } }
 
@@ -192,6 +192,7 @@ fun ReminderScreen() {
         s.summary?.let { at -> Offer(time(at)) { picking = "summary" } }
 
         Heading(R.string.alarms)
+        Toggle(R.string.early_notice, s.earlyNotice, R.string.early_notice_hint) { v -> change { it.copy(earlyNotice = v) } }
         Label(R.string.sound)
         SoundPicker(s.sound) { v -> change { it.copy(sound = v) } }
         Label(R.string.snooze)

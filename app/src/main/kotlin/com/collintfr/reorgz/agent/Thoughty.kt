@@ -77,6 +77,8 @@ class Thoughty(
     val typing: StateFlow<Typing> get() = partial
     /** Why the phone can't reach the server now, or null if it can. */
     val problem: StateFlow<LinkFailure?> get() = failure
+    /** The chat on the screen now, so that the phone sends no notification about it. */
+    @Volatile var watching: String? = null
     val isOn: Boolean get() = settings.value.server.isNotBlank()
 
     private fun request(path: String, address: String = settings.value.server, token: String = secrets[Secrets.SERVER]): Request.Builder {

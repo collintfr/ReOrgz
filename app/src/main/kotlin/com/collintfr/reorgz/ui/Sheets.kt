@@ -40,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -305,6 +306,7 @@ fun AlarmSheet(entry: Entry, onClose: () -> Unit, onSave: ((Entry) -> Entry) -> 
     var sound by remember { mutableStateOf(entry.property(ORG.alarmSound) ?: defaults.sound) }
     var snooze by remember { mutableStateOf(entry.property(ORG.alarmSnooze)?.toIntOrNull() ?: defaults.snoozeMinutes) }
     var days by remember { mutableStateOf(parseDays(entry.property(ORG.alarmDays))) }
+    var lock by remember { mutableIntStateOf(lockMinutes(entry)) }
 
     Sheet(stringResource(R.string.set_alarm), onClose) {
         if (stamps.isEmpty()) Trouble(R.string.alarm_needs_date)
@@ -354,6 +356,13 @@ fun AlarmSheet(entry: Entry, onClose: () -> Unit, onSave: ((Entry) -> Entry) -> 
             SoundPicker(sound) { sound = it }
             Label(R.string.snooze)
             Stepper(snooze, 0..60, if (snooze == 0) stringResource(R.string.snooze_off) else stringResource(R.string.minutes, snooze)) { snooze = it }
+            Label(R.string.lock_ring)
+            Hint(R.string.lock_ring_hint)
+            Chips {
+                (listOf(0, 60, 120, 180, 360, 720) + lock).distinct().sorted().forEach { m ->
+                    Choice(lock == m, if (m == 0) stringResource(R.string.no_lock) else if (m % 60 == 0) unitName(TimeUnit.HOUR, m / 60) else stringResource(R.string.minutes, m)) { lock = m }
+                }
+            }
             if (stamps.any { it.second.repeater != null }) {
                 Label(R.string.ring_days)
                 Hint(R.string.ring_days_hint)
@@ -369,6 +378,8 @@ fun AlarmSheet(entry: Entry, onClose: () -> Unit, onSave: ((Entry) -> Entry) -> 
                 // Write only what differs from the settings, so the org file stays short.
                 e.withTags(if (on) (e.tags + ORG.alarm).distinct() else e.tags - ORG.alarm)
                     .withProperty(ORG.alarmOff, null)
+                    .withProperty(ORG.alarmSkip, null)
+                    .withProperty(ORG.alarmLock, formatLead(listOf(lock)).takeIf { on && lock > 0 })
                     .withProperty(ORG.alarmAt, at.takeIf { on && stamps.size > 1 && it != stamps.first().first })
                     .withProperty(ORG.alarmLead, formatLead(lead).takeIf { on && lead != listOf(0) })
                     .withProperty(ORG.alarmDismiss, stop.text().takeIf { on && stop != StopMethod.Button })

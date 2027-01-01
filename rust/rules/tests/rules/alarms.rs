@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use orgzly::{Date, DateTime};
 use rules::agenda::DateKind;
 use rules::alarms::{self, AlarmLine, NotifyRule, NotifyStyle, ReminderSettings, Ring, StopMethod};
-use rules::ringing::{AlarmEffect, AlarmEvent, AlarmState, NumbersTask, Proof, SliderTask, WaysOut};
+use rules::ringing::{AlarmEffect, AlarmEvent, AlarmState, Later, NumbersTask, Proof, SliderTask, WaysOut};
 
 use crate::make::{Make, at, each};
 use crate::{book, days_on, named, notebook, now, own, today};
@@ -158,7 +158,7 @@ fn every_alarm_rings_once_or_shows_as_missed() {
         let settings = ReminderSettings::default();
         let books = [notebook(m, "home.org")];
         let end = now().plus_days(20).unwrap();
-        let rebuild = |s: &AlarmState| AlarmEvent::Changed(alarms::build(&books, s.handled, &settings, 3));
+        let rebuild = |s: &AlarmState| AlarmEvent::Changed(alarms::build(&books, s.handled, &settings, 3), s.snoozed.clone());
         let mut expected = alarms::build(&books, now(), &settings, 500);
         expected.retain(|r| r.style == NotifyStyle::Alarm && r.at <= end);
 
@@ -246,4 +246,89 @@ fn a_date_without_a_time_rings_at_the_time_for_whole_days() {
     let _: Date = today();
     let ring = plan("* TODO A :alarm:\nDEADLINE: <2026-12-24 Thu>\n", &ReminderSettings::default()).remove(0);
     assert_eq!((ring.due, ring.all_day), (at(days_on(1), 9, 0), true));
+}
+
+/// What the app does after a change in the notes.
+fn replan(state: &AlarmState, text: &str, at: DateTime) -> (AlarmState, Vec<AlarmEffect>) {
+    let books = [book(text)];
+    let snoozed: Vec<Later> = state.snoozed.iter().filter(|l| alarms::is_live(&books, &l.ring)).cloned().collect();
+    step(state, AlarmEvent::Changed(alarms::build(&books, state.handled, &ReminderSettings::default(), 3), snoozed), at)
+}
+
+#[test]
+fn you_can_skip_one_ring_and_finishing_early_ends_a_snooze() {
+    // It rings each day at 13:00, and now is 10:00.
+    let daily = "* TODO Pills :alarm:\nDEADLINE: <2026-12-23 Wed 13:00 +1d>\n";
+    let (today, tomorrow) = (minutes(180), at(days_on(1), 13, 0));
+    let (state, _) = replan(&AlarmState::new(now()), daily, now());
+    assert_eq!(state.next_wake(), (Some(today), Some(minutes(120))));
+    let (told, effects) = step(&state, AlarmEvent::Tick, minutes(120));
+    assert!(matches!(&effects[..], [AlarmEffect::Soon(r)] if r.at == today));
+    assert!(step(&told, AlarmEvent::Tick, minutes(121)).1.is_empty());
+
+    // The phone skips at once, also when it can't open the notes yet.
+    let (skipped, effects) = step(&told, AlarmEvent::Skip(told.told[0].clone()), minutes(125));
+    assert!(matches!(effects[..], [AlarmEffect::RemoveSoon(_)]));
+    assert_eq!(skipped.next_wake().0, Some(tomorrow));
+    let note = book(daily);
+    let once = alarms::skip(&note.doc.entries()[0], today, now());
+    let (written, _) = replan(&told, once.raw(), minutes(125));
+    assert_eq!((written.next_wake().0, &written.planned[0]), (Some(tomorrow), &skipped.planned[0]));
+    let line = alarms::list(&[book(once.raw())], now(), &ReminderSettings::default()).remove(0);
+    assert_eq!((line.next.unwrap().at, line.skipped), (tomorrow, vec![today]));
+    // A second skip keeps the first one, and old skips go away.
+    assert_eq!(alarms::skip(&once, tomorrow, now()).property("ALARM_SKIP"), Some("2026-12-23T13:00 2026-12-24T13:00"));
+    assert_eq!(alarms::skip(&once, tomorrow, minutes(200)).property("ALARM_SKIP"), Some("2026-12-24T13:00"));
+
+    // A snoozed alarm rings again only while its task is open for that day.
+    let once = "* TODO Tea :alarm:\nDEADLINE: <2026-12-23 Wed 11:00>\n";
+    for text in [once, &once.replace(">", " +1d>")] {
+        let (ringing, _) = step(&replan(&AlarmState::new(now()), text, now()).0, AlarmEvent::Tick, minutes(60));
+        let (snoozed, _) = step(&ringing, AlarmEvent::Snooze, minutes(60));
+        assert_eq!(replan(&snoozed, text, minutes(61)).0.snoozed.len(), 1);
+        let done = book(text).doc.change_state(0, Some("DONE"), minutes(62)).text();
+        assert!(replan(&snoozed, &done, minutes(62)).0.snoozed.is_empty());
+    }
+}
+
+#[test]
+fn a_locked_alarm_rings_whatever_you_change() {
+    let wake = "* TODO Wake up :alarm:\nDEADLINE: <2026-12-23 Wed 15:00 ++1d>\n:PROPERTIES:\n:ALARM_DISMISS: numbers\n:ALARM_LOCK: 3h\n:END:\n";
+    let (rings, locks) = (minutes(300), minutes(120));
+    let done = book(wake).doc.change_state(0, Some("DONE"), minutes(130)).text();
+    let skipped = alarms::skip(&book(wake).doc.entries()[0], rings, now()).raw().to_owned();
+    let ways_around = [
+        String::new(),
+        done,
+        skipped,
+        wake.replace("15:00", "16:30"),
+        wake.replace("numbers", "none"),
+        wake.replace("3h", "0"),
+        wake.replace("Wake up", "Sleep"),
+        wake.replace(":END:", ":ALARM_OFF: t\n:END:"),
+        wake.replace(" :alarm:", ""),
+    ];
+    let (state, _) = replan(&AlarmState::new(now()), wake, now());
+    // The notice comes an hour before the lock, and goes away when the lock starts.
+    assert_eq!(state.next_wake().1, Some(minutes(60)));
+    let (told, _) = step(&state, AlarmEvent::Tick, minutes(60));
+    assert_eq!(told.next_wake().1, Some(locks));
+    assert!(matches!(step(&told, AlarmEvent::Tick, locks).1[..], [AlarmEffect::RemoveSoon(_)]));
+    let at_time = |s: &AlarmState| {
+        let (s, _) = step(s, AlarmEvent::Tick, rings);
+        let same = s.ringing.iter().chain(&s.waiting).filter(|r| r.at == rings).count();
+        s.ringing.map(|r| (r.stop, same))
+    };
+    for text in &ways_around {
+        let (later, _) = replan(&replan(&told, text, minutes(130)).0, text, minutes(140));
+        let (later, _) = step(&later, AlarmEvent::Skip(told.told[0].clone()), minutes(150));
+        assert_eq!(at_time(&later), Some((StopMethod::Numbers, 1)), "{text}");
+        // Before the lock starts, the user can still change everything.
+        let early = at_time(&replan(&told, text, minutes(110)).0);
+        assert!(early.is_none_or(|(stop, _)| stop == StopMethod::Button || text.contains("LOCK: 0") || text.contains("Sleep")), "{text}");
+    }
+    // A mistake in an alarm from after the start of its lock is easy to fix.
+    let (new, _) = replan(&AlarmState::new(locks), wake, minutes(130));
+    assert!(new.locked_rings(minutes(140)).is_empty());
+    assert_eq!(at_time(&replan(&new, "", minutes(140)).0), None);
 }

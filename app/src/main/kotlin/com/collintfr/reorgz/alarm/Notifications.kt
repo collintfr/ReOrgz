@@ -34,6 +34,7 @@ object Notifications {
     private const val PERSISTENT = "persistent"
     private const val NAG = "nag"
     private const val ALARM = "alarm"
+    private const val SOON = "soon"
     private const val SYNC = "sync"
     private const val THOUGHTY = "thoughty"
     private const val SUMMARY = "summary"
@@ -53,6 +54,7 @@ object Notifications {
                 channel(NAG, R.string.channel_nag, NotificationManager.IMPORTANCE_HIGH),
                 // The alarm plays its own sound, so the notification stays silent.
                 channel(ALARM, R.string.channel_alarm, NotificationManager.IMPORTANCE_HIGH, silent = true),
+                channel(SOON, R.string.channel_soon, NotificationManager.IMPORTANCE_LOW),
                 channel(SUMMARY, R.string.channel_summary, NotificationManager.IMPORTANCE_DEFAULT),
                 channel(THOUGHTY, R.string.channel_thoughty, NotificationManager.IMPORTANCE_DEFAULT),
                 channel(UPDATE, R.string.updates, NotificationManager.IMPORTANCE_LOW),
@@ -117,6 +119,18 @@ object Notifications {
         post(context, ring.key(), 0, n.build())
     }
 
+    /** Tells the user about an alarm while they can still skip it. */
+    fun soon(context: Context, ring: Ring) {
+        val key = soonKey(ring)
+        val time = clock(ring.at)
+        val text = ring.locks?.let { context.getString(R.string.alarm_soon_locks, time, clock(it)) } ?: context.getString(R.string.alarm_soon, time)
+        val n = base(context, SOON).setContentTitle(ring.ref.title).setLongText(text).setContentIntent(openScreen(context, key.hashCode(), MainActivity.ALARMS))
+            .setAutoCancel(true).setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .addAction(0, context.getString(R.string.skip_ring), action(context, ActionReceiver.SKIP_RING, key))
+        if (ring.hasTask) n.addAction(0, context.getString(R.string.mark_done), action(context, ActionReceiver.DONE_EARLY, key))
+        post(context, key, 0, n.build())
+    }
+
     fun remove(context: Context, key: String) = NotificationManagerCompat.from(context).cancel(key, 0)
 
     fun missed(context: Context, ring: Ring) = post(
@@ -152,6 +166,8 @@ object Notifications {
         base(context, THOUGHTY).setContentTitle(title).setLongText(text)
             .setContentIntent(open(context, id) { putExtra(MainActivity.SCREEN, MainActivity.THOUGHTY); putExtra(MainActivity.CHAT, chat) }).setAutoCancel(true).build(),
     )
+
+    fun thoughtyDone(context: Context, chat: String) = NotificationManagerCompat.from(context).cancel("thoughty", chat.hashCode())
 
     /** One notification for each service. It goes away when sync works again. */
     fun sync(context: Context, service: Service, notice: Notice, detail: String) {

@@ -289,8 +289,9 @@ async fn new_email_from_every_account_waits_for_you_in_a_chat_of_its_own() {
         all
     };
     let first = mail(&state);
-    let names: Vec<_> = first.iter().map(|(title, waiting, _)| (title.as_str(), *waiting)).collect();
-    assert_eq!(vec![("Email: Proton", 0), ("Email: School", 1)], names, "a saved draft doesn't wait for you");
+    let names: Vec<_> =
+        first.iter().map(|(title, waiting, _)| (if *waiting > 0 { title.as_str() } else { title.split(',').next().unwrap() }, *waiting)).collect();
+    assert_eq!(vec![("Email: Proton", 0), ("Email: School, 1 to decide", 1)], names, "a saved draft doesn't wait for you");
     let state = world.act(Act::OpenChat { id: first[0].2.clone() }).await;
     assert_eq!("Ana López, \"Café on Tuesday?\": Ana asks about Tuesday.", state.chat.cards[0].why);
 
@@ -302,7 +303,7 @@ async fn new_email_from_every_account_waits_for_you_in_a_chat_of_its_own() {
     world.post(Act::CheckMail).await;
     let state = world.until("the second look ends", |s| s.running == 0).await;
     let more: Vec<_> = mail(&state).into_iter().filter(|c| !first.contains(c)).filter(|c| c.2 != state.chat.id).collect();
-    assert!(more.len() == 1 && more[0].0 == "Email: Proton" && more[0].1 == 0, "{more:?} {}", dovecot.log());
+    assert!(more.len() == 1 && more[0].0.starts_with("Email: Proton, ") && more[0].1 == 0, "{more:?} {}", dovecot.log());
     let read: String = world.replies.lock().unwrap().1[4..].iter().map(Value::to_string).collect();
     assert!(read.contains("Sort these 10 emails") && read.contains("Sort these 2 emails"));
     assert!(!read.contains("The essay is due"), "an email came twice");
@@ -385,7 +386,8 @@ async fn you_talk_about_an_email_and_a_failed_draft_waits() {
     // Thoughty's own notebook is there before it holds anything, so that you can check it.
     world.model_says(json!({ "content": "Hello" }));
     world.say("Hi").await;
-    assert_eq!("#+title: Thoughty's Brain\n\n".as_bytes(), world.remote("thoughtys-brain.org"));
+    let empty = String::from_utf8(world.remote("thoughtys-brain.org")).unwrap();
+    assert!(empty.starts_with("#+title: Thoughty's Brain\n\n* Always in mind :always:\n") && empty.contains("\n* Memories\n"), "{empty}");
     // A fact goes in only when you approve it.
     let kim = json!({ "notebook": "thoughtys-brain.org", "title": "Prof. Kim", "tags": ["person"], "body": "Teaches history" });
     world.model_calls(&[("create_entry", kim)]);
@@ -393,7 +395,7 @@ async fn you_talk_about_an_email_and_a_failed_draft_waits() {
     assert_eq!(1, state.chat.open_cards().count());
     world.act(World::approve(&[1])).await;
     let brain = String::from_utf8(world.remote("thoughtys-brain.org")).unwrap();
-    assert!(brain.starts_with("#+title: Thoughty's Brain\n\n* Prof. Kim ") && brain.ends_with(" :person:\nTeaches history\n"), "{brain}");
+    assert!(brain.starts_with(&format!("{empty}** Prof. Kim ")) && brain.ends_with(" :person:\nTeaches history\n"), "{brain}");
     world.act(Act::NewChat).await;
     world.model_calls(&[("find_mail", json!({ "query": "essay" }))]);
     let state = world.say("Any news about the essay?").await;

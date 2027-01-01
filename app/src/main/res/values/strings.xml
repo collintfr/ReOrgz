@@ -202,6 +202,9 @@
     <string name="snooze_off">No snooze</string>
     <string name="ring_days">Ring only on these days</string>
     <string name="ring_days_hint">If you choose none, the alarm rings on every date.</string>
+    <string name="lock_ring">Lock before ring</string>
+    <string name="lock_ring_hint">Once the lock starts, you can\'t skip the alarm, turn it off or change its time. It rings even if you finish or delete the note.</string>
+    <string name="no_lock">No lock</string>
     <string name="save_alarm">Save alarm</string>
     <string name="show_to_stop">To stop the alarm, show this to the camera: %1$s</string>
     <string name="open_camera">Open camera</string>
@@ -454,6 +457,8 @@
     <string name="save_rule">Save rule</string>
     <string name="morning_summary">Morning summary</string>
     <string name="show_summary">Show a summary each day</string>
+    <string name="early_notice">Tell me before an alarm rings</string>
+    <string name="early_notice_hint">A silent notification comes one hour before, so you can skip the alarm. If the alarm has a lock, it comes one hour before the lock starts.</string>
     <string name="summary_hint">One notification lists what is planned and what is late.</string>
     <string name="alarms">Alarms</string>
     <string name="repeat_reminder">Time between repeated reminders</string>
@@ -677,14 +682,18 @@
     <string name="show_less">Show less</string>
     <string name="new_or_changed">New or changed</string>
     <string name="copy">Copy</string>
-    <string name="coming_up">Coming up</string>
+    <string name="upcoming">Upcoming</string>
+    <string name="filter">Choose what to show</string>
+    <string name="no_upcoming">Nothing is due soon.</string>
+    <string name="no_repeating">You have no tasks that repeat.</string>
+    <string name="widget_view">View</string>
     <string name="late">Late</string>
     <string name="part_no_time">No time</string>
     <string name="part_with_time">With a time</string>
     <string name="part_repeating">Repeating</string>
     <string name="open_group">Show this group</string>
     <string name="close_group">Hide this group</string>
-    <string name="coming_hint">\"Coming up\" shows tasks due soon at the top of your agenda. Choose how many days ahead it looks.</string>
+    <string name="upcoming_hint">\"Upcoming\" in your agenda shows tasks due soon. Choose how many days ahead it looks.</string>
     <string name="show_text">Show text under titles</string>
     <string name="show_text_hint">Lists show the first lines of each note.</string>
     <string name="color_and_icon">Color and icon</string>
@@ -696,7 +705,6 @@
     <string name="no_chats">You have no chats yet.</string>
     <string name="scheduled_chats">Scheduled</string>
     <string name="review_chats">Reviews</string>
-    <string name="review_chat">Review</string>
     <string name="reminder_chat">Reminder</string>
     <string name="reminds_at">Reminds you %1$s</string>
     <string name="cancel_reminder">Cancel reminder</string>
@@ -705,10 +713,9 @@
         <item quantity="one">%d thing waits for you</item>
         <item quantity="other">%d things wait for you</item>
     </plurals>
-    <plurals name="more_chats">
-        <item quantity="one">Show %d more</item>
-        <item quantity="other">Show %d more</item>
-    </plurals>
+    <string name="needs_you">Needs you</string>
+    <string name="rename_chat">Rename chat</string>
+    <string name="chat_name">Name</string>
     <string name="this_week">This week</string>
     <string name="older">Older</string>
     <string name="delete_chat">Delete chat</string>
@@ -732,6 +739,8 @@
     <string name="did_search">Searched for %1$s</string>
     <string name="doing_agenda">Checking your agenda</string>
     <string name="did_agenda">Checked your agenda</string>
+    <string name="doing_time">Converting a time</string>
+    <string name="did_time">Converted a time</string>
     <string name="doing_calendars">Syncing your calendars</string>
     <string name="did_calendars">Synced your calendars</string>
     <string name="doing_mail">Searching your email for \"%1$s\"</string>
@@ -1052,6 +1061,11 @@
     <string name="alarms_quiet">These won\'t ring</string>
     <string name="alarm_no_date">No date yet</string>
     <string name="alarm_past">Its time has passed: %1$s</string>
+    <string name="skip_ring">Skip next ring</string>
+    <string name="skipped_rings">Skips %1$s</string>
+    <string name="ring_again">Ring again</string>
+    <string name="locked_ring">This alarm is locked, so it will ring.</string>
+    <string name="locked_changed">This alarm was locked before its note changed, so it will still ring.</string>
     <string name="turn_alarm">Alarm for %1$s</string>
     <string name="stops_with_code">Scan the code \"%1$s\"</string>
     <string name="stops_with_photo">Show: %1$s</string>

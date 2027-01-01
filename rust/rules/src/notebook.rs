@@ -3,7 +3,7 @@
 use itertools::Itertools;
 use orgzly::document::stem;
 use orgzly::query::Target;
-use orgzly::text::trim_end;
+use orgzly::text::{shorten, trim_end};
 use orgzly::{Date, Document, Entry, Query};
 use serde::{Deserialize, Serialize};
 
@@ -16,16 +16,49 @@ pub const ICON: &str = "REORGZ_ICON";
 
 /// Thoughty's own notebook, for people and facts that last. Like any other, it changes only when the user approves.
 pub const BRAIN: &str = "thoughtys-brain.org";
+/// In Thoughty's own notebook, Thoughty sees an entry with this tag in every chat, with everything under it.
+pub const ALWAYS: &str = "always";
+/// The heading for everything else there. Thoughty searches it only when it needs something.
+const MEMORIES: &str = "Memories";
+const EMPTY_BRAIN: &str = "#+title: Thoughty's Brain
+
+* Always in mind :always:
+# Thoughty sees these in every chat. Keep them few and short.
+* Memories
+# Thoughty looks these up only when it needs them.
+";
+/// More than this would take the room that a small model needs for the chat.
+const MOST_ALWAYS: usize = 4_000;
 
 /// Thoughty's own notebook, if there is no such file yet. It's a real file from the start, so that the user can always check it.
 pub fn new_brain(notebooks: &[Notebook]) -> Option<Notebook> {
-    named(notebooks, BRAIN).is_none().then(|| Notebook { name: BRAIN.to_owned(), doc: Document::parse("#+title: Thoughty's Brain\n\n") })
+    named(notebooks, BRAIN).is_none().then(|| Notebook { name: BRAIN.to_owned(), doc: Document::parse(EMPTY_BRAIN) })
 }
 
 /// Adds Thoughty's own notebook while there is no such file, for example in a new repository.
 pub fn with_brain(mut notebooks: Vec<Notebook>) -> Vec<Notebook> {
     notebooks.extend(new_brain(&notebooks));
     notebooks
+}
+
+/// What Thoughty always has in mind: each entry of its own notebook with the tag, as a list. Lines that start
+/// with "# " are notes to the reader, and property drawers are for the app, so both stay out.
+pub fn always_in_mind(brain: &Document) -> String {
+    let line = |i: usize| {
+        let (e, text) = (&brain.entries()[i], brain.entries()[i].text());
+        let facts = text.lines().map(str::trim).filter(|l| !l.is_empty() && *l != "#" && !l.starts_with("# ")).join(" ");
+        // A heading with the tag and no text of its own only groups what is under it.
+        let is_group = facts.is_empty() && e.level() == 1 && (!text.is_empty() || !brain.children_of(i).is_empty());
+        (!is_group && !e.is_done()).then(|| if facts.is_empty() { format!("- {}", e.title()) } else { format!("- {}: {facts}", e.title()) })
+    };
+    let all = (0..brain.entries().len()).filter(|&i| brain.all_tags(i).iter().any(|t| t == ALWAYS)).filter_map(line).join("\n");
+    shorten(&all, MOST_ALWAYS, "\n(The rest doesn't fit. Tell the user that this part of your notebook is too long.)")
+}
+
+/// Where a new entry in Thoughty's own notebook goes, if the notebook still has its two headings.
+pub fn brain_place(brain: &Document, is_always: bool) -> Option<usize> {
+    let is_home = |e: &Entry| e.level() == 1 && if is_always { e.has_tag(ALWAYS) } else { e.title() == MEMORIES };
+    brain.entries().iter().position(is_home)
 }
 
 /// An org file. `name` is its path inside the notebooks folder, such as "home/bills.org".

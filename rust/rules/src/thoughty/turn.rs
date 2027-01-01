@@ -16,6 +16,7 @@ pub enum Look {
     Note,
     Search,
     Agenda,
+    Time,
     Help,
     Stops,
     Calendars,
@@ -108,6 +109,7 @@ pub fn step(call: &ToolCall, ids: &[KnownId]) -> Option<Step> {
         }
         "search" => (Look::Search, arg("query")),
         "agenda" => (Look::Agenda, String::new()),
+        "convert_time" => (Look::Time, String::new()),
         "find_alarm_stop" => (Look::Stops, arg("query")),
         "app_help" => (Look::Help, arg("topic")),
         "sync_calendars" => (Look::Calendars, String::new()),

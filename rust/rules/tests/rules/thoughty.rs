@@ -1,9 +1,9 @@
 use std::collections::BTreeMap;
 
-use orgzly::{DateTime, Document, Side, Way};
+use orgzly::{DateTime, Document, Side, Timestamp, Way};
 use rules::alarms::{self, NotifyStyle, StopMethod};
 use rules::link::{Pairing, PastChat, Plans, ServerState, old_settings};
-use rules::notebook::{BRAIN, find};
+use rules::notebook::{BRAIN, always_in_mind, find};
 use rules::thoughty::tools::TOOLS;
 use rules::thoughty::wire::{Collector, read_text_calls, request};
 use rules::thoughty::*;
@@ -658,7 +658,7 @@ fn reviews_run_on_schedule_and_a_reminder_starts_its_own_chat() {
     has(&note, "Pay rent");
     let reminder = SentReminder { text: "Call Ana".to_owned(), at: now() };
     let chat = reminder_chat(&reminder);
-    assert_eq!((chat.title(), &chat.id), ("Call Ana", &reminder_chat(&reminder).id));
+    assert_eq!((chat.title().as_str(), &chat.id), ("Call Ana", &reminder_chat(&reminder).id));
     assert_eq!(turns(&chat).iter().flat_map(|t| &t.replies).map(|r| r.text.as_str()).collect::<Vec<_>>(), ["Call Ana"]);
 
     // The server looks every few minutes, and everything runs exactly once.
@@ -692,6 +692,7 @@ fn the_phone_tells_you_each_thing_once_and_looks_at_the_server_after_a_task() {
         waiting,
         words: String::new(),
         failed: false,
+        need: String::new(),
     };
     let mut state = ServerState { coming: vec![reminder.clone()], tasks: vec![task], chats: vec![past("old", ChatKind::Task, 1)], ..ServerState::default() };
 
@@ -726,6 +727,16 @@ fn the_phone_tells_you_each_thing_once_and_looks_at_the_server_after_a_task() {
     assert_eq!(done.chats.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["plan", "review"]);
     let last = state.news(Some(&done.told), true, at(14));
     assert!(last.chats.is_empty() && !last.look);
+
+    // A chat of your own counts when it needs you. Each need makes one notification, and it goes when you are done.
+    let mut needs = state.clone();
+    needs.chats.last_mut().unwrap().need = "cards-2".to_owned();
+    let first = needs.news(Some(&last.told), true, at(14));
+    assert_eq!(first.chats.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["mine"]);
+    assert!(needs.news(Some(&first.told), true, at(14)).chats.is_empty());
+    assert_eq!(state.news(Some(&first.told), true, at(14)).over, ["mine"]);
+    needs.chats.last_mut().unwrap().need = "cards-3".to_owned();
+    assert_eq!(needs.news(Some(&first.told), true, at(14)).chats.len(), 1);
     assert_eq!(last.next.unwrap().date, days_on(1));
 
     let [old, new] = [5, 6].map(|at| ServerState { at, ..ServerState::default() });
@@ -811,11 +822,88 @@ fn thoughty_schedules_a_task_only_when_you_approve_and_it_runs_once_for_each_tim
     app.approve(2);
     assert_eq!(app.setup.tasks.iter().map(|t| t.prompt.as_str()).collect::<Vec<_>>(), ["Plan it well"]);
     let task = &app.setup.tasks[0];
-    assert_eq!(app.thoughty().step(&task_chat(task, &app.chat, now()), task.run()).0.title(), "Morning plan");
+    assert_eq!(app.thoughty().step(&task_chat(task, &app.chat, now()), task.run()).0.title(), "Morning plan, Dec 23");
     app.ask("Stop it");
     app.model("", vec![call("remove_task", json!({"name": "morning plan"}))]);
     app.approve_many(&[3], &[]);
     assert!(app.setup.tasks.is_empty());
+}
+
+/// A chat raises its hand while it waits for you, and it gets one short name.
+#[test]
+fn a_chat_says_when_it_needs_you_and_what_it_is_about() {
+    let mut app = App::home();
+    app.say("I need to call Ann some day, what do you think?");
+    assert_eq!((app.chat.need().as_str(), naming(&app.chat)), ("", None), "Thoughty still works on it");
+    app.model("", vec![call("create_entry", json!({"notebook": "home", "title": "Call Ann"}))]);
+    assert_eq!(app.chat.need(), "", "Thoughty still works on it");
+    app.model("Here it is.", vec![]);
+    let (need, (system, messages)) = (app.chat.need(), naming(&app.chat).unwrap());
+    has(&messages[0].text, "call Ann some day");
+    let asked: Value = serde_json::from_str(&request("m", system, &messages, Tools::none(), true, false)).unwrap();
+    assert!(!need.is_empty() && asked.get("tools").is_none());
+    app.approve(1);
+    assert_eq!(app.chat.need(), "");
+    app.say("And now?");
+    app.send(ChatEvent::Failed("Busy".to_owned()));
+    assert!(!app.chat.need().is_empty() && app.chat.need() != need);
+
+    assert_eq!(app.chat.title(), "I need to call Ann some day, what do you think?");
+    for said in ["Call Ann", "<think>Hm</think>\n**\"Call Ann.\"**\nIt fits."] {
+        app.chat.topic = chat_name(said).unwrap();
+        assert_eq!(app.chat.title(), "Call Ann");
+    }
+    assert_eq!((chat_name(" \n"), naming(&app.chat)), (None, None));
+    assert!(chat_name(&"word ".repeat(50)).unwrap().chars().count() <= 61);
+    let weekly = Settings { review_every_days: 7, ..test_settings() };
+    let review = Thoughty { settings: &weekly, ..app.thoughty() }.review_chat(&app.chat);
+    assert_eq!(review.title(), "Weekly review, Dec 23");
+}
+
+#[test]
+fn a_time_in_another_zone_becomes_your_own() {
+    let here = |text: &str, zone: &str| zones::parse(text, Some(now()), zone).map(|s| s.to_string()).unwrap_or_default();
+    for (text, zone, wanted) in [
+        ("2026-12-24 15:00 GMT", "America/Chicago", "<2026-12-24 Thu 09:00>"),
+        ("2027-07-01 15:00 GMT", "America/Chicago", "<2027-07-01 Thu 10:00>"),
+        ("<2026-12-24 Thu 15:00-16:30 UTC +1w>", "Europe/Paris", "<2026-12-24 Thu 16:00-17:30 +1w>"),
+        ("2026-12-24T15:00:00Z", "Asia/Kolkata", "<2026-12-24 Thu 20:30>"),
+        ("2026-12-24T15:00:00-05:00", "Europe/Paris", "<2026-12-24 Thu 21:00>"),
+        ("2026-12-24 20:00 Europe/London ++1d", "Asia/Tokyo", "<2026-12-25 Fri 05:00 ++1d>"),
+        ("2026-12-24 20:00 Tokyo", "Asia/Tokyo", "<2026-12-24 Thu 20:00>"),
+        ("2026-12-24 15:00 UTC+2", "GMT", "<2026-12-24 Thu 13:00>"),
+        // EST in summer means the clocks in New York. The clocks there skip 02:30 on this night.
+        ("2027-07-01 15:00 EST", "UTC", "<2027-07-01 Thu 19:00>"),
+        ("2027-03-14 02:30 America/New_York", "UTC", "<2027-03-14 Sun 07:30>"),
+        // Without a zone, nothing moves.
+        ("2026-12-24 15:00-16:00 +1w", "Asia/Tokyo", "<2026-12-24 Thu 15:00-16:00 +1w>"),
+        ("2026-12-24", "Asia/Tokyo", "<2026-12-24 Thu>"),
+        ("in 90 min", "Asia/Tokyo", &now().plus_minutes(90).map(|at| Timestamp { time: Some(at.time), ..Timestamp::on(at.date) }.to_string()).unwrap()),
+        // This name means three zones, so Thoughty must say which.
+        ("2026-12-24 15:00 IST", "UTC", ""),
+    ] {
+        assert_eq!(here(text, zone), wanted, "{text} in {zone}");
+    }
+    each(300, |m| {
+        let time = at(days_on(m.below(700) as i64), m.below(24) as u32, 15 * m.below(4) as u32);
+        let zones = ["America/Denver", "Europe/Paris", "Asia/Kathmandu", "Australia/Sydney", "UTC"];
+        let (a, b) = (m.of(&zones), m.of(&zones));
+        let text = |at: DateTime, zone: &str| format!("{} {} {zone}", at.date, at.time);
+        let there = zones::parse(&text(time, a), None, b).unwrap().start();
+        let back = zones::parse(&text(there, b), None, a).unwrap().start();
+        // The night when the clocks change has an hour that comes twice, and one that never comes.
+        assert!(back == time || (back.date == time.date && time.time.hour() < 4), "{time} {a} {b}");
+    });
+
+    let mut app = App::home();
+    app.setup.zone = "America/Chicago".to_owned();
+    app.say("Dentist at 3 PM GMT tomorrow");
+    assert!(app.sent[0].messages.iter().any(|m| m.text.contains("America/Chicago, UTC-06:00")));
+    app.model("", vec![call("create_entry", json!({"notebook": "home", "title": "Dentist", "scheduled": "2026-12-24 15:00 GMT"}))]);
+    has(&app.change().after, "SCHEDULED: <2026-12-24 Thu 09:00>");
+    has(&app.answer("convert_time", json!({"time": "2026-12-24 15:00 GMT"})), "is 2026-12-24 Thu 09:00 in the user's time zone, America/Chicago");
+    has(&app.answer("convert_time", json!({"time": "2026-12-24 15:00", "to": "Asia/Tokyo"})), "is 2026-12-25 Fri 06:00 in Asia/Tokyo");
+    has(&app.answer("convert_time", json!({"time": "2026-12-24 15:00 IST"})), "isn't one time zone");
 }
 
 #[test]
@@ -840,10 +928,31 @@ fn says(text: &str) -> Reply {
 
 #[test]
 fn thoughty_searches_its_own_notebook_in_a_chat_and_while_it_sorts_email() {
-    let mut app = App::new(vec![named(BRAIN, "* Ana Lopez :friend:\nMy landlord\n"), book(HOME)], test_settings());
+    let mut app = App::new(
+        vec![
+            named(
+                BRAIN,
+                "* Ana Lopez :friend:\nMy landlord\n* Rules :always:\n** No meetings before 10\n** Write to me in Spanish\n# Not for Thoughty\nBut not in notes.\n* Memories\n",
+            ),
+            book(HOME),
+        ],
+        test_settings(),
+    );
     app.say("Hi");
     let system = app.sent[0].system.clone();
     assert!(system.contains(BRAIN) && !system.contains("landlord"), "the model looks things up, and doesn't get the notebook each time");
+    // Only the part with the tag comes along, in every chat and with all email.
+    for text in [&system, &app.thoughty().mail_system()] {
+        assert!(text.contains("- No meetings before 10\n- Write to me in Spanish: But not in notes.") && !text.contains("Not for Thoughty"), "{text}");
+    }
+    let mut new = |title: &str, tags: &[&str]| {
+        app.answer("create_entry", json!({ "notebook": BRAIN, "title": title, "tags": tags }));
+        let change = app.change();
+        (change.parent.unwrap().title().to_owned(), change.after)
+    };
+    assert_eq!(new("Short replies", &["always"]), ("Rules".to_owned(), "* Short replies\n".to_owned()));
+    assert_eq!(new("Dr. Wu", &[]).0, "Memories");
+    assert!(always_in_mind(&rules::notebook::new_brain(&[]).unwrap().doc).is_empty(), "a new notebook has nothing to say yet");
     assert!(app.answer("search", json!({ "query": "landlord" })).contains("Ana Lopez"));
 
     let thoughty = app.thoughty();
@@ -1043,7 +1152,7 @@ fn new_email_becomes_cards_that_explain_themselves() {
     let other = Email { account: "Work".to_owned(), ..emails[0].clone() };
     assert_eq!(batches(vec![emails[0].clone(), other], &settings).len(), 2, "each account gets its own chat");
     let chat = Sorting::chats(vec![sorting], &Chat::default(), &thoughty).remove(0);
-    assert_eq!((chat.kind, chat.cards.len(), chat.title()), (ChatKind::Mail, 3, "Email: School"));
+    assert_eq!((chat.kind, chat.cards.len(), chat.title().as_str()), (ChatKind::Mail, 3, "Email: School, 3 to decide"));
     assert_eq!(turns(&chat).iter().map(|t| t.cards.len()).collect::<Vec<_>>(), [3], "the user must see the cards");
     let steps: Vec<_> = turns(&chat)[0].steps.iter().map(|s| s.what.clone()).collect();
     assert_eq!(steps, ["School", "Report * TODO pay", "Tuesday?", "Sale", "Prices"], "the user sees what happened");

@@ -264,7 +264,10 @@ You can also set starting values here. A value that you change in the app wins o
 If you used Thoughty in the app before, open **Settings > Thoughty settings** there. It shows the settings that
 you had changed, ready to copy. Copy your hidden notebooks before you connect.
 
-The server uses its own time zone for "now". Set it to the one where you live.
+The app tells the server your time zone, and tells it again when you travel. Until then, the server uses its own.
+
+Thoughty names each new chat with one short request to the model. To turn this off, write `nameChats = false`
+at the top of the file, next to `data`.
 
 ## What it does with your notes
 
@@ -274,7 +277,7 @@ The server uses its own time zone for "now". Set it to the one where you live.
   your repository, and there is nothing to merge.
 - When you ask for the latest events, it gets your calendar links and commits the new events without asking you.
   They hold only what the calendar says. It never changes a calendar.
-- It makes an empty notebook for Thoughty, `thoughtys-brain.org`, without asking you. What goes into it waits for
+- It makes a notebook for Thoughty, `thoughtys-brain.org`, with two empty headings, without asking you. What goes into it waits for
   your approval.
 - It reads and writes only org files and their archives. It ignores hidden files and links.
 - It trusts your Git server's SSH key the first time, and refuses to connect if that key changes later. If you

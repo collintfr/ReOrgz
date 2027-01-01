@@ -20,14 +20,14 @@ use rules::programs::{Download, MailProgram, ProgramState};
 use rules::thoughty::tools::{LOOK, OUTSIDE};
 use rules::thoughty::{
     Approval, Asks, CardStatus, Chat, ChatEffect, ChatEvent, Draft, Email, MailChange, Message, Phase, Reply, ScheduledTask, Search, SentReminder, Settings,
-    Setup, Sorting, Thoughty, ToolCall, Tools, batches, remember, reminder_chat, review_chat, task_chat, with,
+    Setup, Sorting, Thoughty, ToolCall, Tools, batches, chat_name, naming, remember, reminder_chat, task_chat, with,
 };
 use serde_json::Value;
 use tokio::sync::{Mutex, broadcast};
 use tokio::task::AbortHandle;
 
 use crate::calendars;
-use crate::clock::now;
+use crate::clock::{self, now};
 use crate::config::Config;
 use crate::files::{self, Chats};
 use crate::mail::{Account, Accounts, Look, MOST_NEW, Programs};
@@ -56,6 +56,7 @@ pub struct Runner {
     /// The user's own names for accounts, by address.
     names: BTreeMap<String, String>,
     data: PathBuf,
+    names_chats: bool,
     inner: Mutex<Inner>,
     typing: Shared<String>,
     /// The last state, for the app while a step waits for Git.
@@ -124,6 +125,7 @@ impl Runner {
             has_new_account: false,
         };
         inner.plans.accounts = mail.names();
+        clock::follow(&inner.plans.phone.zone);
         let runner = Runner {
             settings,
             model,
@@ -131,6 +133,7 @@ impl Runner {
             programs: config.programs.clone(),
             names: config.names(),
             data,
+            names_chats: config.name_chats,
             inner: Mutex::new(inner),
             typing: Shared::default(),
             latest: Shared::default(),
@@ -244,7 +247,7 @@ impl Runner {
     }
 
     fn scene(&self, books: Vec<Notebook>, plans: &Plans) -> Scene {
-        Scene { books, settings: plans.settings(&self.settings), setup: plans.setup() }
+        Scene { books, settings: plans.settings(&self.settings), setup: Setup { zone: clock::zone().to_string(), ..plans.setup() } }
     }
 
     /// The notes and the settings as they are now.
@@ -271,6 +274,7 @@ impl Runner {
                 return self.send(ChatEvent::Clear).await;
             }
             Act::DeleteChat { id } => inner.chats.delete(&id)?,
+            Act::RenameChat { id, name } => Runner::rename(&mut inner, &id, chat_name(&name).context("this name is empty")?)?,
             Act::ChangeTask { change } => inner.plans.tasks = with(std::mem::take(&mut inner.plans.tasks), change),
             Act::RunTask { id } => {
                 let task = inner.plans.tasks.iter().find(|t| t.id == id).cloned().context("this task is gone")?;
@@ -289,6 +293,7 @@ impl Runner {
 
     pub async fn set_phone(&self, phone: Phone) -> Result<Arc<ServerState>> {
         let mut inner = self.inner.lock().await;
+        clock::follow(&phone.zone);
         inner.plans.phone = phone;
         self.save(&inner)
     }
@@ -328,6 +333,7 @@ impl Runner {
             if matches!(event, ChatEvent::Replied(_) | ChatEvent::Failed(_) | ChatEvent::NoToolSupport) {
                 me.typing.lock().clear();
             }
+            let is_reply = matches!(event, ChatEvent::Replied(_));
             let effects = match &event {
                 ChatEvent::Approve { .. } | ChatEvent::ApproveMany { .. } => me.approve_all(&mut inner, event).await,
                 _ => {
@@ -357,8 +363,37 @@ impl Runner {
                     ChatEffect::Write(_) | ChatEffect::SaveDraft(_) | ChatEffect::ChangeMail(_) => {}
                 }
             }
+            if is_reply {
+                me.name_chat(&inner.chat);
+            }
             me.save(&inner)
         })
+    }
+
+    /// Asks the model for a short name, if the chat has none yet. Nobody waits for it.
+    fn name_chat(self: &Arc<Self>, chat: &Chat) {
+        let Some((system, messages)) = naming(chat).filter(|_| self.names_chats) else { return };
+        let (me, id) = (self.clone(), chat.id.clone());
+        tokio::spawn(async move {
+            let call = Call { system, messages: &messages, tools: Tools::none(), first_id: 0 };
+            let Answer::Good(reply) = me.model.ask(&call, |_| {}).await else { return };
+            let Some(name) = chat_name(&reply.text) else { return };
+            let mut inner = me.inner.lock().await;
+            // The user can give it a name or delete it in the meantime.
+            let is_named = if inner.chat.id == id { !inner.chat.topic.is_empty() } else { !matches!(inner.chats.get(&id), Ok(Some(c)) if c.topic.is_empty()) };
+            if !is_named && let Err(e) = Runner::rename(&mut inner, &id, name).and_then(|()| me.save(&inner)) {
+                tracing::warn!("can't name a chat: {e:#}");
+            }
+        });
+    }
+
+    fn rename(inner: &mut Inner, id: &str, name: String) -> Result<()> {
+        if inner.chat.id == id {
+            inner.chat.topic = name;
+            return Ok(());
+        }
+        let chat = inner.chats.get(id)?.context("this chat is gone")?;
+        inner.chats.save(&Chat { topic: name, ..chat })
     }
 
     /// Saves each new draft in its mailbox. A draft can't do any harm until the user sends it, so nobody
@@ -682,7 +717,7 @@ impl Runner {
         }
         let got = join_all(found.iter().map(|n| calendars::get(n.calendar_link().unwrap_or_default()))).await;
         let texts: BTreeMap<&str, Result<String>> = found.iter().map(|n| n.name.as_str()).zip(got).collect();
-        let zone = calendars::zone();
+        let zone = clock::zone().to_string();
         for _ in 0..PUSH_TRIES {
             let mut inner = self.inner.lock().await;
             if !self.pull(&mut inner).await {
@@ -788,7 +823,7 @@ impl Runner {
         self.save(&inner)?;
         due.tasks.into_iter().for_each(|task| self.run_task(&mut inner, task));
         if due.review {
-            self.alone(&mut inner, |open, thoughty| (review_chat(open, now()), thoughty.review()));
+            self.alone(&mut inner, |open, thoughty| (thoughty.review_chat(open), thoughty.review()));
         }
         if due.mail {
             self.sort_mail(&mut inner);

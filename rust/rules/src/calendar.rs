@@ -179,7 +179,7 @@ fn is_all_day(c: &ICalendarComponent) -> bool {
     matches!(start, Some(ICalendarValue::PartialDateTime(d)) if !d.has_time())
 }
 
-fn local(at: NaiveDateTime) -> Option<DateTime> {
+pub(crate) fn local(at: NaiveDateTime) -> Option<DateTime> {
     Some(Date::new(i64::from(at.year()), at.month(), at.day())?.at(Time::new(at.hour(), at.minute())?))
 }
 

@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 use itertools::Itertools;
 use orgzly::entry::clean_tag;
 use orgzly::text::{byte_at, eq_ignore_case, is_blank, one_line, pattern, trim, upper, utf16_len};
-use orgzly::{Date, DateTime, Document, Entry, Heading, Plan, Query, Time};
+use orgzly::{Date, DateTime, Document, Entry, Heading, Plan, Query, Time, Timestamp};
 use serde_json::{Map, Value, json};
 
 use super::agent::stamp;
@@ -16,11 +16,14 @@ use super::guide::{self, REMINDERS, SOUNDS, STOPS, Setup, TOPICS, reminder_names
 use super::ids::{IdBook, bare, hash};
 use super::mail::{Draft, Email, MailChange};
 use super::tasks::{ScheduledTask, TaskChange};
-use super::when;
 use super::wire::{ToolCall, object, text};
+use super::{when, zones};
 use crate::agenda::{self, AgendaDay, Scope};
-use crate::alarms::{self, ALARM, ALARM_AT, ALARM_DAYS, ALARM_DISMISS, ALARM_LEAD, ALARM_OFF, ALARM_SNOOZE, ALARM_SOUND, DAYS, StopMethod, TAGS};
-use crate::notebook::{self, ARCHIVE_ENDING, EntryRef, Found, Notebook, current, find};
+use crate::alarms::{
+    self, ALARM, ALARM_AT, ALARM_DAYS, ALARM_DISMISS, ALARM_LEAD, ALARM_LOCK, ALARM_OFF, ALARM_SKIP, ALARM_SNOOZE, ALARM_SOUND, DAYS, NotifyStyle, StopMethod,
+    TAGS,
+};
+use crate::notebook::{self, ALWAYS, ARCHIVE_ENDING, BRAIN, EntryRef, Found, Notebook, brain_place, current, find};
 use crate::objects;
 
 const MAX_RESULT: usize = 12_000;
@@ -97,6 +100,8 @@ fn fields() -> Vec<Param> {
         ),
         param("alarm_sound", format!("One of: {sounds}.")),
         param("alarm_snooze", "Minutes to snooze, from 0 to 120. 0 turns snooze off.").of("integer"),
+        param("alarm_lock", "How long before it rings the user can no longer skip or change the alarm, such as '3h'. Use an empty string for no lock."),
+        param("alarm_skip", "Use 'next' to skip only the next ring. Use an empty string to ring again at the times that were skipped."),
         param("alarm_at", "Which date rings: deadline, scheduled, event or all."),
     ]
 }
@@ -136,6 +141,18 @@ pub static TOOLS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
             vec![
                 param("from", "The first day, such as '2026-12-24'. The default is today."),
                 param("days", "How many days, from 1 to 60. The default is 7.").of("integer"),
+            ],
+        ),
+        tool(
+            "convert_time",
+            "Convert a time from one time zone to another.",
+            vec![
+                param(
+                    "time",
+                    "The date and time with its zone, such as '2026-12-24 15:00 GMT' or '2026-12-24 15:00 Asia/Tokyo'. Without a zone, it's the user's own.",
+                )
+                .required(),
+                param("to", "The time zone that you want. The default is the user's own."),
             ],
         ),
         tool(
@@ -330,7 +347,7 @@ pub struct Context<'a> {
 pub const OUTSIDE: [&str; 4] = ["sync_calendars", "find_mail", "read_mail", "mail_folders"];
 
 /// The tools that Thoughty has while it sorts email. They only read.
-pub const LOOK: [&str; 7] = ["list_notebooks", "read_notebook", "read_entry", "search", "agenda", "find_mail", "read_mail"];
+pub const LOOK: [&str; 8] = ["list_notebooks", "read_notebook", "read_entry", "search", "agenda", "convert_time", "find_mail", "read_mail"];
 
 /// Runs a tool.
 pub fn run<'a>(call: &ToolCall, context: &Context<'a>, ids: &mut IdBook<'a>) -> ToolResult {
@@ -380,6 +397,7 @@ impl<'a> Context<'a> {
                 let days = a.number("days").unwrap_or(7).clamp(1, 60) as usize;
                 ToolResult::Info(short(agenda_text(self.notebooks, from, days, self.now.date, ids)))
             }
+            "convert_time" => ToolResult::Info(zones::answer(&arg("time"), a.filled("to").as_deref(), &self.setup.zone)?),
             "draft_mail" => self.draft(a)?,
             "change_mail" => {
                 let emails = a.list("emails").iter().map(|id| self.email(id)).collect::<Result<Vec<_>, _>>()?;
@@ -393,9 +411,18 @@ impl<'a> Context<'a> {
             }
             "create_entry" => {
                 let n = self.notebook(a)?;
-                let parent = self.parent(a, n, ids)?;
+                let mut parent = self.parent(a, n, ids)?;
                 let blank = Entry::create(Heading::titled(""), "").with_keywords(&n.doc.keywords());
-                let after = self.edit(&blank, a)?.raw().to_owned();
+                let mut entry = self.edit(&blank, a)?;
+                if n.name == BRAIN && parent.is_none() {
+                    let is_always = entry.has_tag(ALWAYS);
+                    parent = brain_place(&n.doc, is_always).map(|i| n.entry_ref(i));
+                    if is_always && parent.is_some() {
+                        // The heading above has the tag already.
+                        entry = entry.with_tags(entry.tags().iter().filter(|t| *t != ALWAYS).cloned().collect());
+                    }
+                }
+                let after = entry.raw().to_owned();
                 ToolResult::Propose(Change {
                     kind: ChangeKind::Create,
                     notebook: n.name.clone(),
@@ -439,7 +466,7 @@ impl<'a> Context<'a> {
             "send_reminder" => {
                 let at = match a.filled("at") {
                     Some(at) => {
-                        let at = when::parse(&at, Some(self.asked)).ok_or("'at' isn't a time.")?;
+                        let at = self.time(&at).ok_or("'at' isn't a time.")?;
                         at.date.at(at.time.or(Time::new(9, 0)).unwrap_or(Time::MIDNIGHT))
                     }
                     None => self.now,
@@ -458,6 +485,11 @@ impl<'a> Context<'a> {
             "ask_user" => ToolResult::Ask { question: trim(&arg("question")).to_owned(), choices: a.list("choices").into_iter().take(4).collect() },
             _ => return Err(format!("there is no tool named '{tool}'.")),
         })
+    }
+
+    /// Reads a date in the user's own time zone, or with another one.
+    fn time(&self, text: &str) -> Option<Timestamp> {
+        zones::parse(text, Some(self.asked), &self.setup.zone)
     }
 
     fn email(&self, id: &str) -> Result<&'a Email, String> {
@@ -576,7 +608,7 @@ impl<'a> Context<'a> {
         let arg = |name: &str| a.get(name).unwrap_or_default();
         let name = trim(&arg("name")).to_owned();
         let old = self.setup.tasks.iter().find(|t| eq_ignore_case(&t.name, &name));
-        let at = when::parse(&arg("at"), Some(self.asked)).ok_or("'at' isn't a time. Use a form such as '2026-12-25 07:00 ++1d'.")?;
+        let at = self.time(&arg("at")).ok_or("'at' isn't a time. Use a form such as '2026-12-25 07:00 ++1d'.")?;
         let days = alarms::parse_days(&arg("days"));
         if days.is_empty() && a.filled("days").is_some() {
             return Err("'days' must look like 'mon tue wed thu fri'.".to_owned());
@@ -600,11 +632,13 @@ impl<'a> Context<'a> {
 
     /// The entry with the fields that the model gave.
     fn edit(&self, entry: &Entry, a: &Args) -> Result<Entry, String> {
-        let date = |name: &str| match a.filled(name) {
+        let date = |name: &str| {
+            match a.filled(name) {
             None => Ok(None),
-            Some(text) => when::parse(&text, Some(self.asked))
+            Some(text) => self.time(&text)
                 .map(Some)
-                .ok_or_else(|| format!("'{name}' isn't a date. Use a form such as '2026-12-24 10:00 +1w', or 'in 5 min'.")),
+                .ok_or_else(|| format!("'{name}' isn't a date. Use a form such as '2026-12-24 10:00 +1w', or 'in 5 min'. A time zone is a place, such as '2026-12-24 10:00 Europe/Paris'.")),
+        }
         };
         let is_new = entry.title().is_empty();
         let mut e = entry.clone();
@@ -665,16 +699,18 @@ impl<'a> Context<'a> {
 
     /// Sets the tags and properties that make ReOrgz remind the user.
     fn remind(&self, mut e: Entry, is_new: bool, a: &Args) -> Result<Entry, String> {
-        let for_alarm = ["alarm_stop", "alarm_sound", "alarm_snooze", "alarm_at"].iter().any(|n| a.trimmed(n).is_some_and(|v| !v.is_empty()));
+        let for_alarm = ["alarm_stop", "alarm_sound", "alarm_snooze", "alarm_lock", "alarm_at"].iter().any(|n| a.trimmed(n).is_some_and(|v| !v.is_empty()));
         let asked = a.trimmed("reminder").map(|r| r.to_lowercase().trim_matches(':').to_owned());
         let style = asked.or_else(|| (for_alarm && !e.has_tag(ALARM)).then(|| "alarm".to_owned()));
         let tag = style.as_ref().and_then(|s| REMINDERS.iter().find(|r| r.0 == s)).and_then(|r| r.1);
         if let Some(style) = &style {
             check(style.is_empty() || REMINDERS.iter().any(|r| r.0 == style), format!("'reminder' must be one of: {}.", reminder_names()))?;
             let tags = e.tags().iter().filter(|t| !TAGS.contains(&t.as_str())).cloned().chain(tag.map(str::to_owned)).collect();
-            e = e.with_tags(tags).with_property(ALARM_OFF, None);
+            e = e.with_tags(tags).with_property(ALARM_OFF, None).with_property(ALARM_SKIP, None);
             if tag.is_none() {
-                e = [ALARM_AT, ALARM_LEAD, ALARM_DISMISS, ALARM_SOUND, ALARM_SNOOZE, ALARM_DAYS].iter().fold(e, |e, name| e.with_property(name, None));
+                e = [ALARM_AT, ALARM_LEAD, ALARM_DISMISS, ALARM_SOUND, ALARM_SNOOZE, ALARM_DAYS, ALARM_LOCK]
+                    .iter()
+                    .fold(e, |e, name| e.with_property(name, None));
             }
         }
         if let Some(value) = a.trimmed("remind_before") {
@@ -715,6 +751,11 @@ impl<'a> Context<'a> {
             check(value.is_empty() || minutes.is_some_and(|m| (0..=120).contains(&m)), "'alarm_snooze' must be a number from 0 to 120.")?;
             e = e.with_property(ALARM_SNOOZE, minutes.map(|m| m.to_string()).as_deref());
         }
+        if let Some(value) = a.trimmed("alarm_lock") {
+            let lock = alarms::parse_lead(&value).first().copied();
+            check(value.is_empty() || lock.is_some_and(|m| (0..=1440).contains(&m)), "'alarm_lock' must look like '3h' or '30min', and at most '1d'.")?;
+            e = e.with_property(ALARM_LOCK, lock.filter(|m| *m > 0).map(|m| alarms::format_lead(&[m])).as_deref());
+        }
         if let Some(value) = a.trimmed("alarm_at").map(|v| v.to_lowercase()) {
             let known = ["", "deadline", "scheduled", "event", "all"].contains(&value.as_str());
             check(known, "'alarm_at' must be deadline, scheduled, event or all.")?;
@@ -722,6 +763,17 @@ impl<'a> Context<'a> {
         }
         let has_date = e.scheduled().is_some() || e.deadline().is_some() || !e.events().is_empty();
         check(tag.is_none() || has_date, "a reminder needs a date. Give 'scheduled' or 'deadline' too.")?;
+        match a.trimmed("alarm_skip").map(|v| v.to_lowercase()).as_deref() {
+            None => {}
+            Some("") => e = e.with_property(ALARM_SKIP, None),
+            Some("next") => {
+                let notebook = Notebook { name: "x.org".to_owned(), doc: Document::parse(e.raw()) };
+                let rings = alarms::build(&[notebook], self.now, &self.setup.reminders, 1);
+                let next = rings.iter().find(|r| r.style == NotifyStyle::Alarm).ok_or("this entry has no alarm that rings later.")?;
+                e = alarms::skip(&e, next.at, self.now);
+            }
+            Some(_) => return Err("'alarm_skip' must be 'next' or an empty string.".to_owned()),
+        }
         Ok(e)
     }
 }

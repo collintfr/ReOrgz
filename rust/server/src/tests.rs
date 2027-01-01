@@ -153,6 +153,11 @@ async fn start(config: &str) -> (String, Arc<Runner>) {
 
 async fn reply(Shared(replies): Shared<Replies>, Json(request): Json<Value>) -> String {
     let mut replies = replies.lock().unwrap();
+    // A name for a chat comes at any time, so it must not take an answer that a test wants.
+    if request.get("tools").is_none() {
+        let name = json!({ "choices": [{ "delta": { "content": format!("\"About {}.\"", request["messages"][1]["content"].as_str().unwrap().split(['\n', ' ']).nth(2).unwrap()) } }] });
+        return format!("data: {name}\n\ndata: [DONE]\n\n");
+    }
     replies.1.push(request);
     let reply = replies.0.pop_front().unwrap_or_else(|| json!({ "content": "I have nothing to add." }));
     let line = json!({ "choices": [{ "delta": reply }] });
@@ -354,7 +359,10 @@ async fn only_the_token_opens_the_server_and_the_app_sees_each_change() {
 #[tokio::test]
 async fn a_task_runs_at_its_time_in_its_own_chat() {
     let mut world = World::new().await;
-    world.say("Hi").await;
+    let first = world.say("Hi").await.chat.id.clone();
+    // Thoughty gives the chat a name, and you can change it.
+    world.until("the chat has a name", |s| s.chats[0].title == "About Hi").await;
+    world.act(Act::RenameChat { id: first, name: " My day ".to_owned() }).await;
     let task = json!({ "id": "t1", "name": "Plan my day", "prompt": "What is late?", "at": "2026-01-01 07:00", "made": "2025-12-31T00:00" });
     let plans = json!({ "tasks": [task], "coming": [{ "text": "Drink water", "at": "2026-01-01T09:00" }] });
     std::fs::write(world.dir.path().join("data/plans.json"), plans.to_string()).unwrap();
@@ -364,10 +372,10 @@ async fn a_task_runs_at_its_time_in_its_own_chat() {
     let state = world.until("the task has run", |s| s.chats.iter().any(|c| c.kind == ChatKind::Task)).await;
     let find = |kind: ChatKind| state.chats.iter().find(|c| c.kind == kind).unwrap();
     let task = find(ChatKind::Task);
-    assert_eq!(("Plan my day", 1, "Look at the cards."), (task.title.as_str(), task.waiting, task.words.as_str()));
+    assert_eq!(("Plan my day", 1, "Look at the cards."), (task.title.split(',').next().unwrap(), task.waiting, task.words.as_str()));
     assert_eq!("Drink water", find(ChatKind::Scheduled).title);
     assert!(state.coming.is_empty() && state.tasks[0].last.is_some() && state.running == 0);
-    assert_eq!("Hi", state.chat.title(), "your own chat stays open");
+    assert_eq!("My day", state.chat.title(), "your own chat stays open");
 
     world.model_says(json!({ "content": "Nothing is late." }));
     assert_eq!(1, {
@@ -381,7 +389,7 @@ async fn a_task_runs_at_its_time_in_its_own_chat() {
     let card = state.chat.open_cards().next().unwrap().id;
     world.act(World::approve(&[card])).await;
     assert_eq!(format!("{NOTES}* Rest\n").as_bytes(), world.remote("home.org"));
-    assert!(state.chats.iter().any(|c| c.title == "Hi"));
+    assert!(state.chats.iter().any(|c| c.title == "My day"));
     assert!(world.post(Act::OpenChat { id: "../plans".to_owned() }).await.1.contains("gone"));
 }
 

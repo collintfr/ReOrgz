@@ -1,6 +1,10 @@
 package com.collintfr.reorgz
 
 import com.collintfr.orgzly.*
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performClick
+import kotlin.test.assertFalse
 import com.collintfr.reorgz.core.*
 import com.collintfr.reorgz.data.*
 import com.collintfr.reorgz.data.SavedSearch
@@ -54,9 +58,17 @@ class ScreensTest : Scenario() {
             screen.waitForIdle()
             picture("$name-$id")
             if (id == "agenda") {
-                // Each group shows its tasks, and the passport shows only under "Coming up".
-                listOf("Coming up", "Late", "No time", "With a time", "Repeating").forEach { scrollTo(it); see(it) }
-                scrollTo("Coming up")
+                listOf("Late", "No time", "With a time").forEach { scrollTo(it); see(it) }
+                assertFalse(sees("Renew passport"))
+                // The switch on top and the group have the same name.
+                screen.onAllNodesWithText("Repeating").onFirst().performClick()
+                see("Water the plants")
+                assertFalse(sees("Call Sam about the plan"))
+                picture("$name-agenda-repeating")
+                tap("Upcoming")
+                see("Renew passport")
+                assertFalse(sees("Water the plants"))
+                picture("$name-agenda-upcoming")
                 tapIcon("Hide this group")
                 until("The group didn't close") { !sees("Renew passport") }
                 tapIcon("Show this group")

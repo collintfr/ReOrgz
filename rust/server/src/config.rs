@@ -31,6 +31,9 @@ pub struct Config {
     /// Lets the app sync with the repository on this machine.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub phone_git: Option<PhoneGit>,
+    /// Lets Thoughty name each chat. It costs one short request to the model for each new chat.
+    #[serde(default = "yes")]
+    pub name_chats: bool,
     /// The key for the model's service, if it needs one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model_key_file: Option<PathBuf>,
@@ -65,6 +68,10 @@ pub struct Git {
 
 fn here() -> SocketAddr {
     SocketAddr::from(([127, 0, 0, 1], 8630))
+}
+
+fn yes() -> bool {
+    true
 }
 
 fn main_branch() -> String {

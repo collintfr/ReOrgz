@@ -6,6 +6,9 @@
     <string name="git" translatable="false">Git</string>
     <string name="syncthing" translatable="false">Syncthing</string>
 
+    <string name="channel_soon">Alarms that ring soon</string>
+    <string name="alarm_soon">Rings at %1$s.</string>
+    <string name="alarm_soon_locks">Rings at %1$s. You can skip it until %2$s.</string>
     <string name="channel_silent">Silent reminders</string>
     <string name="channel_standard">Reminders</string>
     <string name="channel_persistent">Reminders that stay until you act</string>
@@ -38,6 +41,11 @@
         <item quantity="one">Your review is ready. %1$d suggestion waits for you.</item>
         <item quantity="other">Your review is ready. %1$d suggestions wait for you.</item>
     </plurals>
+    <plurals name="chat_ready">
+        <item quantity="one">%1$d suggestion waits for you.</item>
+        <item quantity="other">%1$d suggestions wait for you.</item>
+    </plurals>
+    <string name="chat_failed">Thoughty couldn\'t finish. Open the chat to try again.</string>
     <string name="summary_empty">Nothing is planned for today</string>
     <plurals name="summary_title">
         <item quantity="one">%1$d thing for today.</item>

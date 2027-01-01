@@ -7,7 +7,7 @@ use std::sync::Mutex;
 
 use orgzly::{Date, DateTime, Document, Entry, Query, Timestamp};
 
-use crate::agenda::{self, AgendaDay, AgendaPage, Scope};
+use crate::agenda::{self, AgendaDay, AgendaPage, AgendaView, Scope};
 use crate::alarms::{self, AlarmLine, ReminderSettings, Ring, StopMethod};
 use crate::calendar::{self, BadCalendar};
 use crate::colors::{self, Shade};
@@ -49,6 +49,8 @@ pub struct OrgNames {
     pub alarm_snooze: String,
     pub alarm_days: String,
     pub alarm_off: String,
+    pub alarm_skip: String,
+    pub alarm_lock: String,
     pub color: String,
     pub icon: String,
     pub archive_ending: String,
@@ -70,6 +72,8 @@ pub fn org_names() -> OrgNames {
         alarm_snooze: own(alarms::ALARM_SNOOZE),
         alarm_days: own(alarms::ALARM_DAYS),
         alarm_off: own(alarms::ALARM_OFF),
+        alarm_skip: own(alarms::ALARM_SKIP),
+        alarm_lock: own(alarms::ALARM_LOCK),
         color: own(notebook::COLOR),
         icon: own(notebook::ICON),
         archive_ending: own(notebook::ARCHIVE_ENDING),
@@ -152,8 +156,16 @@ pub fn rank_tags(notebooks: &[Notebook], recent: &[String], typed: &str) -> Vec<
 // The agenda
 
 #[uniffi::export(default(query = None, show_done = false))]
-pub fn agenda_page(notebooks: &[Notebook], days: usize, today: Date, coming_days: usize, query: Option<String>, show_done: bool) -> AgendaPage {
-    agenda::page(notebooks, days, today, coming_days, query.as_deref().map(Query::parse).as_ref(), show_done)
+pub fn agenda_page(
+    notebooks: &[Notebook],
+    view: AgendaView,
+    days: usize,
+    today: Date,
+    coming_days: usize,
+    query: Option<String>,
+    show_done: bool,
+) -> AgendaPage {
+    agenda::page(notebooks, view, days, today, coming_days, query.as_deref().map(Query::parse).as_ref(), show_done)
 }
 
 /// Each date on its own day, for the calendar.
@@ -239,6 +251,30 @@ pub fn alarm_list(notebooks: &[Notebook], now: DateTime, settings: &ReminderSett
 #[uniffi::export]
 pub fn alarm_plan(notebooks: &[Notebook], after: DateTime, settings: &ReminderSettings) -> Vec<Ring> {
     alarms::build(notebooks, after, settings, 3)
+}
+
+/// What a change in the notes means for the alarms that the phone has planned.
+#[uniffi::export]
+pub fn alarm_change(notebooks: &[Notebook], state: &AlarmState, settings: &ReminderSettings) -> AlarmEvent {
+    let snoozed = state.snoozed.iter().filter(|l| alarms::is_live(notebooks, &l.ring)).cloned().collect();
+    AlarmEvent::Changed(alarm_plan(notebooks, state.handled, settings), snoozed)
+}
+
+#[uniffi::export]
+pub fn skip_ring(entry: Entry, at: DateTime, now: DateTime) -> Entry {
+    alarms::skip(&entry, at, now)
+}
+
+/// How many minutes before a ring it locks. 0 means never.
+#[uniffi::export]
+pub fn lock_minutes(entry: Entry) -> i32 {
+    alarms::lock_minutes(&entry)
+}
+
+/// The rings that the user can't get out of any more.
+#[uniffi::export]
+pub fn locked_rings(state: &AlarmState, now: DateTime) -> Vec<Ring> {
+    state.locked_rings(now)
 }
 
 #[uniffi::export]
@@ -416,6 +452,9 @@ pub struct Shades {
     pub fresh: Shade,
     pub late_back: Shade,
     pub late_row: Shade,
+    pub needs_back: Shade,
+    pub glow: Shade,
+    pub cross: Shade,
     pub selected: Shade,
     pub alongside: Shade,
     pub delete: i32,
@@ -441,6 +480,9 @@ pub fn shades() -> Shades {
         fresh: colors::FRESH,
         late_back: colors::LATE_BACK,
         late_row: colors::LATE_ROW,
+        needs_back: colors::NEEDS_BACK,
+        glow: colors::GLOW,
+        cross: colors::CROSS,
         selected: colors::SELECTED,
         alongside: colors::ALONGSIDE,
         delete: colors::DELETE,
@@ -469,10 +511,10 @@ pub fn new_chat() -> Chat {
     Chat::default()
 }
 
-/// The first thing that the user said, or the reminder that started the chat.
+/// The chat's name, or the first thing that the user said.
 #[uniffi::export]
 pub fn chat_title(chat: &Chat) -> String {
-    chat.title().to_owned()
+    chat.title()
 }
 
 #[uniffi::export]

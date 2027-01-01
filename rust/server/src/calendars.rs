@@ -10,12 +10,6 @@ const PATIENCE: Duration = Duration::from_secs(60);
 /// A larger answer is surely not a calendar.
 const MOST_BYTES: usize = 32 << 20;
 
-/// The user's time zone, which is also the server's.
-pub fn zone() -> String {
-    let set = std::env::var("TZ").ok().filter(|z| z.contains('/'));
-    set.or_else(|| iana_time_zone::get_timezone().ok()).unwrap_or_else(|| "UTC".to_owned())
-}
-
 /// The text behind a link. An error never names the link, because anyone who has it can read the calendar.
 pub async fn get(link: &str) -> Result<String> {
     let http = Client::builder().connect_timeout(Duration::from_secs(20)).timeout(PATIENCE).build()?;

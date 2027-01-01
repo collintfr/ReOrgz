@@ -72,6 +72,7 @@ class HomeServer(private val folder: File) : AutoCloseable {
         File(folder, "settings.toml").writeText("""
             listen = "127.0.0.1:$port"
             data = "$folder/data"
+            nameChats = false
             tokenFile = "$folder/token"
             [git]
             url = "$repo"

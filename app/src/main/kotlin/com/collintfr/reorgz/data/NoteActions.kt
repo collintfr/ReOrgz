@@ -158,6 +158,11 @@ class NoteActions(private val notes: Notes, private val settings: Store<AppSetti
     /** Turns an alarm on or off, and keeps its settings. */
     suspend fun turnAlarm(ref: EntryRef, on: Boolean) = change(ref) { it.withProperty(ORG.alarmOff, if (on) null else "t") }
 
+    suspend fun skipRing(ref: EntryRef, at: LocalDateTime) = change(ref) { skipRing(it, at, clock()) }
+
+    /** Brings back the rings that the user skipped. */
+    suspend fun ringAgain(ref: EntryRef) = change(ref) { it.withProperty(ORG.alarmSkip, null) }
+
     /** Adds an entry and returns its reference. Creates the notebook if it doesn't exist. */
     suspend fun add(notebook: String, parent: EntryRef?, make: (Keywords) -> Entry): EntryRef? {
         var result: EntryRef? = null

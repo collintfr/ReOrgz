@@ -20,6 +20,8 @@ pub struct Setup {
     pub mail: Vec<Email>,
     /// The user's email accounts.
     pub accounts: Vec<String>,
+    /// The user's time zone now, such as "Europe/Paris".
+    pub zone: String,
 }
 
 impl Setup {
@@ -95,8 +97,10 @@ Things for object: include {THINGS}. find_alarm_stop searches all {things} of th
 {saved} The user adds more in Settings > Ways to stop alarms. You can't add them.
 alarm_sound: {sounds}. The usual one is {sound}.
 alarm_snooze: minutes, or 0 for no snooze. The usual time is {snooze}.
+alarm_lock: how long before a ring the user can no longer get out of it, such as '3h' for a wake-up alarm. Most alarms need none.
+alarm_skip: 'next' skips one ring, and a repeating alarm rings again on its later dates. You can't skip a ring that is locked.
 Only the entry's own tag rings, not a tag on its parent. An alarm for a finished task doesn't ring.
-The Alarms screen, in the bar at the bottom, lists the alarms from every notebook. The user can turn one off there and keep its settings (ALARM_OFF). To turn it on again, set 'reminder' to alarm."
+The Alarms screen, in the bar at the bottom, lists the alarms from every notebook. The user can turn one off there and keep its settings (ALARM_OFF). They can also skip the next ring there, and undo that. To turn an alarm on again, set 'reminder' to alarm."
             )
         }
         "reminders" => {
@@ -136,7 +140,7 @@ Tag names hold letters, numbers and _."
 Scheduled tasks now: {tasks}"
             )
         }
-        "app" => "Agenda shows tasks to come, late tasks, and each day. Calendar shows a month, a week or a day. Both hide finished tasks unless the user ticks \"Show done\". In a notebook, a swipe right deletes a note and a swipe left archives it. Notebooks lists the files, with colors and icons that the user picks. A calendar link, such as an .ics address, becomes a notebook of its own: the user adds it under Settings, Calendars. The Thoughty screen keeps past chats. If the user's server has email accounts, it sorts new email, suggests tasks and follow-ups, and saves drafts in the mailbox. The notebook Thoughty's Brain holds what you know about people and the user's life, and the user can read and change it like any other. ReOrgz syncs with Syncthing, WebDAV or Git, and has home screen widgets. The user changes settings, you can't."
+        "app" => "Agenda shows tasks to come, late tasks, and each day. Calendar shows a month, a week or a day. Both hide finished tasks unless the user ticks \"Show done\". In a notebook, a swipe right deletes a note and a swipe left archives it. Notebooks lists the files, with colors and icons that the user picks. A calendar link, such as an .ics address, becomes a notebook of its own: the user adds it under Settings, Calendars. The Thoughty screen keeps past chats. If the user's server has email accounts, it sorts new email, suggests tasks and follow-ups, and saves drafts in the mailbox. The notebook Thoughty's Brain holds what you know about people and the user's life. What is under the heading Always in mind, or has the tag 'always', is part of every chat. You look up the rest only when you need it. The user can read and change it like any other. ReOrgz syncs with Syncthing, WebDAV or Git, and has home screen widgets. The user changes settings, you can't."
             .to_owned(),
         _ => return None,
     };

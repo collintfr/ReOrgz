@@ -60,6 +60,13 @@ object ThoughtyJson : RustJson<ThoughtySettings>("Thoughty", ::writeThoughty, ::
 object UpdateJson : RustJson<Update>("Update", ::writeUpdate, ::readUpdate)
 object WaysOutJson : RustJson<WaysOut>("WaysOut", ::writeWaysOut, ::readWaysOut)
 
+object AgendaViewJson : KSerializer<AgendaView> {
+    override val descriptor = PrimitiveSerialDescriptor("AgendaView", PrimitiveKind.STRING)
+    override fun serialize(encoder: Encoder, value: AgendaView) = encoder.encodeString(value.name)
+    override fun deserialize(decoder: Decoder): AgendaView = AgendaView.valueOf(decoder.decodeString())
+}
+
+typealias SavedAgendaView = @Serializable(AgendaViewJson::class) AgendaView
 typealias SavedAlarmState = @Serializable(AlarmStateJson::class) AlarmState
 typealias SavedEntryRef = @Serializable(EntryRefJson::class) EntryRef
 typealias SavedHealth = @Serializable(HealthJson::class) Health

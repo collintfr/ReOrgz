@@ -13,15 +13,16 @@ pub mod tools;
 mod turn;
 pub mod when;
 pub mod wire;
+pub mod zones;
 
 use std::collections::BTreeMap;
 
 use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use orgzly::{DateTime, Document};
+use orgzly::{Date, DateTime, Document};
 
-pub use agent::{Thoughty, last_words, place_reminder, reminder_chat, review_chat, task_chat};
+pub use agent::{Thoughty, chat_name, last_words, naming, place_reminder, reminder_chat, review_chat, task_chat};
 pub use change::{Change, ChangeKind, Done, Refused};
 pub use effect::{Effect, Reminding};
 pub use guide::{REMINDERS, SOUNDS, STOPS, Setup, TOPICS, help};
@@ -257,8 +258,10 @@ pub struct Chat {
     pub last: Option<DateTime>,
     pub ids: Vec<KnownId>,
     pub kind: ChatKind,
-    /// The name of the scheduled task that made this chat.
+    /// What made this chat, such as "Morning plan, Dec 23", if the user didn't start it.
     pub name: String,
+    /// The name from Thoughty or from the user. It wins over every other one.
+    pub topic: String,
     /// The first message that the model still gets.
     pub from: usize,
     /// Characters in one token. The server's own counts correct this first guess.
@@ -282,6 +285,7 @@ impl Default for Chat {
             ids: Vec::new(),
             kind: ChatKind::User,
             name: String::new(),
+            topic: String::new(),
             from: 0,
             per_token: 3.0,
         }
@@ -293,18 +297,45 @@ impl Chat {
         (characters as f64 / self.per_token) as i32
     }
 
-    /// The first thing the user said, or the reminder that started the chat.
-    pub fn title(&self) -> &str {
-        if !self.name.is_empty() {
-            return &self.name;
+    /// The chat's name in a list. Without one, this is the first thing the user said, or the reminder that started the chat.
+    pub fn title(&self) -> String {
+        if !self.topic.is_empty() {
+            return self.topic.clone();
         }
-        let role = if self.kind == ChatKind::Scheduled { Role::Assistant } else { Role::User };
-        self.messages.iter().find(|m| m.role == role && !m.hidden).map_or("", |m| &m.text)
+        let dated = |name: &str| self.last.map_or_else(|| name.to_owned(), |at| format!("{name}, {}", short_day(at.date)));
+        match self.kind {
+            ChatKind::Mail if self.open_cards().next().is_some() => format!("{}, {} to decide", self.name, self.open_cards().count()),
+            ChatKind::Mail => dated(&self.name),
+            ChatKind::Review if self.name.is_empty() => dated("Review"),
+            _ if !self.name.is_empty() => self.name.clone(),
+            kind => {
+                let role = if kind == ChatKind::Scheduled { Role::Assistant } else { Role::User };
+                self.messages.iter().find(|m| m.role == role && !m.hidden).map_or("", |m| &m.text).to_owned()
+            }
+        }
+    }
+
+    /// Why the chat needs the user, or empty. This one rule decides about the raised hand in the list, the one
+    /// on the tab, and the notification. The text changes with each new reason, so the phone tells each one once.
+    pub fn need(&self) -> String {
+        let has_cards = self.open_cards().next().is_some();
+        match self.phase {
+            Phase::Ready if has_cards => format!("cards-{}", self.next_id),
+            Phase::Failed => format!("failed-{}", self.messages.len()),
+            _ => String::new(),
+        }
     }
 
     pub fn open_cards(&self) -> impl Iterator<Item = &Card> {
         self.cards.iter().filter(|c| c.status == CardStatus::Open)
     }
+}
+
+/// Such as "Jan 12".
+fn short_day(day: Date) -> String {
+    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    let (_, month, day) = day.parts();
+    format!("{} {day}", MONTHS[month as usize - 1])
 }
 
 /// A suggestion that the user approves. `edited` replaces the suggested org text.

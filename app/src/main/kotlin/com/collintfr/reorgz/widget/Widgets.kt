@@ -67,6 +67,7 @@ import com.collintfr.reorgz.ui.MainActivity
 import com.collintfr.reorgz.ui.color
 import com.collintfr.reorgz.ui.partName
 import com.collintfr.reorgz.ui.plain
+import com.collintfr.reorgz.ui.viewName
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.YearMonth
@@ -143,16 +144,17 @@ class AgendaWidget : NotesWidget() {
         val look = settings.widgets[number] ?: WidgetLook()
         val today = LocalDate.now()
         val query = look.search.takeIf { it.isNotBlank() }
-        val page = agendaPage(books, look.days, today, settings.comingDays, query, look.showDone)
+        val page = agendaPage(books, look.view, look.days, today, settings.upcomingDays, query, look.showDone)
         var left = if (look.rows > 0) look.rows else 200
         fun group(name: Int, items: List<AgendaItem>, isLate: Boolean = false): List<Line> {
             val shown = items.take(left)
             left -= shown.size
             return if (shown.isEmpty()) emptyList() else listOf(Line.Group(context.getString(name), isLate)) + shown.map { Line.Item(it, isLate) }
         }
-        val lines = group(R.string.coming_up, page.coming) + group(R.string.late, page.late, isLate = true) + page.days.flatMap { (day, parts) ->
+        val isUpcoming = look.view == AgendaView.UPCOMING
+        val lines = (if (isUpcoming) group(R.string.upcoming, page.coming) else emptyList()) + group(R.string.late, page.late, isLate = true) + page.days.flatMap { (day, parts) ->
             parts.groupBy { it.part }.flatMap { (part, items) -> group(partName(part), items) }.let { if (it.isEmpty()) it else listOf(Line.Day(day)) + it }
-        }
+        } + (if (isUpcoming) emptyList() else group(R.string.later, page.coming))
         val size = LocalSize.current
         val small = size.height < 90.dp
         val narrow = size.width < 160.dp
@@ -163,6 +165,11 @@ class AgendaWidget : NotesWidget() {
                 Text(
                     today.format(DateTimeFormatter.ofPattern(if (narrow) "EEE d" else if (size.width < 260.dp) "EEE d MMM" else "EEEE, d MMMM")), style = style(look.textSize + 2, GlanceTheme.colors.primary, bold = true), maxLines = 1,
                     modifier = GlanceModifier.defaultWeight().clickable(actionStartActivity(Widgets.open(context, "agenda", MainActivity.AGENDA))),
+                )
+                // A tap goes to the next view.
+                if (!narrow) Text(
+                    context.getString(viewName(look.view)), style = style(look.textSize, GlanceTheme.colors.onSecondaryContainer, bold = true), maxLines = 1,
+                    modifier = GlanceModifier.cornerRadius(12.dp).background(GlanceTheme.colors.secondaryContainer).padding(horizontal = 10.dp, vertical = 4.dp).clickable(actionRunCallback<ViewCallback>()),
                 )
                 IconButton(R.drawable.ic_add, R.string.new_note, actionStartActivity(Widgets.open(context, "capture", MainActivity.CAPTURE)))
             }
@@ -221,6 +228,18 @@ private val SHADES = shades()
 
 private fun dayName(context: Context, day: LocalDate, today: LocalDate): String =
     if (day == today.plusDays(1)) context.getString(R.string.tomorrow) else day.format(DateTimeFormatter.ofPattern("EEEE, d MMMM"))
+
+/** Shows the next view in one agenda widget. */
+class ViewCallback : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        val number = GlanceAppWidgetManager(context).getAppWidgetId(glanceId)
+        context.app.graph.settings.update { s ->
+            val look = s.widgets[number] ?: WidgetLook()
+            s.copy(widgets = s.widgets + (number to look.copy(view = AgendaView.entries[(look.view.ordinal + 1) % AgendaView.entries.size])))
+        }
+        AgendaWidget().update(context, glanceId)
+    }
+}
 
 class DoneCallback : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {

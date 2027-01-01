@@ -97,7 +97,7 @@ fun EditorScreen(notebook: String, ref: EntryRef?) {
     val words = remember(books) {
         Vocabulary(
             keywords, (rankTags(books, ui.graph.settings.value.recentTags) + ORG.tags).distinct(),
-            listOf("REPEAT_UNTIL", ORG.alarmAt, ORG.alarmLead, ORG.alarmDismiss, ORG.alarmSound, ORG.alarmSnooze, ORG.alarmDays),
+            listOf("REPEAT_UNTIL", ORG.alarmAt, ORG.alarmLead, ORG.alarmDismiss, ORG.alarmSound, ORG.alarmSnooze, ORG.alarmDays, ORG.alarmLock),
             books.flatMap { n -> n.doc.entries().map { it.title } }, LocalDate.now(),
         )
     }

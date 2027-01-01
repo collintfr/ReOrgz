@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.automirrored.filled.Label
 import androidx.compose.material.icons.filled.Alarm
+import androidx.compose.material.icons.filled.AlarmOff
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Code
@@ -219,6 +220,15 @@ fun EntryMenu(entry: Entry, ref: EntryRef, canOpen: Boolean = false, onClose: ()
             Action(Icons.Default.Event, R.string.set_dates) { panel = Panel.WHEN }
             Action(Icons.AutoMirrored.Filled.Label, R.string.set_tags) { panel = Panel.TAGS }
             Action(Icons.Default.Alarm, R.string.set_alarm) { panel = Panel.ALARM }
+            if (ORG.alarm in entry.tags) {
+                val now = rememberNow()
+                val book = ui.graph.notes.notebook(ref.notebook)
+                val next = remember(book, now) { book?.let { b -> alarmList(listOf(b), now, ui.graph.settings.value.reminders).firstOrNull { it.ref == ref }?.next } }
+                if (next != null && !ui.graph.alarms.isLocked(next)) Action(Icons.Default.AlarmOff, R.string.skip_ring) {
+                    if (ui.graph.alarms.skip(next)) ui.run { ui.graph.actions.skipRing(ref, next.at) }
+                    onClose()
+                }
+            }
             Action(Icons.AutoMirrored.Filled.DriveFileMove, R.string.move) { panel = Panel.MOVE }
             Action(Icons.Default.Code, R.string.edit_org_text) { onClose(); ui.go(Place.Editor(ref.notebook, ref)) }
             Action(if (ref.isArchived) Icons.Default.Unarchive else Icons.Default.Archive, if (ref.isArchived) R.string.restore else R.string.archive) { onClose(); ui.archive(ref) }

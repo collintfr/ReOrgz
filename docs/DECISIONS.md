@@ -509,7 +509,7 @@ You asked for releases through semantic-release and for update checks in the app
 - **Why:** Each later day stays complete, and daily tasks don't fill the top.
 - **Other option:** Showing it only at the top.
 - **To change it later:** Easy
-- **Status:** Approved
+- **Status:** Replaced by decision 160
 
 ### 61. A late task that repeats stays under "Repeating"
 
@@ -1341,3 +1341,96 @@ You asked for less code of our own, no repeated code, and code that is easy to r
 - **Other option:** Keep both as they were.
 - **To change it later:** Easy
 - **Status:** Approved
+
+## A calmer ReOrgz
+
+You approved the plan for these changes. Decisions that the plan didn't name say so in their status.
+
+### 157. Skip one ring of an alarm
+
+- **Choice:** **Skip next ring** turns off only the next ring. The note keeps the skipped time in the property `ALARM_SKIP`. Later rings of a repeating alarm stay, and you can undo a skip. **Mark done** sits next to it. If you finish, delete or skip a task, its snoozed alarm stops too.
+- **Why:** The switch turned off every later ring as well, and a snoozed alarm rang even after you finished its task.
+- **What changes:** The two buttons show in the list of alarms only if the alarm rings within a day. The menu of a note always has them.
+- **Other option:** Keep skips only on the phone. Then your other devices and Thoughty wouldn't know about them.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 158. Lock an alarm before it rings
+
+- **Choice:** You can lock an alarm for some time before it rings, such as 3 hours. The note keeps this in `ALARM_LOCK`. Once the lock starts, nothing stops the ring: not a skip, not the switch, not finishing, moving or deleting the note, and not a change from another device. Alarms have no lock unless you set one.
+- **Why:** You want a wake-up alarm that you can't get out of late at night.
+- **Limit:** If you set an alarm after its lock time has started, the lock begins with the next ring. So you can still fix a mistake.
+- **Other option:** Lock only the buttons. Then deleting the note would be a way out.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 159. A silent notification before an alarm
+
+- **Choice:** One hour before an alarm, you get a silent notification with **Skip** and **Done**. For a locked alarm, it comes one hour before the lock starts. You can turn these off in the reminder settings.
+- **Why:** You can act before the alarm rings, without looking for it in the app.
+- **Other option:** No notification, and only the buttons in the app.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 160. Three views for the agenda and the widget
+
+- **Choice:** **Today** shows late tasks, today and the next days. **Upcoming** shows tasks due later. **Repeating** shows only tasks that repeat. Both open on Today. Together, the views leave out no task. "Show done" and your saved searches moved into a filter menu.
+- **Why:** You asked for these views. One long page mixed all three.
+- **What changes:** The group "Coming up" is now the view **Upcoming**. This replaces decision 60.
+- **Other option:** Keep the groups on one page, folded.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 161. Chats get short names
+
+- **Choice:** After its first answer, Thoughty names your chat in two to five words. You can change the name: hold the chat in the list, or tap the name at the top. Chats that start by themselves say what they are and when, such as "Weekly review, Jan 12" or "Email: School, 7 to decide".
+- **Why:** The first thing that you typed made a poor name.
+- **What it costs:** One short request to your model for each new chat. Set `nameChats = false` in the server's settings file to turn it off.
+- **Other option:** Cut the first message short. It needs no request, but says less.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 162. One rule for the raised hand
+
+- **Choice:** A chat needs you if it has open cards, or if Thoughty couldn't finish. The list, the Thoughty tab and the notifications all use this one rule in `rust/rules`. Each new need sends one notification, unless you have that chat open. The notification goes away when you have decided.
+- **Why:** The tab and the list followed different rules, so they could disagree.
+- **What changes:** While Thoughty works on your message, the phone checks every 2 minutes, so you hear about the answer even after you leave the app. After this update, older chats with open cards send one notification each.
+- **Other option:** Keep the number on the tab. It didn't say which chat needed you.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 163. A calmer list of chats
+
+- **Choice:** The list is almost as wide as the screen. Chats that need you come first. Each group shows five chats, and **Show more** adds 20. A soft red ✕ replaces the trashcan, and still asks before it deletes.
+- **Why:** You asked for a wider and friendlier list.
+- **Other option:** Delete at once, with **Undo**. The server has no undo for chats.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 164. Thoughty uses your phone's time zone
+
+- **Choice:** The phone tells your server its time zone, and tells it again when you travel. Thoughty's "now", its reminders and its scheduled tasks follow that zone. If a time comes with another zone, such as "15:00 GMT", code converts it to your time before it goes on a card. It knows summer time. Thoughty can also convert a time just to tell you.
+- **Why:** You asked for this. Models often get sums with time zones wrong. Before, the server used its own zone, and read "15:00 GMT" wrong or not at all.
+- **Short names:** People write "EST" in summer too, so it means the clocks in New York. "CST" and "BST" mean Chicago and London. "IST" has three meanings, so Thoughty must name a place.
+- **Limit:** Dates in your notes have no time zone, as always in org. If you travel, 9:00 stays 9:00. A weekly event in another zone can be an hour off for the weeks when only one of the two places has changed its clocks.
+- **Other option:** Let the model do the sum. It needs less code, but makes mistakes around summer time.
+- **To change it later:** Easy
+- **Status:** Waits for your approval
+
+### 165. Two parts in Thoughty's Brain
+
+- **Choice:** Entries with the tag `always`, and everything under them, are part of every chat and of every look at new email. Everything else is a memory, which Thoughty looks up only when it needs it. A new Brain starts with two headings: **Always in mind** and **Memories**. New entries go under the right one.
+- **Why:** You asked for a clear line between lasting rules and single facts.
+- **Your Brain now:** If yours has no such headings yet, the server doesn't add them, because it never changes your notes without asking. Add the tag `always` to a heading yourself, or ask Thoughty to do it.
+- **Limit:** Thoughty sees at most 4,000 characters of the first part, or a small model has no room for the chat. If there is more, it tells you. As before, nothing goes in until you approve it. This changes decision 151, where the file held only its title.
+- **Other option:** Two notebooks. Then moving something between them is more work, and you have one more file.
+- **To change it later:** Easy
+- **Status:** Waits for your approval
+
+### 166. Two more tests than the limit
+
+- **Choice:** `rust/rules` may now have 75 tests in 20 seconds. The new ones cover time zones, and when a chat needs you.
+- **Why:** Both are new rules with no test to extend. They take under a second together.
+- **Other option:** Join them with tests about something else. Then a failure says less about its cause.
+- **To change it later:** Easy
+- **Status:** Waits for your approval
