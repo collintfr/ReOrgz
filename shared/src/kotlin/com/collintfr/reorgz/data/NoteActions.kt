@@ -80,6 +80,12 @@ class NoteActions(private val notes: Notes, private val settings: Store<AppSetti
         }
     }
 
+    /** Gives a note this day: in place of the date that it has, or as the day when it starts. */
+    suspend fun planFor(ref: EntryRef, day: LocalDate) = change(ref) { e ->
+        val (plan, old) = e.scheduled?.let { Plan.SCHEDULED to it } ?: e.deadline?.let { Plan.DEADLINE to it } ?: (Plan.SCHEDULED to null)
+        e.withPlan(plan, old?.copy(date = day) ?: Timestamp(day, null, null, true, null, null))
+    }
+
     suspend fun moveToTomorrow(ref: EntryRef) = change(ref) { e ->
         val tomorrow = clock().toLocalDate().plusDays(1)
         var next = e

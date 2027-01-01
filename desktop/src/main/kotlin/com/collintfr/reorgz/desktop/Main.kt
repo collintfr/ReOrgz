@@ -95,7 +95,7 @@ fun main() {
             },
             state, title = device.text(R.string.app_name), onPreviewKeyEvent = desk::onKey,
             onKeyEvent = { e ->
-                if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) device.goBack()
+                if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) { if (desk.carry.what != null) { desk.carry.letGo(); true } else device.goBack() }
                 // Only a typed letter that no text box took gets here.
                 else e.type == KeyEventType.Unknown && desk.onLetter(e.utf16CodePoint.toChar())
             },

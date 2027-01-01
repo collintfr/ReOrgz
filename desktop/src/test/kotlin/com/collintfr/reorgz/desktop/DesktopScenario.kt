@@ -68,6 +68,20 @@ class DesktopScenario {
     private fun tap(text: String, last: Boolean = false) { until("Can't find \"$text\"") { screen.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }; screen.onAllNodesWithText(text).let { if (last) it.onLast() else it.onFirst() }.tap() }
     private fun edit() = screen.onAllNodesWithContentDescription("Edit").onFirst().tap()
     private fun field(text: String) = screen.onAllNodes(hasSetTextAction() and hasText(text, substring = true)).also { until("Can't find the field \"$text\"") { it.fetchSemanticsNodes().isNotEmpty() } }.onFirst()
+    /** Drags the first thing with the one text onto the first with the other. */
+    private fun drag(what: String, to: String) {
+        until("Can't find \"$what\"") { sees(what) }
+        val (from, end) = listOf(what, to).map { screen.onAllNodesWithText(it).onFirst() }
+        val way = end.fetchSemanticsNode().boundsInRoot.center - from.fetchSemanticsNode().boundsInRoot.center
+        from.performMouseInput {
+            moveTo(center)
+            press()
+            for (i in 1..5) moveTo(center + way * (i / 5f))
+            release()
+        }
+        screen.waitForIdle()
+    }
+
     private fun press(key: Key, shift: Boolean = false) { screen.runOnIdle { assertTrue(desk.onKey(KeyEvent(key, KeyEventType.KeyDown, isCtrlPressed = true, isShiftPressed = shift))) }; screen.waitForIdle() }
 
     private fun picture(name: String) {
@@ -172,6 +186,13 @@ class DesktopScenario {
         picture("desktop")
         screen.runOnIdle { assertTrue(desk.onLetter('a')) }
         until("The task isn't in the notes", 20) { "* TODO Buy seeds" in note("home.org") }
+
+        // You drag the task under a heading in the left bar, and then onto Thoughty to ask about it.
+        screen.onAllNodesWithContentDescription("Show its notes").onFirst().tap()
+        drag("Buy seeds", "Garden")
+        until("The task isn't under the heading") { "** TODO Buy seeds" in note("home.org") }
+        drag("Buy seeds", "Ask Thoughty")
+        until("The question isn't about the task") { desk.side.about.single().let { it is About.Note && it.v1.path == listOf("Garden", "Buy seeds") } }
 
         // You skip tomorrow's alarm. The phone reads that from the note.
         screen.onAllNodesWithText("Alarms").onFirst().performClick()

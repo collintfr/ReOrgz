@@ -252,7 +252,7 @@ private fun LazyListScope.group(key: String, name: @Composable () -> String, ite
     if (open) items(items.size, { "$key${items[it].ref.handle()}${items[it].kind}${items[it].time}" }, { "task" }) { i ->
         val item = items[i]
         val box = if (isLate) LocalMarks.current.lateRow else MaterialTheme.colorScheme.surfaceContainer
-        Box(Modifier.fillMaxWidth().bracket(Piece.MIDDLE, isLate).padding(start = 26.dp, end = 20.dp, bottom = 6.dp)) { EntryRow(item.entry, item.ref, agendaNote(item), lines = 2, box = box) }
+        Box(Modifier.fillMaxWidth().bracket(Piece.MIDDLE, isLate).padding(start = 26.dp, end = 20.dp, bottom = 6.dp)) { EntryRow(item.entry, item.ref, agendaNote(item), lines = 2, box = box, item = item) }
     }
     item("$key-end", "end") { Box(Modifier.fillMaxWidth().height(20.dp).clipToBounds().bracket(Piece.END, isLate)) }
 }
@@ -372,7 +372,7 @@ private fun rememberDays(first: LocalDate, count: Int): Map<LocalDate, List<Agen
 private fun TaskBox(item: AgendaItem, drag: Drag?, onDrop: () -> Unit) {
     val books by LocalUi.current.graph.notes.notebooks.collectAsState()
     Draggable(item, drag, onDrop) {
-        EntryRow(item.entry, item.ref, agendaNote(item), longPress = false, lines = 2, box = MaterialTheme.colorScheme.surfaceContainer, notebook = books.named(item.ref.notebook))
+        EntryRow(item.entry, item.ref, agendaNote(item), longPress = false, lines = 2, box = MaterialTheme.colorScheme.surfaceContainer, notebook = books.named(item.ref.notebook), item = item)
     }
 }
 
@@ -423,7 +423,7 @@ private fun MonthPage(day: LocalDate, first: LocalDate, drag: Drag?, onDrop: () 
             item { Column { if (listed.any { days.getValue(it).isNotEmpty() }) Hint(R.string.drag_hint, Modifier.padding(16.dp)); Spacer(Modifier.height(80.dp)) } }
         }
         // While the user drags, the month covers the list, so every day is in reach.
-        if (drag?.item != null) Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceContainerLow, shadowElevation = 8.dp) { Grid(drag) }
+        if (drag?.item != null || drag != null && LocalCarry.current?.what?.ref != null) Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceContainerLow, shadowElevation = 8.dp) { Grid(drag) }
     }
 }
 
@@ -471,6 +471,14 @@ private fun MonthPicker(month: YearMonth, onClose: () -> Unit, onPick: (YearMont
 
 @Composable
 private fun DropDay(date: LocalDate, drag: Drag?, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val ui = LocalUi.current
+    if (LocalCarry.current != null) return Box(modifier.catches({ it.ref != null && it.item?.day != date }, 8) { c ->
+        ui.run {
+            val item = c.item
+            if (item != null) ui.graph.actions.reschedule(item.ref, item.kind, item.day, date) else ui.graph.actions.planFor(c.ref!!, date)
+            ui.sayWithUndo(R.string.moved_to_day, shortDay(date))
+        }
+    }) { content() }
     val over = drag != null && drag.target == date
     if (drag != null) DisposableEffect(date) { onDispose { drag.days.remove(date) } }
     Box(modifier.onGloballyPositioned { drag?.days?.set(date, it.boundsInRoot()) }.background(if (over) MaterialTheme.colorScheme.primaryContainer else Color.Transparent, RoundedCornerShape(8.dp))) { content() }
@@ -480,9 +488,11 @@ private fun DropDay(date: LocalDate, drag: Drag?, modifier: Modifier = Modifier,
 private fun Draggable(item: AgendaItem, drag: Drag?, onDrop: () -> Unit, content: @Composable () -> Unit) {
     var place by remember { mutableStateOf(Offset.Zero) }
     val drop by rememberUpdatedState(onDrop)
+    // With a mouse, the row itself moves, and it can go further than this page.
+    val carry = LocalCarry.current
     Box(
         Modifier.onGloballyPositioned { place = it.positionInRoot() }.pointerInput(item, drag) {
-            if (drag != null) detectDragGesturesAfterLongPress(onDragStart = { drag.item = item; drag.at = place + it; drag.moved = 0f }, onDragEnd = { drop() }, onDragCancel = { drag.item = null }) { change, move -> change.consume(); drag.at += move; drag.moved += move.getDistance() }
+            if (drag != null && carry == null) detectDragGesturesAfterLongPress(onDragStart = { drag.item = item; drag.at = place + it; drag.moved = 0f }, onDragEnd = { drop() }, onDragCancel = { drag.item = null }) { change, move -> change.consume(); drag.at += move; drag.moved += move.getDistance() }
         },
     ) { content() }
 }
@@ -507,14 +517,14 @@ private fun MonthCell(date: LocalDate, items: List<AgendaItem>, books: Map<Strin
 @Composable
 private fun ColumnScope.DayHours(items: List<AgendaItem>) = Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
     val (timed, whole) = items.partition { it.time != null }
-    whole.forEach { EntryRow(it.entry, it.ref, agendaNote(it), lines = 2) }
+    whole.forEach { EntryRow(it.entry, it.ref, agendaNote(it), lines = 2, item = it) }
     val from = minOf(7, timed.minOfOrNull { it.time!!.hour } ?: 7)
     val to = maxOf(21, timed.maxOfOrNull { it.time!!.hour } ?: 21)
     for (hour in from..to) {
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).border(0.5.dp, MaterialTheme.colorScheme.surfaceContainerHighest)) {
             Text(clock(LocalDate.now().atTime(hour, 0)), Modifier.width(72.dp).padding(8.dp), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
             Column(Modifier.weight(1f)) {
-                timed.filter { it.time!!.hour == hour }.forEach { item -> EntryRow(item.entry, item.ref, agendaNote(item), lines = 2, lead = { if (ORG.alarm in item.entry.tags) Icon(Icons.Default.Alarm, stringResource(R.string.alarm), Modifier.size(18.dp), MaterialTheme.colorScheme.primary) }) }
+                timed.filter { it.time!!.hour == hour }.forEach { item -> EntryRow(item.entry, item.ref, agendaNote(item), lines = 2, item = item, lead = { if (ORG.alarm in item.entry.tags) Icon(Icons.Default.Alarm, stringResource(R.string.alarm), Modifier.size(18.dp), MaterialTheme.colorScheme.primary) }) }
             }
         }
     }

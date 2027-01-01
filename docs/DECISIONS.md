@@ -1650,3 +1650,13 @@ You approved the plan for these changes. Decisions that the plan didn't name say
 - **Other option:** The desktop's own password store. Not every desktop has one, and it also opens for any program that runs as you.
 - **To change it later:** Medium
 - **Status:** You approved the plan
+
+### 191. Dragging with the mouse
+
+- **Choice:** You can drag a note onto a notebook or heading in the left bar to move it, onto a day in the calendar to change its date, and onto Thoughty to ask about it. A closed notebook opens if you wait over it. You can drag a tab to the right half of the window, or to another place in the row. Press Escape to stop. You can undo a move or a new date.
+- **Why:** You want to handle notes like objects. The app shows which places can take the note before you let go.
+- **What changes:** If you drag a note with no date onto a day, that day becomes its start. A note that you drag onto Thoughty joins the open chat. **Ask Thoughty** in the menu still starts a new one.
+- **Limits:** You drag one note at a time. To move more, right-click a note, press **Select**, and click the others.
+- **Other option:** Only menus.
+- **To change it later:** Easy
+- **Status:** You approved the plan. The details wait for your approval

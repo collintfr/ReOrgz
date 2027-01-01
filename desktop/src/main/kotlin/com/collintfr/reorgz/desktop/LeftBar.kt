@@ -32,6 +32,7 @@ import com.collintfr.reorgz.R
 import com.collintfr.reorgz.core.*
 import com.collintfr.reorgz.data.*
 import com.collintfr.reorgz.ui.*
+import kotlinx.coroutines.delay
 
 val PAGES = listOf(Place.Agenda, Place.Calendar(), Place.Alarms, Place.Contacts, Place.Thoughty)
 private const val CHATS_AT_FIRST = 6
@@ -40,7 +41,7 @@ private const val CHATS_MORE = 20
 /** One row of the left bar. */
 @Composable
 private fun Line(
-    words: String, icon: ImageVector? = null, isOn: Boolean = false, tint: Color? = null, deep: Int = 0, modifier: Modifier = Modifier, onRight: (() -> Unit)? = null,
+    words: String, icon: ImageVector? = null, isOn: Boolean = false, tint: Color? = null, deep: Int = 0, modifier: Modifier = Modifier, drag: Modifier = Modifier, onRight: (() -> Unit)? = null,
     lead: (@Composable () -> Unit)? = null, end: (@Composable (Boolean) -> Unit)? = null, onClick: () -> Unit,
 ) {
     val c = MaterialTheme.colorScheme
@@ -48,7 +49,7 @@ private fun Line(
     val isOver by touches.collectIsHoveredAsState()
     Row(
         modifier.fillMaxWidth().height(34.dp).clip(RoundedCornerShape(10.dp)).background(if (isOn) c.secondaryContainer else Color.Transparent).hoverable(touches)
-            .then(if (onRight != null) Modifier.onRightClick(onRight) else Modifier).clickable(role = Role.Button, onClick = onClick).semantics { selected = isOn }.padding(start = (10 + deep * 18).dp, end = 4.dp),
+            .then(if (onRight != null) Modifier.onRightClick(onRight) else Modifier).clickable(role = Role.Button, onClick = onClick).then(drag).semantics { selected = isOn }.padding(start = (10 + deep * 18).dp, end = 4.dp),
         Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
     ) {
         lead?.invoke()
@@ -130,8 +131,12 @@ private fun NotebookLines(desk: Desk, n: Notebook, here: Place) {
     NotebookMenu(n, menu, { menu = false }) { items ->
         PointerMenu({ menu = false }) { MenuItems { menu = false }.run { Item(R.string.open_new_tab) { desk.openTab(Place.Outline(n.name)) }; items() } }
     }
+    val carry = LocalCarry.current
+    val spot = remember { Any() }
+    // Wait a moment over a closed notebook, and it opens, so that a heading can take the note.
+    if (!isOpen && carry?.what?.ref != null && carry.under == spot) LaunchedEffect(Unit) { delay(700); desk.openNotebooks += n.name }
     Line(
-        n.label(), isOn = here == Place.Outline(n.name), onRight = { menu = true },
+        n.label(), isOn = here == Place.Outline(n.name), modifier = Modifier.catches({ c -> c.ref?.let { it.notebook != n.name || it.path.size > 1 } == true }, key = spot) { desk.move(it.ref!!, n.name, null) }, onRight = { menu = true },
         lead = {
             Icon(
                 if (isOpen) Icons.Default.ExpandMore else Icons.Default.ChevronRight, label,
@@ -152,7 +157,9 @@ private const val HEADINGS = 40
 @Composable
 private fun HeadingLine(desk: Desk, e: com.collintfr.orgzly.Entry, ref: EntryRef, isOn: Boolean) {
     var menu by remember { mutableStateOf(false) }
-    Line(plain(e.title), isOn = isOn, deep = 1 + e.level, onRight = { menu = true }) { desk.open(Place.Note(ref)) }
+    fun takes(r: EntryRef) = r.notebook != ref.notebook || r != ref && ref.path.take(r.path.size) != r.path && r.path.dropLast(1) != ref.path
+    val spot = Modifier.catches({ it.ref?.let(::takes) == true }) { desk.move(it.ref!!, ref.notebook, ref) }
+    Line(plain(e.title), isOn = isOn, deep = 1 + e.level, modifier = spot, drag = Modifier.carries { Carried(plain(e.title), ref) }, onRight = { menu = true }) { desk.open(Place.Note(ref)) }
     if (menu) EntryMenu(e, ref) { menu = false }
 }
 

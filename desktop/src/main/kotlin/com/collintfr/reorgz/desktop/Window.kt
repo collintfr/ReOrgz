@@ -64,7 +64,7 @@ fun DeskView(desk: Desk) {
     LaunchedEffect(Unit) { for (why in graph.thoughty.refused) (desk.thoughty ?: desk.current).tell(graph.explain(why)) }
     ReOrgzTheme(graph.device, settings) {
         CompositionLocalProvider(
-            LocalDensity provides Density(density.density * SIZE, density.fontScale), LocalFrame provides Frame.TAB, LocalPointer provides { pointer }, LocalUi provides desk.current,
+            LocalDensity provides Density(density.density * SIZE, density.fontScale), LocalFrame provides Frame.TAB, LocalPointer provides { pointer }, LocalCarry provides desk.carry, LocalUi provides desk.current,
         ) {
             Surface(
                 Modifier.fillMaxSize().pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).let { e -> isCtrl = e.keyboardModifiers.isCtrlPressed; e.changes.firstOrNull()?.let { pointer = it.position.round() } } } },
@@ -73,9 +73,19 @@ fun DeskView(desk: Desk) {
                 if (settings.ready) Parts(desk) else SetupView()
                 desk.capture?.let { c -> CaptureSheet(c) { desk.capture = null } }
                 if (desk.finding) Finder(desk)
+                desk.carry.what?.let { Shadow(it.words, desk.carry) }
             }
         }
     }
+}
+
+/** What the user drags, next to the mouse. */
+@Composable
+private fun Shadow(words: String, carry: Carry) = Box(Modifier.fillMaxSize()) {
+    Surface(
+        Modifier.offset { carry.at.round() + IntOffset(12.dp.roundToPx(), 8.dp.roundToPx()) }.widthIn(max = 240.dp), RoundedCornerShape(10.dp),
+        MaterialTheme.colorScheme.run { if (carry.over == null) surfaceContainerHighest else primaryContainer }, shadowElevation = 6.dp,
+    ) { Text(words, Modifier.padding(horizontal = 12.dp, vertical = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge) }
 }
 
 @Composable
@@ -87,13 +97,17 @@ private fun Parts(desk: Desk) = Row(Modifier.fillMaxSize()) {
     }
     // One Thoughty is enough.
     if (desk.showsThoughty && desk.shown.none { it.here == Place.Thoughty }) Panel(Modifier.width(400.dp).fillMaxHeight().padding(top = 8.dp, bottom = 8.dp, end = 8.dp)) {
-        CompositionLocalProvider(LocalUi provides desk.side, LocalFrame provides Frame.PANEL) { ThoughtyScreen() }
+        CompositionLocalProvider(LocalUi provides desk.side, LocalFrame provides Frame.PANEL) { Box(Modifier.asks(desk)) { ThoughtyScreen() } }
     }
 }
 
 @Composable
 private fun Panel(modifier: Modifier, content: @Composable () -> Unit) =
     Surface(modifier, RoundedCornerShape(14.dp), MaterialTheme.colorScheme.background, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)), content = content)
+
+/** Drop a note on Thoughty to ask about it. */
+@Composable
+private fun Modifier.asks(desk: Desk): Modifier = catches({ it.ref != null && desk.current.canAsk(it.ref!!.notebook) }, 14) { desk.askAbout(it.ref!!) }
 
 /** The pages that the user sees. A page with words that aren't saved yet stays alive behind them. */
 @Composable
@@ -119,13 +133,14 @@ private fun Pages(desk: Desk) {
                     CompositionLocalProvider(LocalUi provides ui) {
                         val place = ui.here
                         keep.SaveableStateProvider("$tab-$place") {
-                            if (place == Place.Thoughty) Box(Modifier.fillMaxSize(), Alignment.TopCenter) { Box(Modifier.widthIn(max = 820.dp)) { Show(place) { desk.capture = it } } }
+                            if (place == Place.Thoughty) Box(Modifier.fillMaxSize().asks(desk), Alignment.TopCenter) { Box(Modifier.widthIn(max = 820.dp)) { Show(place) { desk.capture = it } } }
                             else Show(place) { desk.capture = it }
                         }
                     }
                 }
             }
         }
+        if (desk.carry.what?.tab != null) Box(Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(0.5f).catches({ it.tab != null && it.tab != tabs.right }, 14) { desk.act(TabAct.Split(it.tab!!)) })
         if (tabs.right != null) VerticalDivider(Modifier.align(Alignment.Center), color = line)
     }
     SideEffect { gone += tabs.all }
@@ -185,13 +200,14 @@ private fun TabView(desk: Desk, tab: UInt) {
     val isCurrent = tab == currentTab(tabs)
     val isShown = isCurrent || tab == tabs.left || tab == tabs.right
     var menu by remember { mutableStateOf(false) }
+    val name = nameOf(desk, place)
     Row(
-        Modifier.widthIn(max = 210.dp).fillMaxHeight().clip(RoundedCornerShape(10.dp)).background(if (isCurrent) c.surfaceContainerHighest else if (isShown) c.surfaceContainerHigh else Color.Transparent)
-            .onRightClick { menu = true }.clickable(role = Role.Tab) { if (desk.isNewTab()) desk.close(tab) else desk.act(TabAct.Show(tab)) }.semantics { selected = isShown }.padding(start = 12.dp, end = 4.dp),
+        Modifier.catches({ it.tab != null && it.tab != tab }) { desk.act(TabAct.Move(it.tab!!, desk.tabs.all.indexOf(tab).toUInt())) }.widthIn(max = 210.dp).fillMaxHeight().clip(RoundedCornerShape(10.dp)).background(if (isCurrent) c.surfaceContainerHighest else if (isShown) c.surfaceContainerHigh else Color.Transparent)
+            .onRightClick { menu = true }.clickable(role = Role.Tab) { if (desk.isNewTab()) desk.close(tab) else desk.act(TabAct.Show(tab)) }.carries { Carried(name, tab = tab) }.semantics { selected = isShown }.padding(start = 12.dp, end = 4.dp),
         Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
     ) {
         Icon(signOf(place), null, Modifier.size(15.dp), if (isCurrent) c.primary else c.onSurfaceVariant)
-        Text(nameOf(desk, place), Modifier.weight(1f, false), if (isShown) c.onSurface else c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+        Text(name, Modifier.weight(1f, false), if (isShown) c.onSurface else c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
         SmallPress(Icons.Default.Close, R.string.close_tab, 14.dp) { desk.close(tab) }
         if (menu) PointerMenu({ menu = false }) {
             MenuItems { menu = false }.run {

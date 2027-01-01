@@ -134,15 +134,17 @@ fun EntryRow(
     dense: Boolean = false,
     /** These take the place of opening the note and of showing its actions. */
     onTap: (() -> Unit)? = null, onHold: (() -> Unit)? = null,
+    /** The row as it stands on one day, so that the user can drag it to another day. */
+    item: AgendaItem? = null,
 ) {
     val ui = LocalUi.current
     var menu by remember { mutableStateOf(false) }
     fun tap() = if (onTap != null) onTap() else ui.go(Place.Note(ref))
     val click = if (longPress) Modifier.combinedClickable(onLongClick = { if (onHold != null) onHold() else menu = true }, onClick = ::tap) else Modifier.clickable(onClick = ::tap)
-    val menuClick = if (isPhone() || !longPress) Modifier else Modifier.onRightClick { menu = true }
+    val menuClick = if (isPhone()) Modifier else Modifier.onRightClick { menu = true }
     val fresh by ui.graph.notes.fresh.collectAsState()
     val settings by ui.graph.settings.flow.collectAsState()
-    Row(modifier.fillMaxWidth().then(if (box == null) Modifier else Modifier.clip(RoundedCornerShape(14.dp)).background(box)).then(menuClick).then(click).padding(end = 12.dp).padding(vertical = if (dense) 0.dp else 2.dp), verticalAlignment = if (dense) Alignment.Top else Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth().then(if (box == null) Modifier else Modifier.clip(RoundedCornerShape(14.dp)).background(box)).then(menuClick).then(click).carries { Carried(plain(entry.title), ref, item) }.padding(end = 12.dp).padding(vertical = if (dense) 0.dp else 2.dp), verticalAlignment = if (dense) Alignment.Top else Alignment.CenterVertically) {
         lead()
         StateMark(entry, dense) { toggle(ui, ref, entry) }
         Column(Modifier.weight(1f).padding(vertical = if (dense) 5.dp else 6.dp)) {

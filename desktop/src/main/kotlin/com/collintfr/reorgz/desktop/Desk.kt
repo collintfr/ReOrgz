@@ -5,9 +5,11 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import com.collintfr.reorgz.R
 import com.collintfr.reorgz.core.*
 import com.collintfr.reorgz.data.*
 import com.collintfr.reorgz.ui.Capture
+import com.collintfr.reorgz.ui.Carry
 import com.collintfr.reorgz.ui.Place
 import com.collintfr.reorgz.ui.Ui
 import kotlinx.coroutines.CoroutineScope
@@ -77,6 +79,7 @@ class Desk(val graph: DesktopGraph, private val scope: CoroutineScope, private v
     var openNotebooks by mutableStateOf(saved.value.openNotebooks)
     var finding by mutableStateOf(false)
     var capture by mutableStateOf<Capture?>(null)
+    val carry = Carry()
     /** True while the user holds Ctrl, so that a click opens a new tab. */
     var isNewTab: () -> Boolean = { false }
 
@@ -120,12 +123,28 @@ class Desk(val graph: DesktopGraph, private val scope: CoroutineScope, private v
 
     /** Brings Thoughty into view, with what the user wants to ask about. */
     private fun askThoughty(from: Ui) {
-        val to = shown.firstOrNull { it !== from && it.here == Place.Thoughty } ?: side.also { showsThoughty = true }
+        val to = shown.firstOrNull { it.here == Place.Thoughty } ?: side.also { showsThoughty = true }
+        if (to === from) return
         to.about = from.about
         to.typeNow = from.typeNow
         from.about = emptyList()
         from.typeNow = false
         graph.thoughty.watching = null
+    }
+
+    /** Adds a note to what the user asks next in the open chat. */
+    fun askAbout(ref: EntryRef) {
+        val to = thoughty ?: return
+        val about = About.Note(ref)
+        if (about !in to.about) to.about += about
+        to.typeNow = true
+    }
+
+    /** Moves a note to a notebook, or under one of its headings. Tabs with the note follow it. */
+    fun move(ref: EntryRef, notebook: String, parent: EntryRef?) = current.run {
+        val next = graph.actions.move(ref, notebook, parent) ?: return@run
+        uis.values.filter { it.here == Place.Note(ref) }.forEach { it.replace(Place.Note(next)) }
+        current.sayWithUndo(R.string.moved)
     }
 
     fun openTab(place: Place) {
