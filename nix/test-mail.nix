@@ -79,6 +79,10 @@ let
         auto = subscribe
         special_use = \Trash
       }
+      mailbox Junk {
+        auto = subscribe
+        special_use = \Junk
+      }
       mailbox Sent {
         auto = subscribe
         special_use = \Sent

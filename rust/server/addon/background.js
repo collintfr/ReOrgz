@@ -1,6 +1,6 @@
 // Answers questions from the ReOrgz server. `reply` and `write` save a draft, and `change` marks and moves email.
 // It talks only to the program that Thunderbird starts for it, and never to a network. The manifest gives it no
-// permission to send or delete email, so Thunderbird refuses both. `change` never moves email to the trash.
+// permission to send or delete email, so Thunderbird refuses both. `change` never calls email junk.
 "use strict";
 
 const same = (a, b) => a.toLowerCase() === b.toLowerCase();
