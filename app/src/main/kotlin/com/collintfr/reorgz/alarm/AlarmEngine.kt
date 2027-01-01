@@ -8,33 +8,13 @@ import com.collintfr.orgzly.*
 import com.collintfr.reorgz.core.*
 import com.collintfr.reorgz.data.*
 import com.collintfr.reorgz.ui.MainActivity
-import kotlinx.serialization.Serializable
 import java.io.File
 import java.time.LocalDateTime
 
-/** A QR code or barcode that can stop an alarm. */
-@Serializable
-data class SavedCode(val name: String, val value: String)
-
-/** An item that the camera knows by the words on its label. */
-@Serializable
-data class SavedItem(val name: String, val words: List<String>)
-
-/** A task to mark done, or a ring to skip if [skip] gives its time. */
-@Serializable
-data class Finish(val ref: SavedEntryRef, val at: Moment, val skip: Moment? = null)
-
-/** Everything an alarm needs. It lives in storage that opens before you unlock the phone. */
-@Serializable
-data class AlarmData(
-    val state: SavedAlarmState, val codes: List<SavedCode> = emptyList(), val items: List<SavedItem> = emptyList(),
-    val nagMinutes: Int = 10, val waysOut: SavedWaysOut = defaultWaysOut(), val finish: List<Finish> = emptyList(),
-)
-
 /** Carries out what the Rust code decides, and asks Android to wake the app at the right time. */
-class AlarmEngine(private val context: Context, private val clock: () -> LocalDateTime = { LocalDateTime.now() }) {
+class AlarmEngine(private val context: Context, private val clock: () -> LocalDateTime = { LocalDateTime.now() }) : Alarms {
     private val store = Store(File(context.createDeviceProtectedStorageContext().filesDir, "alarms.json"), AlarmData.serializer(), AlarmData(newAlarmState(clock())))
-    val flow get() = store.flow
+    override val flow get() = store.flow
     val data: AlarmData get() = store.value
     private val manager = context.getSystemService(AlarmManager::class.java)
 
@@ -64,11 +44,10 @@ class AlarmEngine(private val context: Context, private val clock: () -> LocalDa
         send(alarmChange(notebooks, data.state, settings))
     }
 
-    fun isLocked(ring: Ring) = lockedRings(data.state, clock()).any { it.at == ring.at && it.key() == ring.key() }
+    override fun isLocked(ring: Ring) = lockedRings(data.state, clock()).any { it.at == ring.at && it.key() == ring.key() }
 
-    /** Skips one ring now, before its note says so. Returns false if the ring is locked. */
     @Synchronized
-    fun skip(ring: Ring): Boolean {
+    override fun skip(ring: Ring): Boolean {
         if (isLocked(ring)) return false
         send(AlarmEvent.Skip(ring))
         return true

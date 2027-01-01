@@ -17,7 +17,6 @@ import com.collintfr.reorgz.data.*
 import com.collintfr.reorgz.sync.Service
 import com.collintfr.reorgz.ui.MainActivity
 import java.time.LocalDate
-import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
@@ -78,7 +77,6 @@ object Notifications {
         return context.getString(label, time)
     }
 
-    fun clock(at: LocalDateTime): String = at.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
 
     private fun post(context: Context, tag: String?, id: Int, notification: Notification) {
         if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED || android.os.Build.VERSION.SDK_INT < 33) {
@@ -184,7 +182,7 @@ object Notifications {
     fun sync(context: Context, service: Service, notice: Notice, detail: String) {
         val id = SYNC_ID + service.ordinal
         if (notice == Notice.NONE) return NotificationManagerCompat.from(context).cancel(null, id)
-        val title = context.getString(if (notice == Notice.SIGN_IN) R.string.sync_needs_you else R.string.sync_failing_long, serviceName(context, service))
+        val title = context.getString(if (notice == Notice.SIGN_IN) R.string.sync_needs_you else R.string.sync_failing_long, context.getString(service.label))
         post(
             context, null, id,
             base(context, SYNC).setContentTitle(title).setLongText(detail).setOnlyAlertOnce(true)
@@ -196,9 +194,5 @@ object Notifications {
         context, null, UPDATE_ID,
         base(context, UPDATE).setContentTitle(context.getString(R.string.update_ready, version)).setContentText(context.getString(R.string.update_tap))
             .setContentIntent(openScreen(context, UPDATE_ID, MainActivity.UPDATES)).setAutoCancel(true).build(),
-    )
-
-    fun serviceName(context: Context, service: Service): String = context.getString(
-        when (service) { Service.WEBDAV -> R.string.webdav; Service.GIT -> R.string.git; Service.SYNCTHING -> R.string.syncthing; Service.CALENDARS -> R.string.calendars }
     )
 }

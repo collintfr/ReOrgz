@@ -27,7 +27,7 @@ for path in sorted((root / "app/src/main/res").glob("values*/strings*.xml")):
 
 # Text that a person sees: Text("..."), label = "...", contentDescription = "..." and similar.
 visible = re.compile(r'(?:\bText\(\s*(?:text\s*=\s*)?|\b(?:contentDescription|label|title|placeholder|message)\s*=\s*)"([^"$]*[A-Za-z]{2,}[^"]*)"')
-for path in sorted((root / "app/src/main/kotlin").rglob("*.kt")):
+for path in sorted(p for folder in ("app/src/main/kotlin", "shared/src", "desktop/src/main") for p in (root / folder).rglob("*.kt")):
     if "/ui/" not in path.as_posix() and "/widget/" not in path.as_posix():
         continue
     for number, line in enumerate(path.read_text().splitlines(), 1):

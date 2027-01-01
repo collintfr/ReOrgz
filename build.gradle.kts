@@ -23,7 +23,7 @@ val checkPurity = ruleCheck(
 )
 val checkWording = ruleCheck(
     "checkWording", "Finds text outside strings.xml and words that docs/WORDING.md tells us to avoid.",
-    "scripts/check_wording.py", "app/src/main",
+    "scripts/check_wording.py", "app/src/main", "shared/src",
 )
 
 subprojects {

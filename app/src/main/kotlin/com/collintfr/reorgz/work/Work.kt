@@ -21,7 +21,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
-import com.collintfr.reorgz.Graph
+import com.collintfr.reorgz.PhoneGraph
 import com.collintfr.reorgz.R
 import com.collintfr.reorgz.alarm.Notifications
 import com.collintfr.reorgz.agent.LinkFailure
@@ -73,7 +73,7 @@ class LookWorker(context: Context, parameters: WorkerParameters) : CoroutineWork
     }
 
     companion object {
-        suspend fun look(graph: Graph) {
+        suspend fun look(graph: PhoneGraph) {
             if (!graph.thoughty.isOn) return
             try { graph.thoughty.refresh() } catch (e: LinkFailure) { Log.i("ReOrgz", "Can't reach the server", e) }
             graph.timers.tell()
@@ -91,7 +91,7 @@ class LookWorker(context: Context, parameters: WorkerParameters) : CoroutineWork
 }
 
 /** The morning summary, news from Thoughty and the start of a new day. */
-class Timers(private val context: Context, private val graph: Graph) {
+class Timers(private val context: Context, private val graph: PhoneGraph) {
     private val settings get() = graph.settings.value
     private fun summaryAfter(last: LocalDateTime): LocalDateTime? = settings.reminders.summary?.let { time ->
         last.toLocalDate().atTime(time).let { if (it > last) it else it.plusDays(1) }
@@ -150,6 +150,6 @@ class Timers(private val context: Context, private val graph: Graph) {
         val late = items.count { it.daysLate > 0 }
         val title = if (items.isEmpty()) context.getString(R.string.summary_empty) else context.resources.getQuantityString(R.plurals.summary_title, items.size, items.size) +
             if (late > 0) " " + context.resources.getQuantityString(R.plurals.summary_late, late, late) else ""
-        Notifications.summary(context, title, items.map { i -> listOfNotNull(i.time?.let { Notifications.clock(today.atTime(it)) }, i.entry.title).joinToString(" ") })
+        Notifications.summary(context, title, items.map { i -> listOfNotNull(i.time?.let { clock(today.atTime(it)) }, i.entry.title).joinToString(" ") })
     }
 }

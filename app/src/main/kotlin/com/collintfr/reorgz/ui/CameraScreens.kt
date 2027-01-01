@@ -130,7 +130,7 @@ fun LearnScreen(code: Boolean) {
                     CameraView(reader, Modifier.weight(1f).fillMaxWidth())
                 }
                 if (tested) Text(stringResource(R.string.item_works), color = MaterialTheme.colorScheme.primary)
-                WideButton(if (code) R.string.save_code else R.string.save_item, name.isNotBlank(), modifier = Modifier.padding(top = 12.dp)) { value?.let { ui.graph.alarms.saveCode(SavedCode(name.trim(), it)) } ?: ui.graph.alarms.saveItem(SavedItem(name.trim(), w!!)); ui.back() }
+                WideButton(if (code) R.string.save_code else R.string.save_item, name.isNotBlank(), modifier = Modifier.padding(top = 12.dp)) { value?.let { ui.phone.alarms.saveCode(SavedCode(name.trim(), it)) } ?: ui.phone.alarms.saveItem(SavedItem(name.trim(), w!!)); ui.back() }
                 OutlinedButton({ value = null; words = null; tested = false }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.scan_again)) }
             }
         }

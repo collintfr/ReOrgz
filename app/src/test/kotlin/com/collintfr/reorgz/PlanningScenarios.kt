@@ -321,7 +321,7 @@ class PlanningScenarios : Scenario() {
         assertEquals(StopMethod.Code("Kitchen"), ring.stop)
         var stopped: Proof? = null
         var snoozed = false
-        screen.setContent { ReOrgzTheme(graph.settings.value) { RingScreen(ring, graph.alarms.data, { p, _ -> stopped = p }) { snoozed = true } } }
+        screen.setContent { ReOrgzTheme(graph.device, graph.settings.value) { RingScreen(ring, graph.alarms.data, { p, _ -> stopped = p }) { snoozed = true } } }
         see("To stop the alarm, show this to the camera: Kitchen")
         assertFalse(sees("Stop alarm"))
         picture("alarm")
@@ -356,7 +356,7 @@ class PlanningScenarios : Scenario() {
         val ring = alarmPlan(listOf(book), at.minusMinutes(5), graph.settings.value.reminders).first()
         var proof: Proof? = null
         val data = graph.alarms.data.copy(codes = emptyList(), waysOut = defaultWaysOut().copy(reason = false))
-        screen.setContent { ReOrgzTheme(graph.settings.value) { RingScreen(ring, data, { p, _ -> proof = p }) { } } }
+        screen.setContent { ReOrgzTheme(graph.device, graph.settings.value) { RingScreen(ring, data, { p, _ -> proof = p }) { } } }
         see("Choose another way to stop it")
         assertFalse(sees("Write a reason"))
         tap("Match a slider")

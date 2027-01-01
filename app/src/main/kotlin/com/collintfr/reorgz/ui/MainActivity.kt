@@ -33,11 +33,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -100,8 +98,6 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-data class Capture(val text: String = "", val notebook: String? = null, val day: LocalDate? = null, val alarm: Boolean = false)
-
 /** The whole app. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -138,7 +134,7 @@ fun ReOrgz(graph: Graph, incoming: MutableStateFlow<Intent?> = MutableStateFlow(
         if (i.action == Intent.ACTION_SEND) capture = Capture(listOfNotNull(i.getStringExtra(Intent.EXTRA_SUBJECT), i.getStringExtra(Intent.EXTRA_TEXT)).joinToString("\n"))
     }
 
-    ReOrgzTheme(settings) {
+    ReOrgzTheme(graph.device, settings) {
         CompositionLocalProvider(LocalUi provides ui) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 BackHandler(ui.places.size > 1) { ui.back() }
@@ -159,13 +155,6 @@ fun ReOrgz(graph: Graph, incoming: MutableStateFlow<Intent?> = MutableStateFlow(
 }
 
 @Composable
-fun rememberUi(graph: Graph): Ui {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    return remember { Ui(graph, context, scope) }
-}
-
-@Composable
 private fun Bar(place: Place) {
     val ui = LocalUi.current
     val link by ui.graph.thoughty.data.collectAsState()
@@ -183,43 +172,5 @@ private fun Bar(place: Place) {
                 label = { Text(stringResource(name), maxLines = 1, softWrap = false, fontSize = size, letterSpacing = gap) },
             )
         }
-    }
-}
-
-@Composable
-private fun Show(place: Place, capture: (Capture) -> Unit) {
-    when (place) {
-        Place.Agenda -> AgendaScreen(capture)
-        is Place.Calendar -> CalendarScreen(place.day, capture)
-        Place.Notebooks -> NotebooksScreen(capture)
-        Place.Thoughty -> ThoughtyScreen()
-        is Place.Outline -> OutlineScreen(place.notebook, capture)
-        is Place.Note -> NoteScreen(place.ref)
-        is Place.Editor -> EditorScreen(place.notebook, place.ref)
-        is Place.Search -> SearchScreen(place.query)
-        Place.Sync -> SyncScreen()
-        Place.WebDavSetup -> WebDavScreen()
-        Place.GitSetup -> GitScreen()
-        Place.SyncthingSetup -> SyncthingScreen()
-        is Place.Conflict -> ConflictScreen(place.key)
-        is Place.History -> HistoryScreen(place.notebook)
-        Place.Settings -> SettingsScreen()
-        Place.ReminderSetup -> ReminderScreen()
-        Place.ThoughtySetup -> ThoughtySetupScreen()
-        Place.ThoughtyWork -> ThoughtyWorkScreen()
-        Place.Services -> ServicesScreen()
-        is Place.SignIn -> SignInScreen(place.program)
-        is Place.Calendars -> CalendarsScreen(place.link)
-        Place.ScanServer -> ScanServerScreen()
-        Place.StopWays -> StopWaysScreen()
-        is Place.Learn -> LearnScreen(place.code)
-        Place.PickFolder -> FolderScreen()
-        Place.Setup -> SetupScreen()
-        Place.Alarms -> AlarmsScreen(capture)
-        Place.Tasks -> TasksScreen()
-        Place.Contacts -> ContactsScreen()
-        is Place.Person -> PersonScreen(place.contact)
-        Place.Updates -> UpdateScreen()
-        is Place.Encoding -> EncodingScreen(place.notebook)
     }
 }

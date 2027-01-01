@@ -1,5 +1,6 @@
 package com.collintfr.reorgz.alarm
 
+import com.collintfr.reorgz.ui.wayName
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -82,7 +83,7 @@ class RingActivity : ComponentActivity() {
         setContent {
             val data by app.alarms.flow.collectAsState()
             val ring = data.state.ringing
-            if (ring == null) LaunchedEffect(Unit) { finish() } else ReOrgzTheme(settings) { RingScreen(ring, data, ::stop) { app.alarms.send(AlarmEvent.Snooze) } }
+            if (ring == null) LaunchedEffect(Unit) { finish() } else ReOrgzTheme(app.device, settings) { RingScreen(ring, data, ::stop) { app.alarms.send(AlarmEvent.Snooze) } }
         }
     }
 
@@ -114,7 +115,7 @@ fun RingScreen(ring: Ring, data: AlarmData, onStop: (Proof, Boolean) -> Unit, on
     val isHere = remember(ring, data.codes, data.items) { method.isOnPhone(data.codes.map { it.name }, data.items.map { it.name }) }
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(24.dp), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
-            Text(Notifications.clock(time), style = MaterialTheme.typography.displayLarge)
+            Text(clock(time), style = MaterialTheme.typography.displayLarge)
             Text(plain(ring.ref.title), textAlign = TextAlign.Center, style = MaterialTheme.typography.headlineMedium)
             Text(Notifications.whenText(context, ring), color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(8.dp))
@@ -147,9 +148,6 @@ fun RingScreen(ring: Ring, data: AlarmData, onStop: (Proof, Boolean) -> Unit, on
         }
     }
 }
-
-@Composable
-fun wayName(way: StopMethod): String = stringResource(when (way) { StopMethod.Slider -> R.string.stop_slider; StopMethod.Numbers -> R.string.stop_numbers; else -> R.string.stop_reason })
 
 @Composable
 private fun WayOut(way: StopMethod, settings: WaysOut, onProof: (Proof) -> Unit) = when (way) {

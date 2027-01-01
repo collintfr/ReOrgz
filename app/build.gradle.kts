@@ -139,6 +139,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures { compose = true }
+    // The screens and the sync code that the desktop app has too.
+    sourceSets { named("main") { kotlin.directories += rootProject.file("shared/src/kotlin").path } }
     packaging {
         resources {
             excludes += listOf(

@@ -25,7 +25,7 @@ import com.collintfr.reorgz.update.Updater
 @Composable
 fun UpdateScreen() {
     val ui = LocalUi.current
-    val updater = ui.graph.updater
+    val updater = ui.phone.updater
     val settings by ui.graph.settings.flow.collectAsState()
     val data by updater.state.collectAsState()
     val step by updater.step.collectAsState()

@@ -53,7 +53,7 @@ class WidgetSetupActivity : ComponentActivity() {
         val settings = app.graph.settings
         val isCalendar = AppWidgetManager.getInstance(this).getAppWidgetInfo(number)?.provider?.className == CalendarWidgetReceiver::class.java.name
         setContent {
-            ReOrgzTheme(settings.value) {
+            ReOrgzTheme(app.device, settings.value) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     WidgetSetup(settings.value.widgets[number] ?: WidgetLook(), settings.value.searches, isCalendar) { look ->
                         settings.update { it.copy(widgets = it.widgets + (number to look)) }

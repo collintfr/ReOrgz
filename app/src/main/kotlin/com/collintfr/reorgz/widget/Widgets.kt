@@ -61,7 +61,6 @@ import com.collintfr.reorgz.core.*
 import com.collintfr.reorgz.data.*
 import com.collintfr.reorgz.Graph
 import com.collintfr.reorgz.R
-import com.collintfr.reorgz.alarm.Notifications
 import com.collintfr.reorgz.app
 import com.collintfr.reorgz.ui.MainActivity
 import com.collintfr.reorgz.ui.color
@@ -213,7 +212,7 @@ class AgendaWidget : NotesWidget() {
             Column(GlanceModifier.defaultWeight().clickable(actionStartActivity(Widgets.open(context, "open" + i.ref.handle()) { putExtra(MainActivity.OPEN, i.ref.handle()) }))) {
                 Text(plain(i.entry.title), style = style(size, strike = i.entry.isDone), maxLines = if (narrow) 1 else 2)
                 val note = listOfNotNull(
-                    i.time?.let { Notifications.clock(i.due.atTime(it)) },
+                    i.time?.let { clock(i.due.atTime(it)) },
                     if (late) context.resources.getQuantityString(R.plurals.days_late, i.daysLate.toInt(), i.daysLate.toInt()) else null,
                     if (i.daysLeft > 0) context.resources.getQuantityString(R.plurals.due_in_days, i.daysLeft.toInt(), i.daysLeft.toInt()) else null,
                 ).joinToString(" · ")
