@@ -102,7 +102,7 @@ OpenSSH. Then run these as the user that will run the server:
 
     reorgz-server setup   # asks for each setting, tries it and saves it
     reorgz-server check   # tries the settings again, and says what to fix
-    reorgz-server pair    # shows a QR code that connects the app
+    reorgz-server pair    # shows a QR code for the phone app, and a line to paste in the desktop app
 
 `setup` makes the token and the SSH key for you. It can also make a systemd service. It writes this file, which
 you can edit later, to `~/.config/reorgz/settings.toml`:
@@ -313,4 +313,5 @@ Every request needs the header `Authorization: Bearer <token>`.
 | `PUT /v1/contacts` | Takes the contacts from your phone |
 | `GET /v1/contacts/{id}` | Gives the newest email with this person |
 | `POST /v1/contacts/{id}` | Changes **Always tell me** or the note about this person |
+| `GET /v1/phone` | Shows what your phone told the server about itself. The desktop app uses it for the **Alarms** page |
 | `PUT /v1/phone` | Gives the names of your saved codes and items, and your reminder settings |

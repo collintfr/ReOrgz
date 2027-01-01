@@ -50,6 +50,8 @@ data class AppSettings(
     val server: String = "",
     /** Keeps a connection to the server while the app is closed, so that news comes right away. */
     val staysConnected: Boolean = false,
+    /** Shows a notification on a computer when Thoughty needs the user. */
+    val notifies: Boolean = true,
     /** Sends the phone's contacts to the server. */
     val sendsContacts: Boolean = false,
     /** The speech service. The rest is from before Thoughty moved to the server. */

@@ -16,6 +16,7 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.collintfr.reorgz.R
 import com.collintfr.reorgz.data.Store
+import io.github.vinceglb.filekit.FileKit
 import java.awt.AWTEvent
 import java.awt.EventQueue
 import java.awt.Toolkit
@@ -30,11 +31,8 @@ import java.nio.channels.SocketChannel
 import java.nio.file.StandardOpenOption
 import kotlin.concurrent.thread
 import kotlin.system.exitProcess
-import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /** The app's own folder, by the rules that Linux apps follow. */
@@ -42,6 +40,8 @@ private fun home(): File = File(System.getenv("XDG_DATA_HOME")?.takeIf { it.star
 
 /** Two copies would write the same files. A second one shows the window of the first, and ends. */
 private class OneCopy(home: File) {
+    init { home.mkdirs() }
+
     private val address = UnixDomainSocketAddress.of(File(home, "window").path)
     private val lock = FileChannel.open(File(home, "lock").toPath(), StandardOpenOption.CREATE, StandardOpenOption.WRITE).tryLock()
     val isFirst = lock != null
@@ -67,9 +67,10 @@ private class MiddleClicks : EventQueue() {
 }
 
 fun main() {
-    val device = DesktopDevice(home())
-    val one = OneCopy(device.home)
+    val one = OneCopy(home())
     if (!one.isFirst) exitProcess(0)
+    FileKit.init("com.collintfr.reorgz")
+    val device = DesktopDevice(home(), Bus())
     val graph = DesktopGraph(device)
     graph.start()
     val saved = Store(File(device.home, "window.json"), SavedDesk.serializer(), SavedDesk())
@@ -81,6 +82,8 @@ fun main() {
         Window(
             {
                 scope.launch {
+                    // A letter typed just now reaches its page first.
+                    delay(50)
                     // If something can't be saved, the window stays, and the page says why.
                     if (!desk.saveAll()) return@launch
                     val isMaximized = state.placement != WindowPlacement.Floating
@@ -97,13 +100,9 @@ fun main() {
                 else e.type == KeyEventType.Unknown && desk.onLetter(e.utf16CodePoint.toChar())
             },
         ) {
-            LaunchedEffect(Unit) { one.calls.collect { state.isMinimized = false; window.toFront(); window.requestFocus() } }
-            LaunchedEffect(Unit) {
-                graph.settings.flow.map { it.server }.distinctUntilChanged().collectLatest {
-                    graph.thoughty.isOpen.value = true
-                    try { graph.thoughty.follow(); awaitCancellation() } finally { graph.thoughty.isOpen.value = false }
-                }
-            }
+            device.bus.onPress = { chat -> one.calls.tryEmit(Unit); scope.launch { desk.openChat(chat) } }
+            LaunchedEffect(Unit) { one.calls.collect { state.isMinimized = false; window.toFront(); window.mostRecentFocusOwner?.requestFocus() } }
+            LaunchedEffect(Unit) { graph.listen() }
             DeskView(desk)
         }
     }

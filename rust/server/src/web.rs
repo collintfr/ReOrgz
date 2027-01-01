@@ -10,7 +10,7 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware::{Next, from_fn_with_state};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post, put};
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use futures_util::{Stream, stream};
 use rules::contacts::{self, ContactChange, PhoneContact};
@@ -42,7 +42,7 @@ pub fn routes(runner: Arc<Runner>, token: String, sign_ins: SignIns, phones: Pho
         .route("/v1/state", get(state))
         .route("/v1/live", get(live))
         .route("/v1/act", post(act))
-        .route("/v1/phone", put(phone))
+        .route("/v1/phone", get(phone).put(set_phone))
         .route("/v1/contacts", get(find_contacts).post(add_contact).put(phone_contacts).layer(DefaultBodyLimit::max(MOST_CONTACTS)))
         .route("/v1/contacts/{id}", get(contact_mail).post(change_contact))
         .with_state(runner)
@@ -86,7 +86,11 @@ async fn act(Shared(runner): Shared<Arc<Runner>>, Json(act): Json<Act>) -> Respo
     new_state(tokio::spawn(async move { runner.act(act).await }).await.unwrap_or_else(|e| Err(e.into())))
 }
 
-async fn phone(Shared(runner): Shared<Arc<Runner>>, Json(phone): Json<Phone>) -> Response {
+async fn phone(Shared(runner): Shared<Arc<Runner>>) -> Response {
+    Json(runner.phone().await).into_response()
+}
+
+async fn set_phone(Shared(runner): Shared<Arc<Runner>>, Json(phone): Json<Phone>) -> Response {
     new_state(runner.set_phone(phone).await)
 }
 

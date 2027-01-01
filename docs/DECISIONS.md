@@ -1580,3 +1580,73 @@ You approved the plan for these changes. Decisions that the plan didn't name say
 - **Other option:** A push service, which needs one more program on your server.
 - **To change it later:** Easy
 - **Status:** You approved the plan. The details wait for your approval
+
+### 183. Both apps share the screens and the sync code
+
+- **Choice:** The code that both apps need is in the folder `shared`. The phone app and the desktop app each compile it. What only one device has, such as the camera, stays with that app.
+- **Why:** Both apps look and work the same, and a change reaches both. The tests of the phone app check most of it.
+- **Other option:** A Kotlin Multiplatform module, which needs more setup for the same result. Or a desktop app from scratch.
+- **To change it later:** Hard
+- **Status:** You approved the plan. The details wait for your approval
+
+### 184. The window of the desktop app
+
+- **Choice:** Pages open in tabs in the middle, or two side by side. Search, pages, notebooks, chats and settings are on the left, and Thoughty is on the right. You can hide both sides. The rules for tabs are in `rust/rules`, which now may have 76 tests.
+- **Why:** You chose this layout. A test is the cheapest way to show that a tab never gets lost.
+- **What changes:** If you go to another page while you edit a note, the app saves the note first. If you only switch tabs, your words wait there until you save them, or until you close the tab or the window.
+- **Other option:** Ask each time if you want to save.
+- **To change it later:** Easy
+- **Status:** You approved the plan. The details wait for your approval
+
+### 185. Two devices can change one note at the same time
+
+- **Choice:** If a note changes elsewhere while you edit it, the app keeps both changes. If both changed the same lines, the note keeps both texts one after the other, and the app tells you. This works on the phone too.
+- **Why:** With a phone and a computer, this happens more often. Before, your text replaced the other change.
+- **Other option:** Ask which text to keep.
+- **To change it later:** Easy
+- **Status:** Waits for your approval
+
+### 186. Alarms ring only on your phone
+
+- **Choice:** The **Alarms** page on the desktop shows and changes alarms. It uses the reminder settings of your phone, and the names of its saved codes and items. The server passes them on through `GET /v1/phone`. The desktop never changes them there.
+- **Why:** Two devices that ring for one alarm are confusing, and only the phone is always with you.
+- **Limits:** A change reaches your phone when both have synced. For an alarm that rings soon, use the phone.
+- **Other option:** The computer rings too.
+- **To change it later:** Medium
+- **Status:** You approved the plan. The details wait for your approval
+
+### 187. The desktop app works while its window is open
+
+- **Choice:** When you close the window, the app saves everything, syncs for up to ten seconds, and ends. If you start it twice, the second start shows the first window.
+- **Why:** Nothing runs that you don't see. Your server and phone keep working.
+- **Other option:** Keep running without a window, with a sign in the corner of the screen.
+- **To change it later:** Medium
+- **Status:** You approved the plan
+
+### 188. Notifications on the computer
+
+- **Choice:** When a chat needs you and you look at something else, your computer shows a notification. Press it to open the chat. It goes away when you see the chat. You can turn these off in the settings. They go through your desktop's own notifications.
+- **Why:** You want to hear about each raised hand.
+- **What changes:** The app uses the libraries `dbus-java` for this and `FileKit` for your desktop's own folder window.
+- **Limits:** Your phone tells you too, because it doesn't know if you are at the computer.
+- **Other option:** Notifications only on the phone.
+- **To change it later:** Easy
+- **Status:** You approved the plan. The details wait for your approval
+
+### 189. The desktop app syncs only with Git
+
+- **Choice:** The desktop has Git sync and your calendars. To connect, you paste the line that `sudo reorgz pair` shows. This also turns on Git sync if your server keeps your notes.
+- **Why:** Git works with your server, and a computer with Syncthing already has its own program for that.
+- **Limits:** If Syncthing already syncs the folder, leave Git off on the desktop. Otherwise two programs sync the same files.
+- **Other option:** WebDAV and Syncthing too, as on the phone.
+- **To change it later:** Easy
+- **Status:** You approved the plan
+
+### 190. Keys on the computer are in files
+
+- **Choice:** Your keys are in `~/.local/share/reorgz/secrets.json`. Only your user account can read it, like your SSH keys.
+- **Why:** It works on every Linux desktop.
+- **Limits:** Another program that runs as you could read them.
+- **Other option:** The desktop's own password store. Not every desktop has one, and it also opens for any program that runs as you.
+- **To change it later:** Medium
+- **Status:** You approved the plan

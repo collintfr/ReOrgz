@@ -10,7 +10,7 @@ use axum::extract::State as Shared;
 use axum::routing::post;
 use axum::{Json, Router};
 use rules::Notebook;
-use rules::link::{Act, ServerState};
+use rules::link::{Act, Phone, ServerState};
 use rules::thoughty::{Approval, CardStatus, ChatKind, Phase, Role};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -270,7 +270,7 @@ async fn a_setup_works_as_saved_and_a_check_finds_what_is_wrong() {
     assert!(format!("{:#}", check::git(&wrong, &config.data).await.unwrap_err()).contains("no branch named"));
 
     let shown = check::pair(&config, None).unwrap();
-    assert!(shown.contains("http://100.64.0.1:8630") && shown.contains(&token));
+    assert!(shown.contains("http://100.64.0.1:8630") && shown.lines().any(|l| l.trim() == format!("reorgz:http://100.64.0.1:8630#{token}")));
     assert!(check::pair(&old, None).unwrap_err().to_string().contains("--address"), "a phone can't reach 127.0.0.1");
     let phone = |listen: &str, tailscale: Option<&str>| check::address(listen.parse().unwrap(), || tailscale.map(|ip| ip.parse().unwrap()));
     assert_eq!(Some("http://100.64.0.7:8630"), phone("0.0.0.0:8630", Some("100.64.0.7")).as_deref());
@@ -360,14 +360,23 @@ async fn only_the_token_opens_the_server_and_the_app_sees_each_change() {
         let response = client.get(format!("{}/v1/{path}", world.address)).bearer_auth(token).send().await.unwrap();
         assert_eq!(401, response.status().as_u16(), "{path}");
     }
-    let mut live = client.get(format!("{}/v1/live", world.address)).bearer_auth(TOKEN).send().await.unwrap();
+    // The phone and the desktop both listen, and both hear everything.
+    let listen = || async { client.get(format!("{}/v1/live", world.address)).bearer_auth(TOKEN).send().await.unwrap() };
+    let both = [listen().await, listen().await];
     world.model_says(json!({ "content": "Hello there" }));
     world.say("Hi").await;
-    let mut seen = String::new();
-    while !(seen.contains("event: typing\ndata: \"Hello there\"") && seen.contains("\"phase\":\"READY\"") && seen.contains("\"text\":\"Hello there\"")) {
-        let piece = tokio::time::timeout(Duration::from_secs(5), live.chunk()).await.expect("the app waits for news").unwrap().unwrap();
-        seen += &String::from_utf8_lossy(&piece);
+    for mut live in both {
+        let mut seen = String::new();
+        while !(seen.contains("event: typing\ndata: \"Hello there\"") && seen.contains("\"phase\":\"READY\"") && seen.contains("\"text\":\"Hello there\"")) {
+            let piece = tokio::time::timeout(Duration::from_secs(5), live.chunk()).await.expect("the app waits for news").unwrap().unwrap();
+            seen += &String::from_utf8_lossy(&piece);
+        }
     }
+    // The desktop reads what the phone set up.
+    let phone = Phone { codes: vec!["Kitchen".to_owned()], ..Phone::default() };
+    let at = format!("{}/v1/phone", world.address);
+    client.put(&at).bearer_auth(TOKEN).header("Content-Type", "application/json").body(serde_json::to_string(&phone).unwrap()).send().await.unwrap();
+    assert_eq!(phone, serde_json::from_str(&client.get(&at).bearer_auth(TOKEN).send().await.unwrap().text().await.unwrap()).unwrap());
     // The app can't speak for the model.
     let bad = client.post(format!("{}/v1/act", world.address)).bearer_auth(TOKEN).header("Content-Type", "application/json");
     assert_eq!(422, bad.body(r#"{"do":"replied","text":"x"}"#).send().await.unwrap().status().as_u16());

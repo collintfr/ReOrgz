@@ -308,6 +308,11 @@ impl Runner {
         self.save(&inner)
     }
 
+    /// What the phone set up, so that other devices plan alarms in the same way.
+    pub async fn phone(&self) -> Phone {
+        self.inner.lock().await.plans.phone.clone()
+    }
+
     pub async fn set_phone(&self, phone: Phone) -> Result<Arc<ServerState>> {
         let mut inner = self.inner.lock().await;
         clock::follow(&phone.zone);

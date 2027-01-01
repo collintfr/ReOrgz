@@ -80,6 +80,8 @@ val rust = providers.environmentVariable("RUST_FOR_DESKTOP")
 
 kotlin { jvmToolchain(21) }
 
+sourceSets.test { kotlin.srcDir(rootProject.file("shared/src/test")) }
+
 sourceSets.main {
     kotlin.srcDir(rootProject.file("shared/src/kotlin"))
     kotlin.srcDir(textsForDesktop.map { it.kotlin })
@@ -93,6 +95,11 @@ dependencies {
     implementation(libs.compose.desktop.icons)
     implementation(libs.compose.desktop.lifecycle)
     implementation(libs.kotlinx.coroutines.swing)
+    // The desktop's own folder window, notifications, and choice of light or dark.
+    implementation(libs.filekit)
+    implementation(libs.dbus)
+    implementation(libs.dbus.socket)
+    runtimeOnly(libs.slf4j.nop)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.jna)
     implementation(libs.okhttp)
@@ -101,6 +108,11 @@ dependencies {
     implementation(libs.okhttp.digest)
     implementation(libs.jgit)
     implementation(libs.jgit.ssh) { exclude(group = "org.apache.sshd", module = "sshd-sftp") }
+
+    testImplementation(libs.junit)
+    testImplementation(libs.kotlin.test.junit4)
+    testImplementation(libs.okhttp.mockwebserver)
+    testImplementation(libs.compose.desktop.test)
 }
 
 val rustLibrary = if (rust.isPresent) file(rust.get()) else layout.buildDirectory.dir("rust").get().asFile
@@ -116,5 +128,14 @@ tasks.register<JavaExec>("run") {
     mainClass = "com.collintfr.reorgz.desktop.MainKt"
     classpath = sourceSets.main.get().runtimeClasspath
     if (!rust.isPresent) dependsOn(rustForDesktop)
+    forDesktop()
+}
+
+tasks.test {
+    if (!rust.isPresent) inputs.files(rustForDesktop.map { it.library })
+    inputs.files(rootProject.tasks.named("serverForTests"))
+    systemProperty("server", rootProject.layout.buildDirectory.file("server/reorgz-server").get().asFile.path)
+    systemProperty("screenshots", System.getProperty("screenshots") ?: "")
+    environment("LC_ALL", "C.UTF-8")
     forDesktop()
 }

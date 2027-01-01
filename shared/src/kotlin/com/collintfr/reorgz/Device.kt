@@ -37,6 +37,8 @@ interface Device {
     /** Plays an alarm sound once. Returns null if that isn't possible. */
     fun play(sound: String, onEnd: () -> Unit): AutoCloseable?
 
+    /** True if the user chose dark colors for the whole device. */
+    @Composable fun isDark(): Boolean
     /** The colors that the user chose for the whole device, if there are any. */
     @Composable fun colors(isDark: Boolean): ColorScheme?
     @Composable fun OnBack(isOn: Boolean, back: () -> Unit)

@@ -32,7 +32,6 @@ import java.time.format.TextStyle as NameStyle
 import java.util.Locale
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -263,11 +262,11 @@ private fun ColorScheme.black() = copy(
 )
 
 @Composable
-fun isDark(settings: AppSettings) = when (settings.theme) { ThemeMode.SYSTEM -> isSystemInDarkTheme(); ThemeMode.LIGHT -> false; ThemeMode.DARK -> true }
+fun isDark(device: Device, settings: AppSettings) = when (settings.theme) { ThemeMode.SYSTEM -> device.isDark(); ThemeMode.LIGHT -> false; ThemeMode.DARK -> true }
 
 @Composable
 fun ReOrgzTheme(device: Device, settings: AppSettings, content: @Composable () -> Unit) {
-    val dark = isDark(settings)
+    val dark = isDark(device, settings)
     val colors = (if (settings.phoneColors) device.colors(dark) else null) ?: if (dark) DarkGreen else LightGreen
     val shown = if (dark && settings.pureBlack) colors.black() else colors
     CompositionLocalProvider(LocalMarks provides marks(dark, shown.primary)) { MaterialTheme(shown, content = content) }

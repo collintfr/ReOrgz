@@ -43,7 +43,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        tasks: ${{ fromJSON(github.event_name == 'push' && '[":app:testDebugUnitTest"]' || '["check"]') }}
+        tasks: ${{ fromJSON(github.event_name == 'push' && '[":app:testDebugUnitTest :desktop:test"]' || '["check"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

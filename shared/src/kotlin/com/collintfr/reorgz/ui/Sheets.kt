@@ -326,9 +326,10 @@ fun AlarmSheet(entry: Entry, onClose: () -> Unit, onSave: ((Entry) -> Entry) -> 
             Label(R.string.how_to_stop)
             Chips {
                 Choice(stop == StopMethod.Button, R.string.stop_button) { stop = StopMethod.Button }
-                Choice(stop is StopMethod.Code, R.string.stop_code) { stop = StopMethod.Code(phone.codes.firstOrNull()?.name ?: "") }
+                // Only the phone can learn a new code or item.
+                if (isPhone() || phone.codes.isNotEmpty() || stop is StopMethod.Code) Choice(stop is StopMethod.Code, R.string.stop_code) { stop = StopMethod.Code(phone.codes.firstOrNull()?.name ?: "") }
                 Choice(stop is StopMethod.Thing, R.string.stop_object) { stop = StopMethod.Thing("toothbrush") }
-                Choice(stop is StopMethod.Items, R.string.stop_items) { stop = StopMethod.Items(listOfNotNull(phone.items.firstOrNull()?.name)) }
+                if (isPhone() || phone.items.isNotEmpty() || stop is StopMethod.Items) Choice(stop is StopMethod.Items, R.string.stop_items) { stop = StopMethod.Items(listOfNotNull(phone.items.firstOrNull()?.name)) }
                 listOf(StopMethod.Slider, StopMethod.Numbers, StopMethod.WrittenReason).forEach { w -> Choice(stop == w, wayName(w)) { stop = w } }
             }
             when (val s = stop) {

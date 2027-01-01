@@ -8,6 +8,7 @@ import android.media.MediaPlayer
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
@@ -60,6 +61,9 @@ class PhoneDevice(private val app: ReOrgzApp) : Device {
         player.start()
         return AutoCloseable { player.release() }
     }
+
+    @Composable
+    override fun isDark(): Boolean = isSystemInDarkTheme()
 
     @Composable
     override fun colors(isDark: Boolean): ColorScheme = LocalContext.current.let { if (isDark) dynamicDarkColorScheme(it) else dynamicLightColorScheme(it) }

@@ -84,7 +84,7 @@ fun ColumnScope.ThoughtyParts(all: Boolean) {
     var working by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
     if (leaving) Ask(stringResource(R.string.disconnect_title), stringResource(R.string.disconnect_text), R.string.disconnect, { leaving = false }) { ui.graph.thoughty.disconnect() }
-    Hint(R.string.thoughty_setup_about)
+    if (all) Hint(R.string.thoughty_setup_about)
     Heading(R.string.your_server)
     if (settings.server.isNotBlank()) {
         Text(settings.server, style = MaterialTheme.typography.titleMedium)
@@ -98,10 +98,11 @@ fun ColumnScope.ThoughtyParts(all: Boolean) {
             OutlinedButton({ ui.go(Place.ThoughtyWork) }) { Text(stringResource(R.string.change_behavior)) }
         }
     } else {
+        val isPhone = isPhone()
         fun connect(to: Pairing) {
             working = true; trouble = ""
             ui.run {
-                try { ui.ask({ trouble = it }) { ui.graph.thoughty.connect(to); ui.say(R.string.server_connected) } } finally { working = false }
+                try { ui.ask({ trouble = it }) { ui.graph.thoughty.connect(to); if (isPhone) ui.say(R.string.server_connected) } } finally { working = false }
             }
         }
         if (isPhone()) {

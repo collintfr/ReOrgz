@@ -30,11 +30,13 @@ private object OpenBox : Box {
 }
 
 /** What a Linux computer does in its own way. */
-class DesktopDevice(override val home: File) : Device {
+class DesktopDevice(override val home: File, val bus: Surroundings) : Device {
     init {
         // The keys are in here, so nobody else may look inside.
         home.mkdirs()
         Files.setPosixFilePermissions(home.toPath(), PosixFilePermissions.fromString("rwx------"))
+        val secrets = File(home, "secrets.json").toPath()
+        if (!Files.exists(secrets)) Files.writeString(Files.createFile(secrets, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------"))), "{}")
     }
 
     override val box: Box = OpenBox
@@ -43,8 +45,6 @@ class DesktopDevice(override val home: File) : Device {
 
     /** Syncs again at this time. The graph sets it. */
     var onRetry: (Long?) -> Unit = {}
-    /** Takes a notification about this chat away. The graph sets it. */
-    var onSeen: (String) -> Unit = {}
 
     override fun text(id: Int, vararg values: Any): String = Texts.text(id, values)
     override fun count(id: Int, count: Int, vararg values: Any): String = Texts.count(id, count, values)
@@ -65,13 +65,14 @@ class DesktopDevice(override val home: File) : Device {
     /** The sign in the left bar shows a problem. */
     override fun onSync(service: Service, notice: Notice, detail: String) { }
     override fun retrySync(at: Long?) = onRetry(at)
-    override fun hasSeen(chat: String) = onSeen(chat)
+    override fun hasSeen(chat: String) { bus.hide(chat) }
     override fun play(sound: String, onEnd: () -> Unit): AutoCloseable? = null
 
     private val backs = mutableListOf<() -> Unit>()
     /** Does what Escape means now. Returns false if it means nothing. */
     fun goBack(): Boolean = backs.lastOrNull()?.let { it(); true } ?: false
 
+    @Composable override fun isDark(): Boolean = bus.isDark
     @Composable override fun colors(isDark: Boolean): ColorScheme? = null
     @Composable override fun OnBack(isOn: Boolean, back: () -> Unit) {
         val now = rememberUpdatedState(back)

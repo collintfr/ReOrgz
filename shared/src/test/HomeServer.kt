@@ -65,12 +65,42 @@ class HomeServer(private val folder: File) : AutoCloseable {
         return run.inputStream.bufferedReader().readText().also { check(run.waitFor() == 0) { it } }
     }
 
+    private val other = File(folder, "other")
+
+    /** Changes a notebook from another device, which syncs with the same repository. Returns the new text. */
+    fun elsewhere(name: String, change: (String) -> String): String {
+        fun git(vararg command: String) {
+            val run = ProcessBuilder("git", "-c", "user.name=Other", "-c", "user.email=other@device.example", *command).directory(other).redirectErrorStream(true).start()
+            val said = run.inputStream.bufferedReader().readText()
+            check(run.waitFor() == 0) { said }
+        }
+        if (!other.exists()) { other.mkdirs(); git("clone", "-q", repo.path, ".") } else git("pull", "-q", "--rebase")
+        val file = File(other, name).apply { parentFile.mkdirs() }
+        val text = change(if (file.exists()) file.readText() else "")
+        file.writeText(text)
+        git("add", "-A")
+        git("commit", "-qm", "Change $name")
+        // The server can push at the same moment.
+        for (i in 1..5) if (runCatching { git("push", "-q", "origin", "HEAD:main") }.isSuccess) break else git("pull", "-q", "--rebase", "origin", "main")
+        return text
+    }
+
+    /** A notebook as the repository has it now. */
+    fun shared(name: String): String = runCatching { git("show", "main:$name") }.getOrDefault("")
+
+    /** Makes an empty repository for the notes. */
+    fun makeRepo() { repo.mkdirs(); git("init", "-q", "--bare", "-b", "main") }
+
     /** Shares the notes on the phone through a new repository, and starts the server with it. */
     fun start(graph: Graph, address: String = model.url("/v1").toString(), name: String = "test") {
-        repo.mkdirs()
-        git("init", "-q", "--bare", "-b", "main")
+        makeRepo()
         graph.settings.update { it.copy(git = GitSettings(on = true, url = repo.path)) }
         runBlocking { graph.notes.reload(); graph.syncer.run(Trigger.YOU, Service.GIT) }
+        start(address, name)
+    }
+
+    /** Starts the server with the repository as it is. */
+    fun start(address: String = model.url("/v1").toString(), name: String = "test") {
         File(folder, "token").writeText(token)
         File(folder, "settings.toml").writeText("""
             listen = "127.0.0.1:$port"

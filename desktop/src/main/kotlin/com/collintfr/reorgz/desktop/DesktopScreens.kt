@@ -20,6 +20,10 @@ import androidx.compose.ui.unit.dp
 import com.collintfr.reorgz.R
 import com.collintfr.reorgz.core.MailProgram
 import com.collintfr.reorgz.ui.*
+import io.github.vinceglb.filekit.FileKit
+import io.github.vinceglb.filekit.dialogs.FileKitDialogSettings
+import io.github.vinceglb.filekit.dialogs.openDirectoryPicker
+import io.github.vinceglb.filekit.path
 import java.io.File
 
 /** The screens that only the desktop has. */
@@ -42,6 +46,7 @@ private fun SettingsPage() {
         Link(R.string.thoughty, stringResource(R.string.thoughty_about)) { ui.go(Place.ThoughtySetup) }
         if (s.server.isNotBlank()) Link(R.string.services, stringResource(R.string.services_about)) { ui.go(Place.Services) }
         Link(R.string.notebooks_folder, ui.graph.folder?.path?.path ?: stringResource(R.string.folder_about)) { ui.go(Place.PickFolder) }
+        Toggle(R.string.desktop_notices, s.notifies, R.string.desktop_notices_hint) { v -> ui.graph.settings.update { it.copy(notifies = v) } }
         LookSettings()
         PageSettings()
     }
@@ -66,7 +71,7 @@ fun FolderChoice() {
     Field(R.string.folder_address, address, R.string.folder_address_hint) { address = it; isBad = false }
     Row2 {
         Button({ use(address) }, enabled = address.isNotBlank() && address != settings.folder) { Text(stringResource(R.string.use_folder)) }
-        OutlinedButton({ ui.run { chooseFolder(ui.text(R.string.choose_folder))?.let { address = it; use(it) } } }) { Text(stringResource(R.string.choose_folder)) }
+        OutlinedButton({ ui.run { FileKit.openDirectoryPicker(dialogSettings = FileKitDialogSettings(title = ui.text(R.string.choose_folder)))?.let { address = it.path; use(it.path) } } }) { Text(stringResource(R.string.choose_folder)) }
     }
     if (isBad) Trouble(R.string.folder_bad)
     else if (settings.folder.isNotBlank()) if (missing) Trouble(R.string.check_files) else Hint(pluralStringResource(R.plurals.org_files_here, books.size, books.size))
@@ -91,6 +96,8 @@ fun SetupView() {
     val settings by ui.graph.settings.flow.collectAsState()
     val missing by ui.graph.notes.missing.collectAsState()
     var step by remember { mutableIntStateOf(0) }
+    // Some buttons here open a page of their own, such as the one for Git.
+    if (ui.places.size > 1) return Show(ui.here) { }
     val titles = listOf(R.string.setup_folder, R.string.thoughty, R.string.sync)
     Box(Modifier.fillMaxSize(), Alignment.Center) {
         Column(Modifier.width(600.dp).fillMaxHeight(0.85f)) {

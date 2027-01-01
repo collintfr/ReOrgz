@@ -255,6 +255,9 @@ class Thoughty(
     suspend fun contactFor(name: String, address: String): Contact =
         read(request("contacts").post(JsonObject(mapOf("name" to JsonPrimitive(name), "address" to JsonPrimitive(address))).toString().toRequestBody(JSON)), ::readContact)
 
+    /** What the phone told the server about itself, for a device that doesn't ring. */
+    suspend fun aboutPhone(): Phone = read(request("phone"), ::readPhone)
+
     private suspend fun send(act: Act) = take(ask(request("act").post(writeAct(act).toRequestBody(JSON))))
 
     private val decided = MutableStateFlow<List<Decision>>(emptyList())

@@ -22,7 +22,9 @@
     <string name="folder_address_hint">Type where your notes are, or choose the folder. ReOrgz makes the folder if it isn\'t there.</string>
     <string name="use_folder">Use this folder</string>
     <string name="folder_bad">ReOrgz can\'t use this folder. Choose one that your account can change.</string>
-    <string name="alarms_on_phone">Alarms ring on your phone. A change here reaches it after both have synced.</string>
+    <string name="desktop_notices">Notifications</string>
+    <string name="desktop_notices_hint">When a chat needs you and you look at something else, this computer tells you. Your phone tells you too.</string>
+    <string name="open">Open</string>
 
     <string name="theme_system">Same as computer</string>
     <string name="hold_hint">Right-click a note to select it. Then click other notes to add them, and move them all together.</string>
