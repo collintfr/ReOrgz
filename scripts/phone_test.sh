@@ -12,6 +12,9 @@ run() {
   echo "$out"
   grep -q "^OK (1 test)" <<<"$out"
 }
+# On a slow machine, the emulator's own home screen sometimes stops for a while, and Android's message about it covers the app.
+# If ReOrgz itself stops, its test still fails.
+adb shell settings put global hide_error_dialogs 1
 adb install -r -g app/build/outputs/apk/debug/app-debug.apk
 adb install -r -g app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 folder=/sdcard/Documents/org-test
