@@ -5,30 +5,38 @@ mod change;
 mod effect;
 mod guide;
 mod ids;
+mod lines;
 mod mail;
+mod past;
 mod preview;
 pub mod prose;
 mod tasks;
 pub mod tools;
+mod triage;
 mod turn;
 pub mod when;
 pub mod wire;
+pub mod zones;
 
 use std::collections::BTreeMap;
 
 use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use orgzly::{DateTime, Document};
+use orgzly::{Date, DateTime, Document};
 
-pub use agent::{Thoughty, last_words, place_reminder, reminder_chat, review_chat, task_chat};
+pub use agent::{Thoughty, chat_name, last_words, naming, place_reminder, reminder_chat, review_chat, task_chat};
 pub use change::{Change, ChangeKind, Done, Refused};
 pub use effect::{Effect, Reminding};
 pub use guide::{REMINDERS, SOUNDS, STOPS, Setup, TOPICS, help};
 pub use ids::{IdBook, KnownId, Shift, follow, refresh};
-pub use mail::{Draft, Email, MailChange, MailName, Mark, Search, Sorting, batches, is_going, remember};
+pub use lines::{Action, CardPart, Line, Sign, left_out, lines, mail_left_out};
+pub use mail::{ARCHIVE, Draft, Email, MailChange, MailName, Mark, Search, TRASH, is_going, remember};
+pub use past::Past;
 pub use preview::{Face, Preview, PropertyChange, TagChange};
 pub use tasks::{ScheduledTask, TaskChange, with};
+pub(crate) use triage::mail_words;
+pub use triage::{Briefing, EmailPlan, Sorting, is_mail_chat, trash_count};
 pub use turn::{Look, Step, Turn, step, turns};
 pub use wire::{Message, Reply, Role, ToolCall, Tools};
 
@@ -110,6 +118,7 @@ pub enum CardStatus {
 }
 
 /// What a card asks the user.
+#[expect(clippy::large_enum_variant, reason = "UniFFI can't pass a box, and nobody keeps many of these")]
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "phone", derive(uniffi::Enum))]
 pub enum Asks {
@@ -117,7 +126,12 @@ pub enum Asks {
     Task(TaskChange),
     Draft(Draft),
     Mail(MailChange),
-    Question { text: String, choices: Vec<String> },
+    /// Everything that one new email needs.
+    Email(EmailPlan),
+    Question {
+        text: String,
+        choices: Vec<String>,
+    },
 }
 
 /// A suggestion or a question that waits for the user.
@@ -162,6 +176,8 @@ mod saved_asks {
         #[serde(skip_serializing_if = "Option::is_none")]
         mail: Option<MailChange>,
         #[serde(skip_serializing_if = "Option::is_none")]
+        email: Option<EmailPlan>,
+        #[serde(skip_serializing_if = "Option::is_none")]
         question: Option<String>,
         #[serde(skip_serializing_if = "Vec::is_empty")]
         choices: Vec<String>,
@@ -173,6 +189,7 @@ mod saved_asks {
             Asks::Task(task) => Saved { task: Some(task), ..Saved::default() },
             Asks::Draft(draft) => Saved { draft: Some(draft), ..Saved::default() },
             Asks::Mail(mail) => Saved { mail: Some(mail), ..Saved::default() },
+            Asks::Email(plan) => Saved { email: Some(plan), ..Saved::default() },
             Asks::Question { text, choices } => Saved { question: Some(text), choices, ..Saved::default() },
         };
         saved.serialize(to)
@@ -184,6 +201,7 @@ mod saved_asks {
             Saved { task: Some(task), .. } => Ok(Asks::Task(task)),
             Saved { draft: Some(draft), .. } => Ok(Asks::Draft(draft)),
             Saved { mail: Some(mail), .. } => Ok(Asks::Mail(mail)),
+            Saved { email: Some(plan), .. } => Ok(Asks::Email(plan)),
             Saved { question: Some(text), choices, .. } => Ok(Asks::Question { text, choices }),
             _ => Err(D::Error::custom("a card that asks nothing")),
         }
@@ -257,8 +275,10 @@ pub struct Chat {
     pub last: Option<DateTime>,
     pub ids: Vec<KnownId>,
     pub kind: ChatKind,
-    /// The name of the scheduled task that made this chat.
+    /// What made this chat, such as "Morning plan, Dec 23", if the user didn't start it.
     pub name: String,
+    /// The name from Thoughty or from the user. It wins over every other one.
+    pub topic: String,
     /// The first message that the model still gets.
     pub from: usize,
     /// Characters in one token. The server's own counts correct this first guess.
@@ -282,6 +302,7 @@ impl Default for Chat {
             ids: Vec::new(),
             kind: ChatKind::User,
             name: String::new(),
+            topic: String::new(),
             from: 0,
             per_token: 3.0,
         }
@@ -293,13 +314,42 @@ impl Chat {
         (characters as f64 / self.per_token) as i32
     }
 
-    /// The first thing the user said, or the reminder that started the chat.
-    pub fn title(&self) -> &str {
-        if !self.name.is_empty() {
-            return &self.name;
+    /// The chat's name in a list. Without one, this is the first thing the user said, or the reminder that started the chat.
+    pub fn title(&self) -> String {
+        if !self.topic.is_empty() {
+            return self.topic.clone();
         }
-        let role = if self.kind == ChatKind::Scheduled { Role::Assistant } else { Role::User };
-        self.messages.iter().find(|m| m.role == role && !m.hidden).map_or("", |m| &m.text)
+        let dated = |name: &str| self.last.map_or_else(|| name.to_owned(), |at| format!("{name}, {}", short_day(at.date)));
+        match self.kind {
+            ChatKind::Mail if self.open_cards().next().is_some() => format!("{}, {} to decide", self.name, self.open_cards().count()),
+            ChatKind::Mail => dated(&self.name),
+            ChatKind::Review if self.name.is_empty() => dated("Review"),
+            _ if !self.name.is_empty() => self.name.clone(),
+            kind => {
+                let role = if kind == ChatKind::Scheduled { Role::Assistant } else { Role::User };
+                self.messages.iter().find(|m| m.role == role && !m.hidden).map_or("", |m| &m.text).to_owned()
+            }
+        }
+    }
+
+    /// Why the chat needs the user, or empty. This one rule decides about the raised hand in the list, the one
+    /// on the tab, and the notification. The text changes with each new reason, so the phone tells each one once.
+    pub fn need(&self) -> String {
+        let has_cards = self.open_cards().next().is_some();
+        if self.kind == ChatKind::Mail && self.phase == Phase::Ready && has_cards {
+            return self.mail_need();
+        }
+        match self.phase {
+            Phase::Ready if has_cards => format!("cards-{}", self.next_id),
+            Phase::Failed => format!("failed-{}", self.messages.len()),
+            _ => String::new(),
+        }
+    }
+
+    /// The newest important email, and how many wait. Only the first part is worth a sound.
+    fn mail_need(&self) -> String {
+        let important = self.open_cards().filter(|c| matches!(&c.asks, Asks::Email(p) if p.is_important)).map(|c| c.id).max().unwrap_or(0);
+        format!("mail-{important}-{}", self.open_cards().count())
     }
 
     pub fn open_cards(&self) -> impl Iterator<Item = &Card> {
@@ -307,15 +357,48 @@ impl Chat {
     }
 }
 
+/// Such as "Jan 12".
+fn short_day(day: Date) -> String {
+    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    let (_, month, day) = day.parts();
+    format!("{} {day}", MONTHS[month as usize - 1])
+}
+
 /// A suggestion that the user approves. `edited` replaces the suggested org text.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "phone", derive(uniffi::Record))]
 pub struct Approval {
     pub card: usize,
     #[serde(default)]
     pub edited: Option<String>,
+    /// The lines of the card that the user doesn't want.
+    #[serde(default)]
+    pub without: Vec<CardPart>,
+    /// The plan for an email after the user changed it.
+    #[serde(default)]
+    pub plan: Option<EmailPlan>,
 }
 
+/// What a message is about, if the user held something and pressed "Ask Thoughty".
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+#[cfg_attr(feature = "phone", derive(uniffi::Enum))]
+pub enum About {
+    Note(EntryRef),
+    /// A card in the same chat, by its number. `title` is for the screen.
+    Card {
+        card: usize,
+        title: String,
+    },
+    /// Someone in the user's contacts. The server may not know them by a note.
+    Contact {
+        name: String,
+        addresses: Vec<String>,
+        phones: Vec<String>,
+    },
+}
+
+#[expect(clippy::large_enum_variant, reason = "UniFFI can't pass a box, and nobody keeps many of these")]
 #[derive(Clone, Debug, PartialEq)]
 pub enum ChatEvent {
     /// `note` is extra text for the model that doesn't show in the chat. A message from the user
@@ -324,6 +407,7 @@ pub enum ChatEvent {
         text: String,
         note: String,
         review: bool,
+        about: Vec<About>,
     },
     /// Takes back the last message and its answer, and sends this text in its place.
     SayAgain(String),
@@ -331,11 +415,7 @@ pub enum ChatEvent {
     Failed(String),
     /// The service says that this model can't call tools.
     NoToolSupport,
-    /// The user approves. `edited` replaces the suggested org text.
-    Approve {
-        card: usize,
-        edited: Option<String>,
-    },
+    Approve(Approval),
     /// Approves several suggestions in one step, each with its edited text, if any.
     ApproveMany {
         approve: Vec<Approval>,

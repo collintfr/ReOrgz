@@ -79,7 +79,7 @@ class PhoneTest {
     @Test
     fun yourServerAnswers() {
         runBlocking { graph.thoughty.connect(Pairing("http://10.0.2.2:8099", "a token")) }
-        runBlocking { graph.thoughty.act(Act.Say("Which notebooks do I have?")) }
+        runBlocking { graph.thoughty.act(Act.Say("Which notebooks do I have?", emptyList())) }
         until("Thoughty didn't answer: ${graph.thoughty.state.chat}", 20) { graph.thoughty.state.chat.messages.lastOrNull()?.text == "You have one notebook." }
         pairingAlsoSyncsWithGit()
         theTextBoxSitsOnTheKeyboard()

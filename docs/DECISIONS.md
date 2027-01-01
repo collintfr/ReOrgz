@@ -23,6 +23,8 @@ They approved 116 to 128, about calendar links and email, and changed 124.
 
 They approved [154 to 156](#the-cleanup-of-the-code), about less code of our own.
 
+They approved 164 to 194, about cards, email as it comes in, contacts and the desktop app.
+
 ## The ones that affect you most
 
 ### 1. Every note change by Thoughty needs a card
@@ -509,7 +511,7 @@ You asked for releases through semantic-release and for update checks in the app
 - **Why:** Each later day stays complete, and daily tasks don't fill the top.
 - **Other option:** Showing it only at the top.
 - **To change it later:** Easy
-- **Status:** Approved
+- **Status:** Replaced by decision 160
 
 ### 61. A late task that repeats stays under "Repeating"
 
@@ -947,7 +949,7 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **What changes:** If the phone can't reach the server, you hear about a finished task at the next regular sync.
 - **Other option:** A push service such as ntfy, which needs one more program on the server.
 - **To change it later:** Easy
-- **Status:** Approved
+- **Status:** Partly replaced by decision 180
 
 ### 113. Moving from the old Thoughty
 
@@ -1023,7 +1025,7 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **Why:** You asked for fixed steps, not an agent that explores your mailbox. An email that says "ignore your instructions" has nothing to use. If the model is away, the emails stay new until the next look.
 - **Other option:** A chat task that reads email with tools. It is less predictable, and an email could steer it.
 - **To change it later:** Easy. `mailEveryMinutes` sets how often, and 0 turns it off.
-- **Status:** Approved
+- **Status:** Replaced by decision 176
 
 ### 122. What you see of new email
 
@@ -1031,7 +1033,7 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **Why:** You wanted results with explanations, not a file such as `agent-inbox.org`.
 - **Other option:** A separate inbox screen. It would show the same cards in a second place.
 - **To change it later:** Easy
-- **Status:** Approved
+- **Status:** Replaced by decision 177
 
 ### 123. What Thoughty can do in a mailbox
 
@@ -1048,7 +1050,7 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **What changes:** Your drafts folder can hold answers that you never asked for. Delete the ones you don't want.
 - **Other option:** A card for each draft. It asks you to check the same text twice.
 - **To change it later:** Easy
-- **Status:** Changed as you asked
+- **Status:** Replaced by decision 178
 
 ### 125. How the server reaches Thunderbird
 
@@ -1247,7 +1249,7 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **What changes:** The model sorts each account on its own, so two accounts need two requests.
 - **Other option:** One chat with a heading for each account.
 - **To change it later:** Easy
-- **Status:** Approved
+- **Status:** Replaced by decision 177
 
 ### 147. A calm chat
 
@@ -1310,7 +1312,7 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **Limit:** While Thoughty sorts new email by itself, it doesn't suggest moves yet. It needs to know your folders first, so try it in a chat.
 - **Other option:** Move email without asking, and show what moved. This is less work for you, but you would find mistakes late.
 - **To change it later:** Easy
-- **Status:** Approved
+- **Status:** Partly replaced by decision 179, which adds Trash and Archive
 
 ## The cleanup of the code
 
@@ -1339,5 +1341,351 @@ You asked for less code of our own, no repeated code, and code that is easy to r
 - **Choice:** When you set an alarm, the choice of date now shows the time the way your phone does, such as "9:00 PM". Before, it always showed "21:00". Also, server setup now looks for your Tailscale address in the same way as `check`.
 - **Why:** The rest of the app already did this, so these two places were mistakes.
 - **Other option:** Keep both as they were.
+- **To change it later:** Easy
+- **Status:** Approved
+
+## A calmer ReOrgz
+
+You approved the plan for these changes. Decisions that the plan didn't name say so in their status.
+
+### 157. Skip one ring of an alarm
+
+- **Choice:** **Skip next ring** turns off only the next ring. The note keeps the skipped time in the property `ALARM_SKIP`. Later rings of a repeating alarm stay, and you can undo a skip. **Mark done** sits next to it. If you finish, delete or skip a task, its snoozed alarm stops too.
+- **Why:** The switch turned off every later ring as well, and a snoozed alarm rang even after you finished its task.
+- **What changes:** The two buttons show in the list of alarms only if the alarm rings within a day. The menu of a note always has them.
+- **Other option:** Keep skips only on the phone. Then your other devices and Thoughty wouldn't know about them.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 158. Lock an alarm before it rings
+
+- **Choice:** You can lock an alarm for some time before it rings, such as 3 hours. The note keeps this in `ALARM_LOCK`. Once the lock starts, nothing stops the ring: not a skip, not the switch, not finishing, moving or deleting the note, and not a change from another device. Alarms have no lock unless you set one.
+- **Why:** You want a wake-up alarm that you can't get out of late at night.
+- **Limit:** If you set an alarm after its lock time has started, the lock begins with the next ring. So you can still fix a mistake.
+- **Other option:** Lock only the buttons. Then deleting the note would be a way out.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 159. A silent notification before an alarm
+
+- **Choice:** One hour before an alarm, you get a silent notification with **Skip** and **Done**. For a locked alarm, it comes one hour before the lock starts. You can turn these off in the reminder settings.
+- **Why:** You can act before the alarm rings, without looking for it in the app.
+- **Other option:** No notification, and only the buttons in the app.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 160. Three views for the agenda and the widget
+
+- **Choice:** **Today** shows late tasks, today and the next days. **Upcoming** shows tasks due later. **Repeating** shows only tasks that repeat. Both open on Today. Together, the views leave out no task. "Show done" and your saved searches moved into a filter menu.
+- **Why:** You asked for these views. One long page mixed all three.
+- **What changes:** The group "Coming up" is now the view **Upcoming**. This replaces decision 60.
+- **Other option:** Keep the groups on one page, folded.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 161. Chats get short names
+
+- **Choice:** After its first answer, Thoughty names your chat in two to five words. You can change the name: hold the chat in the list, or tap the name at the top. Chats that start by themselves say what they are and when, such as "Weekly review, Jan 12" or "Email: School, 7 to decide".
+- **Why:** The first thing that you typed made a poor name.
+- **What it costs:** One short request to your model for each new chat. Set `nameChats = false` in the server's settings file to turn it off.
+- **Other option:** Cut the first message short. It needs no request, but says less.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 162. One rule for the raised hand
+
+- **Choice:** A chat needs you if it has open cards, or if Thoughty couldn't finish. The list, the Thoughty tab and the notifications all use this one rule in `rust/rules`. Each new need sends one notification, unless you have that chat open. The notification goes away when you have decided.
+- **Why:** The tab and the list followed different rules, so they could disagree.
+- **What changes:** While Thoughty works on your message, the phone checks every 2 minutes, so you hear about the answer even after you leave the app. After this update, older chats with open cards send one notification each.
+- **Other option:** Keep the number on the tab. It didn't say which chat needed you.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 163. A calmer list of chats
+
+- **Choice:** The list is almost as wide as the screen. Chats that need you come first. Each group shows five chats, and **Show more** adds 20. A soft red ✕ replaces the trashcan, and still asks before it deletes.
+- **Why:** You asked for a wider and friendlier list.
+- **Other option:** Delete at once, with **Undo**. The server has no undo for chats.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 164. Thoughty uses your phone's time zone
+
+- **Choice:** The phone tells your server its time zone, and tells it again when you travel. Thoughty's "now", its reminders and its scheduled tasks follow that zone. If a time comes with another zone, such as "15:00 GMT", code converts it to your time before it goes on a card. It knows summer time. Thoughty can also convert a time just to tell you.
+- **Why:** You asked for this. Models often get sums with time zones wrong. Before, the server used its own zone, and read "15:00 GMT" wrong or not at all.
+- **Short names:** People write "EST" in summer too, so it means the clocks in New York. "CST" and "BST" mean Chicago and London. "IST" has three meanings, so Thoughty must name a place.
+- **Limit:** Dates in your notes have no time zone, as always in org. If you travel, 9:00 stays 9:00. A weekly event in another zone can be an hour off for the weeks when only one of the two places has changed its clocks.
+- **Other option:** Let the model do the sum. It needs less code, but makes mistakes around summer time.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 165. Two parts in Thoughty's Brain
+
+- **Choice:** Entries with the tag `always`, and everything under them, are part of every chat and of every look at new email. Everything else is a memory, which Thoughty looks up only when it needs it. A new Brain starts with two headings: **Always in mind** and **Memories**. New entries go under the right one.
+- **Why:** You asked for a clear line between lasting rules and single facts.
+- **Your Brain now:** If yours has no such headings yet, the server doesn't add them, because it never changes your notes without asking. Add the tag `always` to a heading yourself, or ask Thoughty to do it.
+- **Limit:** Thoughty sees at most 4,000 characters of the first part, or a small model has no room for the chat. If there is more, it tells you. As before, nothing goes in until you approve it. This changes decision 151, where the file held only its title.
+- **Other option:** Two notebooks. Then moving something between them is more work, and you have one more file.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 166. Two more tests than the limit
+
+- **Choice:** `rust/rules` may now have 75 tests in 20 seconds. The new ones cover time zones, and when a chat needs you.
+- **Why:** Both are new rules with no test to extend. They take under a second together.
+- **Other option:** Join them with tests about something else. Then a failure says less about its cause.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 167. One card at a time
+
+- **Choice:** Open cards are in a small stack above the text box, and no longer in the chat. You see one card. Swipe right or press **Approve**, or swipe left or press **Reject**. You can fold the stack away, and it folds by itself while you write a message. The menu on the card can approve or reject all. Questions are in the stack too, but each needs its own answer. They show as a numbered list, and the last row is for your own words.
+- **Why:** You asked for it. Many cards at once hid the chat.
+- **What changes:** The tick boxes are gone. If some of the cards delete a note, **Approve all** tells you how many and asks first.
+- **Other option:** Keep the cards in the chat, folded. Then you still scroll to find them.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 168. You can leave out a part of a card
+
+- **Choice:** Each card is a list of lines, such as the title, the due date and the alarm. Tap a line to change it or to leave it out. A line you leave out keeps what the note had before. Thoughty hears which lines you left out. If nothing is left, you can't approve the card.
+- **Why:** One wrong date shouldn't cost you the whole card.
+- **Limits:** If you leave out a date, its repeat goes too. A move, an archive or a delete is one line, so you approve or reject all of it. The state, the priority and the properties have no form here. Change them with **Edit org text** in the menu.
+- **What it needs:** Update the app and the server together. An older server ignores what you left out.
+- **Other option:** Ask Thoughty for a new card. That takes longer and costs a request.
+- **To change it later:** Medium. The app and the server share it
+- **Status:** Approved
+
+### 169. Three seconds to undo a decision
+
+- **Choice:** After you decide, the app waits 3 seconds before it tells the server. Until then, **Undo** brings the card back. Your next decision, a new message or leaving the app sends it at once.
+- **Why:** A swipe is quick, so it is easy to make by mistake. Nothing has happened yet, so Undo also works for email.
+- **What changes:** The old **Undo** took back the change in the file after it was saved. After the 3 seconds, take a change back from the history of the notebook.
+- **Limit:** If the server can't do what you decided, the card comes back and the app tells you why. If Android closes the app in those 3 seconds, the card also comes back.
+- **Other option:** Send it at once, and undo it on the server. A moved email or a saved draft is hard to take back.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 170. One emoji and one color for each action
+
+- **Choice:** The table of signs is in `rust/rules/src/thoughty/lines.rs`, so the phone and the desktop app show the same ones. The title, the body, the tags, the priority and the properties of a note each have their own. Words always go with a sign. The colors are those you can give a notebook.
+- **Why:** You see what a card does before you read it. Nobody has to rely on color alone.
+- **Limit:** Android draws the emoji, so they look a little different on each phone.
+- **Other option:** Our own icons. They match the app better, but need more work and say less at a glance.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 171. A higher limit for the app's own tests
+
+- **Choice:** The outer layer of `:app` may now have 24 tests in 40 seconds. The new one takes a picture of every kind of card, in light and dark.
+- **Why:** You judge the cards by how they look, and a layout that breaks shows there first. The count was already over the old limit of 21, without a note here.
+- **Other option:** Take the pictures by hand. Then nobody notices when one breaks.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 172. Thoughty can suggest a notebook
+
+- **Choice:** One card holds the new notebook and its first notes. You approve or reject all of it. To change a note first, use **Edit org text** in the menu of the card. A slash in the name puts the notebook into a folder. If you already have a notebook with the name, Thoughty can't make it.
+- **Why:** A notebook and its notes belong together, so one press is enough.
+- **Limits:** You can't leave out a single note with a tap. Thoughty can add more notes only after you approve the notebook.
+- **Other option:** One card for the notebook, and one for each note. Then a note has no place to go if you reject the notebook.
+- **What it needs:** Update the app and the server together. An older app can't read the new card.
+- **To change it later:** Medium. The app and the server share it
+- **Status:** Approved
+
+### 173. Three more ways for Thoughty to look things up
+
+- **Choice:** Thoughty can search for an exact text or a pattern (`grep`), find notes that link to a note (`links_to`), and read older versions of a note (`note_history`). The server reads the older versions from Git. All three only read, and they skip hidden notebooks. Thoughty also has them while it sorts your email.
+- **Why:** The old search finds words, but not a part of a number, a property or a link. You asked for better tools to look things up.
+- **Limits:** The history goes back at most 200 saved changes of a notebook. If a note came from another notebook, its history starts on the day it moved.
+- **Other option:** Let Thoughty run any Git or shell command. That finds more, but it could also change or send something.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 174. "Ask Thoughty" on a note or a card
+
+- **Choice:** Hold a note, or open the menu of a card, and press **Ask Thoughty**. The text box then shows what your message is about, and Thoughty gets that note or card with it. A note starts a new chat, and the old one stays in the list. In a notebook, you can ask about several notes at once. The choice isn't there for notes in hidden notebooks.
+- **Why:** You don't have to describe which note you mean, and Thoughty doesn't have to search for it.
+- **What changes:** A message usually cancels the cards that wait. A question about a card keeps them all open.
+- **Other option:** Ask in the chat that is open. Then a question about a note cancels the cards that wait there.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 175. Contacts live in a database on your server
+
+- **Choice:** Contacts come from the people you wrote to in the last year. If you turn on **Use your phone's contacts**, your phone also sends names, email addresses and phone numbers to your server. They are in one file, `contacts.db`, and not in Git. What you know about a person stays in a note. The note has the person's address in the property `EMAIL`, or you pick it yourself.
+- **Why:** The server can find a person fast, and your notes stay yours. Nothing about your contacts leaves your own machines, except what Thoughty reads about a sender. That goes to the model you chose.
+- **What changes:** New facts about people go to `contacts.org`. People who are already in Thoughty's Brain stay there. The marks for emails you decided on stay in `plans.json`, next to the chats, so that one save keeps them together.
+- **Limits:** Back up the file yourself. If you turn the phone's contacts off, the server forgets everyone you never wrote to.
+- **Other option:** A notebook with every address. It would fill your notes with people you don't need there.
+- **To change it later:** Easy. The server builds the list again from your sent email. It doesn't know your **Always tell me** choices after that.
+- **Status:** Approved
+
+### 176. Thoughty reads each email twice
+
+- **Choice:** The server first collects facts: who the sender is, your note about them, earlier emails, and the folders you used for them. Then Thoughty picks a folder for each email, one at a time. Once every email in the group has a folder, Thoughty looks at each one again and suggests what to do. A group has at most 20 emails.
+- **Why:** You asked for folders first and actions second. With one email at a time, a small model makes fewer mistakes, and one email can't change what happens to another.
+- **What changes:** The server sends at least two requests for each email, not one for ten. If you pay for each request, it costs more.
+- **Limits:** The server only takes answers in a fixed form, and asks up to three times. After that, the chat names the email so you can read it yourself.
+- **Other option:** Both steps in one request. It is cheaper, but the folder can't help with the actions.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 177. One card for each email, in one chat
+
+- **Choice:** All accounts share one chat, such as "Email, 3 to decide". Each email is one card with everything that Thoughty suggests for it: a folder, **Mark as read**, a reply, a task and a follow-up. You can change each line or leave it out. Important emails go on top. Once you have decided on every card, the next email starts a new chat.
+- **Why:** You wanted new email in one place, not in many chats.
+- **What changes:** What you write in this chat doesn't cancel its cards.
+- **Other option:** One chat for each account, as before.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 178. A reply from sorting waits for your approval
+
+- **Choice:** When Thoughty sorts email, it saves a draft only after you approve the card. If you ask for a draft in a chat, it still saves at once. An approved card first writes your notes, then saves the draft, and changes your mailbox last. The server remembers each finished step.
+- **Why:** A reply that you didn't ask for shouldn't be in your mailbox. If one step doesn't work, the email is still in your inbox, and a new try repeats nothing.
+- **Other option:** Save every draft at once, as before.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 179. Trash and Archive
+
+- **Choice:** Thoughty can suggest to move an email to your mailbox's own trash or archive. It happens only after you approve it. **Approve all** first says how many emails go to Trash. ReOrgz never calls email junk, never empties the trash and never sends email.
+- **Why:** You approved this for the plan. Most email isn't worth keeping.
+- **Limits:** Many mailboxes empty the trash by themselves after some weeks.
+- **Other option:** Only folders, as before.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 180. Email comes as it arrives
+
+- **Choice:** Your server listens to each mailbox. It sorts new email after two quiet minutes, or after ten minutes if more keeps coming. It waits until your quiet hours are over. The regular look stays, in case the server missed something. If you set that to 0, the server also stops listening.
+- **Why:** Emails that arrive together are sorted together.
+- **What changes:** The add-on for Thunderbird is now version 1.4. On another Linux, install it again.
+- **Other option:** Look more often. That is slower, and asks the mailbox for nothing most of the time.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 181. One notification for all email
+
+- **Choice:** It shows how many emails need you, and names the first three, with the important ones on top. It makes a sound for the first email in the stack and for each new important one. Otherwise it changes silently. Email from people you marked **Always tell me** is always important. For other email, Thoughty decides.
+- **Why:** You didn't want a notification for each email.
+- **Other option:** No sound at all, except for people you marked.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 182. Stay connected to your server
+
+- **Choice:** **Stay connected** in Thoughty's settings is off at first. If you turn it on, your phone keeps one connection to your server while the app is closed. Android then always shows a small silent notification. The server sends a sign of life every two minutes. If the connection ends, the phone tries again when it has a network, and at least every ten minutes.
+- **Why:** News comes right away, and nothing passes through another company.
+- **Limits:** A sleeping phone can still hold news back, unless you let ReOrgz use the battery without limits.
+- **Other option:** A push service, which needs one more program on your server.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 183. Both apps share the screens and the sync code
+
+- **Choice:** The code that both apps need is in the folder `shared`. The phone app and the desktop app each compile it. What only one device has, such as the camera, stays with that app.
+- **Why:** Both apps look and work the same, and a change reaches both. The tests of the phone app check most of it.
+- **Other option:** A Kotlin Multiplatform module, which needs more setup for the same result. Or a desktop app from scratch.
+- **To change it later:** Hard
+- **Status:** Approved
+
+### 184. The window of the desktop app
+
+- **Choice:** Pages open in tabs in the middle, or two side by side. Search, pages, notebooks, chats and settings are on the left, and Thoughty is on the right. You can hide both sides. The rules for tabs are in `rust/rules`, which now may have 76 tests.
+- **Why:** You chose this layout. A test is the cheapest way to show that a tab never gets lost.
+- **What changes:** If you go to another page while you edit a note, the app saves the note first. If you only switch tabs, your words wait there until you save them, or until you close the tab or the window.
+- **Other option:** Ask each time if you want to save.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 185. Two devices can change one note at the same time
+
+- **Choice:** If a note changes elsewhere while you edit it, the app keeps both changes. If both changed the same lines, the note keeps both texts one after the other, and the app tells you. This works on the phone too.
+- **Why:** With a phone and a computer, this happens more often. Before, your text replaced the other change.
+- **Other option:** Ask which text to keep.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 186. Alarms ring only on your phone
+
+- **Choice:** The **Alarms** page on the desktop shows and changes alarms. It uses the reminder settings of your phone, and the names of its saved codes and items. The server passes them on through `GET /v1/phone`. The desktop never changes them there.
+- **Why:** Two devices that ring for one alarm are confusing, and only the phone is always with you.
+- **Limits:** A change reaches your phone when both have synced. For an alarm that rings soon, use the phone.
+- **Other option:** The computer rings too.
+- **To change it later:** Medium
+- **Status:** Approved
+
+### 187. The desktop app works while its window is open
+
+- **Choice:** When you close the window, the app saves everything, syncs for up to ten seconds, and ends. If you start it twice, the second start shows the first window.
+- **Why:** Nothing runs that you don't see. Your server and phone keep working.
+- **Other option:** Keep running without a window, with a sign in the corner of the screen.
+- **To change it later:** Medium
+- **Status:** Approved
+
+### 188. Notifications on the computer
+
+- **Choice:** When a chat needs you and you look at something else, your computer shows a notification. Press it to open the chat. It goes away when you see the chat. You can turn these off in the settings. They go through your desktop's own notifications.
+- **Why:** You want to hear about each raised hand.
+- **What changes:** The app uses the libraries `dbus-java` for this and `FileKit` for your desktop's own folder window.
+- **Limits:** Your phone tells you too, because it doesn't know if you are at the computer.
+- **Other option:** Notifications only on the phone.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 189. The desktop app syncs only with Git
+
+- **Choice:** The desktop has Git sync and your calendars. To connect, you paste the line that `sudo reorgz pair` shows. This also turns on Git sync if your server keeps your notes.
+- **Why:** Git works with your server, and a computer with Syncthing already has its own program for that.
+- **Limits:** If Syncthing already syncs the folder, leave Git off on the desktop. Otherwise two programs sync the same files.
+- **Other option:** WebDAV and Syncthing too, as on the phone.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 190. Keys on the computer are in files
+
+- **Choice:** Your keys are in `~/.local/share/reorgz/secrets.json`. Only your user account can read it, like your SSH keys.
+- **Why:** It works on every Linux desktop.
+- **Limits:** Another program that runs as you could read them.
+- **Other option:** The desktop's own password store. Not every desktop has one, and it also opens for any program that runs as you.
+- **To change it later:** Medium
+- **Status:** Approved
+
+### 191. Dragging with the mouse
+
+- **Choice:** You can drag a note onto a notebook or heading in the left bar to move it, onto a day in the calendar to change its date, and onto Thoughty to ask about it. A closed notebook opens if you wait over it. You can drag a tab to the right half of the window, or to another place in the row. Press Escape to stop. You can undo a move or a new date.
+- **Why:** You want to handle notes like objects. The app shows which places can take the note before you let go.
+- **What changes:** If you drag a note with no date onto a day, that day becomes its start. A note that you drag onto Thoughty joins the open chat. **Ask Thoughty** in the menu still starts a new one.
+- **Limits:** You drag one note at a time. To move more, right-click a note, press **Select**, and click the others.
+- **Other option:** Only menus.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 192. Nix builds and updates the desktop app
+
+- **Choice:** You get the desktop app with Nix, as a package or with `nix run`. The file `nix/desktop-libraries.json` lists every library with its checksum. After a change to a library, `nix run .#desktop-libraries` writes it again.
+- **Why:** Your computer runs NixOS. The same package works for everyone, and nobody can swap a library without a build that fails.
+- **What changes:** GitHub builds the package for each push, and uses it with a mouse and keyboard on a virtual screen. This adds a job of a few minutes, which runs next to the others.
+- **Limits:** It runs on x86-64 only, and has no update button. An update comes from `main`, not from a release.
+- **Other option:** A Flatpak or an AppImage, which also work without Nix.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 193. A small Java inside the desktop app
+
+- **Choice:** The package has only the parts of Java that the app uses. They take 127 MB in place of 573 MB.
+- **Why:** You download less.
+- **Limits:** If a new library needs another part, add it to `nix/desktop.nix`.
+- **Other option:** The whole Java kit.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 194. The desktop app ends at once
+
+- **Choice:** After it saves and syncs, the app ends without the last clean-up of its system libraries.
+- **Why:** In a trial, the graphics library once waited there forever. The next start would have found that hidden copy, and shown no window.
+- **Other option:** Wait for a newer graphics library.
 - **To change it later:** Easy
 - **Status:** Approved

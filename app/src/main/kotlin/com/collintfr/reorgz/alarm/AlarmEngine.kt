@@ -8,32 +8,13 @@ import com.collintfr.orgzly.*
 import com.collintfr.reorgz.core.*
 import com.collintfr.reorgz.data.*
 import com.collintfr.reorgz.ui.MainActivity
-import kotlinx.serialization.Serializable
 import java.io.File
 import java.time.LocalDateTime
 
-/** A QR code or barcode that can stop an alarm. */
-@Serializable
-data class SavedCode(val name: String, val value: String)
-
-/** An item that the camera knows by the words on its label. */
-@Serializable
-data class SavedItem(val name: String, val words: List<String>)
-
-@Serializable
-data class Finish(val ref: SavedEntryRef, val at: Moment)
-
-/** Everything an alarm needs. It lives in storage that opens before you unlock the phone. */
-@Serializable
-data class AlarmData(
-    val state: SavedAlarmState, val codes: List<SavedCode> = emptyList(), val items: List<SavedItem> = emptyList(),
-    val nagMinutes: Int = 10, val waysOut: SavedWaysOut = defaultWaysOut(), val finish: List<Finish> = emptyList(),
-)
-
 /** Carries out what the Rust code decides, and asks Android to wake the app at the right time. */
-class AlarmEngine(private val context: Context, private val clock: () -> LocalDateTime = { LocalDateTime.now() }) {
+class AlarmEngine(private val context: Context, private val clock: () -> LocalDateTime = { LocalDateTime.now() }) : Alarms {
     private val store = Store(File(context.createDeviceProtectedStorageContext().filesDir, "alarms.json"), AlarmData.serializer(), AlarmData(newAlarmState(clock())))
-    val flow get() = store.flow
+    override val flow get() = store.flow
     val data: AlarmData get() = store.value
     private val manager = context.getSystemService(AlarmManager::class.java)
 
@@ -49,6 +30,8 @@ class AlarmEngine(private val context: Context, private val clock: () -> LocalDa
                 is AlarmEffect.Notify -> Notifications.show(context, effect.v1)
                 is AlarmEffect.ShowMissed -> Notifications.missed(context, effect.v1)
                 is AlarmEffect.Remove -> Notifications.remove(context, effect.v1)
+                is AlarmEffect.Soon -> Notifications.soon(context, effect.v1)
+                is AlarmEffect.RemoveSoon -> Notifications.remove(context, soonKey(effect.v1))
             }
         }
         arm()
@@ -58,7 +41,16 @@ class AlarmEngine(private val context: Context, private val clock: () -> LocalDa
     @Synchronized
     fun plan(notebooks: List<Notebook>, settings: ReminderSettings) {
         store.update { it.copy(nagMinutes = settings.nagMinutes, waysOut = settings.waysOut) }
-        send(AlarmEvent.Changed(alarmPlan(notebooks, data.state.handled, settings)))
+        send(alarmChange(notebooks, data.state, settings))
+    }
+
+    override fun isLocked(ring: Ring) = lockedRings(data.state, clock()).any { it.at == ring.at && it.key() == ring.key() }
+
+    @Synchronized
+    override fun skip(ring: Ring): Boolean {
+        if (isLocked(ring)) return false
+        send(AlarmEvent.Skip(ring))
+        return true
     }
 
     /** Runs when Android wakes the app for an alarm. */
@@ -103,6 +95,9 @@ class AlarmEngine(private val context: Context, private val clock: () -> LocalDa
     fun deleteItem(name: String) { store.update { d -> d.copy(items = d.items.filter { it.name != name }) } }
 
     /** Remembers to mark a task done. Notes may not open until the user unlocks the phone. */
-    fun finishLater(ref: EntryRef) { store.update { it.copy(finish = it.finish + Finish(ref, clock())) } }
+    fun finishLater(ref: EntryRef, skip: LocalDateTime? = null) { store.update { it.copy(finish = it.finish + Finish(ref, clock(), skip)) } }
     fun takeFinished(): List<Finish> { val list = data.finish; store.update { it.copy(finish = emptyList()) }; return list }
 }
+
+/** Names one ring, so each early notification is about that ring only. */
+fun soonKey(ring: Ring) = "soon ${ring.at} ${ring.key()}"

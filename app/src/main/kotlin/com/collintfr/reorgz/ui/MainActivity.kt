@@ -18,7 +18,6 @@ import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Checklist
-import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
@@ -34,11 +33,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -54,6 +51,7 @@ import com.collintfr.orgzly.*
 import com.collintfr.reorgz.core.*
 import com.collintfr.reorgz.data.*
 import com.collintfr.reorgz.app
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
@@ -86,6 +84,7 @@ class MainActivity : ComponentActivity() {
         const val SCREEN = "screen"
         const val DAY = "day"
         const val AGENDA = "agenda"
+        const val ALARMS = "alarms"
         const val THOUGHTY = "thoughty"
         const val CHAT = "chat"
         const val SYNC = "sync"
@@ -99,8 +98,6 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-data class Capture(val text: String = "", val notebook: String? = null, val day: LocalDate? = null, val alarm: Boolean = false)
-
 /** The whole app. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -112,7 +109,9 @@ fun ReOrgz(graph: Graph, incoming: MutableStateFlow<Intent?> = MutableStateFlow(
 
     // Thoughty's answers arrive while the app is open. A new address starts a new connection.
     val owner = LocalLifecycleOwner.current
-    LaunchedEffect(settings.server) { owner.repeatOnLifecycle(Lifecycle.State.STARTED) { graph.thoughty.follow() } }
+    LaunchedEffect(settings.server) { owner.repeatOnLifecycle(Lifecycle.State.STARTED) { graph.thoughty.isOpen.value = true; try { graph.thoughty.follow(); awaitCancellation() } finally { graph.thoughty.isOpen.value = false } } }
+    LaunchedEffect(Unit) { owner.repeatOnLifecycle(Lifecycle.State.STARTED) { try { awaitCancellation() } finally { graph.thoughty.finishSoon() } } }
+    LaunchedEffect(Unit) { for (why in graph.thoughty.refused) ui.tell(graph.explain(why)) }
     LaunchedEffect(intent) {
         val i = intent ?: return@LaunchedEffect
         incoming.update { null }
@@ -124,6 +123,7 @@ fun ReOrgz(graph: Graph, incoming: MutableStateFlow<Intent?> = MutableStateFlow(
         i.getStringExtra(MainActivity.DAY)?.let { ui.root(Place.Calendar(LocalDate.parse(it))) }
         when (i.getStringExtra(MainActivity.SCREEN)) {
             MainActivity.AGENDA -> ui.root(Place.Agenda)
+            MainActivity.ALARMS -> ui.root(Place.Alarms)
             MainActivity.THOUGHTY -> { i.getStringExtra(MainActivity.CHAT)?.let { ui.act(Act.OpenChat(it)) }; ui.root(Place.Thoughty) }
             MainActivity.SYNC -> { ui.root(Place.Notebooks); ui.go(Place.Sync) }
             MainActivity.UPDATES -> { ui.root(Place.Agenda); ui.go(Place.Updates) }
@@ -134,7 +134,7 @@ fun ReOrgz(graph: Graph, incoming: MutableStateFlow<Intent?> = MutableStateFlow(
         if (i.action == Intent.ACTION_SEND) capture = Capture(listOfNotNull(i.getStringExtra(Intent.EXTRA_SUBJECT), i.getStringExtra(Intent.EXTRA_TEXT)).joinToString("\n"))
     }
 
-    ReOrgzTheme(settings) {
+    ReOrgzTheme(graph.device, settings) {
         CompositionLocalProvider(LocalUi provides ui) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 BackHandler(ui.places.size > 1) { ui.back() }
@@ -155,19 +155,10 @@ fun ReOrgz(graph: Graph, incoming: MutableStateFlow<Intent?> = MutableStateFlow(
 }
 
 @Composable
-fun rememberUi(graph: Graph): Ui {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    return remember { Ui(graph, context, scope) }
-}
-
-@Composable
 private fun Bar(place: Place) {
     val ui = LocalUi.current
     val link by ui.graph.thoughty.data.collectAsState()
-    val chat = link.state.chat
-    // Reviews run in their own chats, so count what waits there too.
-    val waiting = chat.openCards.size + link.state.chats.filter { it.kind != ChatKind.USER && it.id != chat.id }.sumOf { it.waiting }
+    val needsYou = link.state.chats.any { it.need.isNotEmpty() }
     // Five names must fit on a narrow phone, so they keep one size. Long names would lose their end with large text.
     val (size, gap) = with(LocalDensity.current) { 12.dp.toSp() to 0.4.dp.toSp() }
     NavigationBar {
@@ -177,45 +168,9 @@ private fun Bar(place: Place) {
         ).forEach { (to, icon, name) ->
             NavigationBarItem(
                 place::class == to::class, { ui.root(to) },
-                { BadgedBox({ if (to == Place.Thoughty && waiting > 0) Badge { Text(waiting.toString()) } }) { Icon(icon, null, tint = if (to == Place.Thoughty) LocalMarks.current.thoughty else LocalContentColor.current) } },
+                { BadgedBox({ if (to == Place.Thoughty && needsYou) Hand(size = 14.dp) }) { Icon(icon, null, tint = if (to == Place.Thoughty) LocalMarks.current.thoughty else LocalContentColor.current) } },
                 label = { Text(stringResource(name), maxLines = 1, softWrap = false, fontSize = size, letterSpacing = gap) },
             )
         }
-    }
-}
-
-@Composable
-private fun Show(place: Place, capture: (Capture) -> Unit) {
-    when (place) {
-        Place.Agenda -> AgendaScreen(capture)
-        is Place.Calendar -> CalendarScreen(place.day, capture)
-        Place.Notebooks -> NotebooksScreen(capture)
-        Place.Thoughty -> ThoughtyScreen()
-        is Place.Outline -> OutlineScreen(place.notebook, capture)
-        is Place.Note -> NoteScreen(place.ref)
-        is Place.Editor -> EditorScreen(place.notebook, place.ref)
-        is Place.Search -> SearchScreen(place.query)
-        Place.Sync -> SyncScreen()
-        Place.WebDavSetup -> WebDavScreen()
-        Place.GitSetup -> GitScreen()
-        Place.SyncthingSetup -> SyncthingScreen()
-        is Place.Conflict -> ConflictScreen(place.key)
-        is Place.History -> HistoryScreen(place.notebook)
-        Place.Settings -> SettingsScreen()
-        Place.ReminderSetup -> ReminderScreen()
-        Place.ThoughtySetup -> ThoughtySetupScreen()
-        Place.ThoughtyWork -> ThoughtyWorkScreen()
-        Place.Services -> ServicesScreen()
-        is Place.SignIn -> SignInScreen(place.program)
-        is Place.Calendars -> CalendarsScreen(place.link)
-        Place.ScanServer -> ScanServerScreen()
-        Place.StopWays -> StopWaysScreen()
-        is Place.Learn -> LearnScreen(place.code)
-        Place.PickFolder -> FolderScreen()
-        Place.Setup -> SetupScreen()
-        Place.Alarms -> AlarmsScreen(capture)
-        Place.Tasks -> TasksScreen()
-        Place.Updates -> UpdateScreen()
-        is Place.Encoding -> EncodingScreen(place.notebook)
     }
 }

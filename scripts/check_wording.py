@@ -12,7 +12,7 @@ section = (root / "docs/WORDING.md").read_text().split("## Words we avoid", 1)[1
 avoid = [tuple(c.strip() for c in row.strip("|").split("|")[:2])
          for row in section.splitlines() if row.startswith("|")][2:]
 
-for path in sorted((root / "app/src/main/res").glob("values*/strings*.xml")):
+for path in sorted(p for app in ("app", "desktop") for p in (root / app / "src/main/res").glob("values*/strings*.xml")):
     for item in ET.parse(path).getroot().iter():
         if item.tag not in ("string", "item"):
             continue
@@ -27,8 +27,8 @@ for path in sorted((root / "app/src/main/res").glob("values*/strings*.xml")):
 
 # Text that a person sees: Text("..."), label = "...", contentDescription = "..." and similar.
 visible = re.compile(r'(?:\bText\(\s*(?:text\s*=\s*)?|\b(?:contentDescription|label|title|placeholder|message)\s*=\s*)"([^"$]*[A-Za-z]{2,}[^"]*)"')
-for path in sorted((root / "app/src/main/kotlin").rglob("*.kt")):
-    if "/ui/" not in path.as_posix() and "/widget/" not in path.as_posix():
+for path in sorted(p for folder in ("app/src/main/kotlin", "shared/src", "desktop/src/main") for p in (root / folder).rglob("*.kt")):
+    if not any(part in path.as_posix() for part in ("/ui/", "/widget/", "/desktop/")):
         continue
     for number, line in enumerate(path.read_text().splitlines(), 1):
         if "wording:ignore" not in line and visible.search(line):

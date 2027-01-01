@@ -294,4 +294,9 @@ class SyncServersTest {
         assertEquals(false, conflictFile.exists())
         assertTrue("theirs" in phone.text()!!)
     }
+
+    companion object {
+        /** The tests with Android have their own copy of the SSH key code, and leave it behind for the whole process. Its keys don't fit ours. */
+        @org.junit.BeforeClass @JvmStatic fun useOurOwnKeys() = java.security.Security.removeProvider("EdDSA")
+    }
 }

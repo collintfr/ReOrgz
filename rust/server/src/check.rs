@@ -151,7 +151,9 @@ pub fn pair(config: &Config, given: Option<String>) -> Result<String> {
         .light_color(Dense1x2::Dark)
         .build();
     Ok(format!(
-        "{code}\nScan this in the app. Or type them there:\n\n  Address: {}\n  Token:   {}\n\nAnyone with the token can read your notes, so keep it to yourself.",
-        pairing.url, pairing.token
+        "{code}\nScan this with the phone app. In the desktop app, paste this line:\n\n  {}\n\nOr type them there:\n\n  Address: {}\n  Token:   {}\n\nAnyone with the token can read your notes, so keep it to yourself.",
+        pairing.text(),
+        pairing.url,
+        pairing.token
     ))
 }

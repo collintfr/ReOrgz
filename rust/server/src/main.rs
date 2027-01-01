@@ -14,6 +14,7 @@ mod phone_git;
 mod runner;
 mod setup;
 mod sign_in;
+mod store;
 #[cfg(test)]
 mod tests;
 mod web;
@@ -88,6 +89,7 @@ async fn run(config: &Config) -> Result<()> {
     tracing::info!("ready on {}", listener.local_addr()?);
     let mut stop = signal(SignalKind::terminate())?;
     tokio::spawn(runner.clone().keep_time());
+    tokio::spawn(runner.clone().watch_mail());
     tokio::select! {
         result = axum::serve(listener, web::routes(runner.clone(), token, config.sign_ins(), Phones::new(config))) => result?,
         _ = stop.recv() => {}

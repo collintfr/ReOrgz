@@ -7,10 +7,12 @@ use std::sync::Mutex;
 
 use orgzly::{Date, DateTime, Document, Entry, Query, Timestamp};
 
-use crate::agenda::{self, AgendaDay, AgendaPage, Scope};
+use crate::agenda::{self, AgendaDay, AgendaPage, AgendaView, Scope};
 use crate::alarms::{self, AlarmLine, ReminderSettings, Ring, StopMethod};
 use crate::calendar::{self, BadCalendar};
 use crate::colors::{self, Shade};
+use crate::contacts::{self, Contact, ContactChange, ContactMail, PhoneContact};
+use crate::desktop::{self, TabAct, Tabs};
 use crate::link::{self, Act, News, Pairing, Phone, ServerState};
 use crate::links::{self, LinkTarget};
 use crate::notebook::{self, EntryRef, Notebook};
@@ -21,7 +23,7 @@ use crate::ringing::{AlarmEffect, AlarmEvent, AlarmState, WaysOut};
 use crate::sync::{self, FileAction, Health, Shared};
 use crate::thoughty::prose::{self, Block};
 use crate::thoughty::wire;
-use crate::thoughty::{self, Change, Chat, Effect, Preview, ScheduledTask, SentReminder, Settings, Turn};
+use crate::thoughty::{self, Action, Card, CardPart, Change, Chat, Effect, Line, Preview, ScheduledTask, SentReminder, Settings, Sign, Turn};
 use crate::updates::{self, Update};
 use crate::{objects, recent};
 
@@ -49,6 +51,8 @@ pub struct OrgNames {
     pub alarm_snooze: String,
     pub alarm_days: String,
     pub alarm_off: String,
+    pub alarm_skip: String,
+    pub alarm_lock: String,
     pub color: String,
     pub icon: String,
     pub archive_ending: String,
@@ -70,6 +74,8 @@ pub fn org_names() -> OrgNames {
         alarm_snooze: own(alarms::ALARM_SNOOZE),
         alarm_days: own(alarms::ALARM_DAYS),
         alarm_off: own(alarms::ALARM_OFF),
+        alarm_skip: own(alarms::ALARM_SKIP),
+        alarm_lock: own(alarms::ALARM_LOCK),
         color: own(notebook::COLOR),
         icon: own(notebook::ICON),
         archive_ending: own(notebook::ARCHIVE_ENDING),
@@ -107,6 +113,12 @@ pub fn find_handle(notebooks: &[Notebook], handle: &str) -> Option<EntryRef> {
 #[uniffi::export]
 pub fn is_notebook(name: &str) -> bool {
     notebook::is_notebook(name)
+}
+
+/// The file name for a new notebook, or `None` if nothing in `title` can be part of one.
+#[uniffi::export]
+pub fn new_file_name(title: &str) -> Option<String> {
+    notebook::file_name(title, false)
 }
 
 /// The notes that are new or different after another app or Thoughty changed a notebook.
@@ -152,8 +164,16 @@ pub fn rank_tags(notebooks: &[Notebook], recent: &[String], typed: &str) -> Vec<
 // The agenda
 
 #[uniffi::export(default(query = None, show_done = false))]
-pub fn agenda_page(notebooks: &[Notebook], days: usize, today: Date, coming_days: usize, query: Option<String>, show_done: bool) -> AgendaPage {
-    agenda::page(notebooks, days, today, coming_days, query.as_deref().map(Query::parse).as_ref(), show_done)
+pub fn agenda_page(
+    notebooks: &[Notebook],
+    view: AgendaView,
+    days: usize,
+    today: Date,
+    coming_days: usize,
+    query: Option<String>,
+    show_done: bool,
+) -> AgendaPage {
+    agenda::page(notebooks, view, days, today, coming_days, query.as_deref().map(Query::parse).as_ref(), show_done)
 }
 
 /// Each date on its own day, for the calendar.
@@ -239,6 +259,30 @@ pub fn alarm_list(notebooks: &[Notebook], now: DateTime, settings: &ReminderSett
 #[uniffi::export]
 pub fn alarm_plan(notebooks: &[Notebook], after: DateTime, settings: &ReminderSettings) -> Vec<Ring> {
     alarms::build(notebooks, after, settings, 3)
+}
+
+/// What a change in the notes means for the alarms that the phone has planned.
+#[uniffi::export]
+pub fn alarm_change(notebooks: &[Notebook], state: &AlarmState, settings: &ReminderSettings) -> AlarmEvent {
+    let snoozed = state.snoozed.iter().filter(|l| alarms::is_live(notebooks, &l.ring)).cloned().collect();
+    AlarmEvent::Changed(alarm_plan(notebooks, state.handled, settings), snoozed)
+}
+
+#[uniffi::export]
+pub fn skip_ring(entry: Entry, at: DateTime, now: DateTime) -> Entry {
+    alarms::skip(&entry, at, now)
+}
+
+/// How many minutes before a ring it locks. 0 means never.
+#[uniffi::export]
+pub fn lock_minutes(entry: Entry) -> i32 {
+    alarms::lock_minutes(&entry)
+}
+
+/// The rings that the user can't get out of any more.
+#[uniffi::export]
+pub fn locked_rings(state: &AlarmState, now: DateTime) -> Vec<Ring> {
+    state.locked_rings(now)
 }
 
 #[uniffi::export]
@@ -416,6 +460,9 @@ pub struct Shades {
     pub fresh: Shade,
     pub late_back: Shade,
     pub late_row: Shade,
+    pub needs_back: Shade,
+    pub needs_edge: Shade,
+    pub cross: Shade,
     pub selected: Shade,
     pub alongside: Shade,
     pub delete: i32,
@@ -441,6 +488,9 @@ pub fn shades() -> Shades {
         fresh: colors::FRESH,
         late_back: colors::LATE_BACK,
         late_row: colors::LATE_ROW,
+        needs_back: colors::NEEDS_BACK,
+        needs_edge: colors::NEEDS_EDGE,
+        cross: colors::CROSS,
         selected: colors::SELECTED,
         alongside: colors::ALONGSIDE,
         delete: colors::DELETE,
@@ -469,15 +519,33 @@ pub fn new_chat() -> Chat {
     Chat::default()
 }
 
-/// The first thing that the user said, or the reminder that started the chat.
+/// The chat's name, or the first thing that the user said.
 #[uniffi::export]
 pub fn chat_title(chat: &Chat) -> String {
-    chat.title().to_owned()
+    chat.title()
 }
 
 #[uniffi::export]
 pub fn chat_turns(chat: &Chat) -> Vec<Turn> {
     thoughty::turns(chat)
+}
+
+/// What a card asks for, line by line.
+#[uniffi::export]
+pub fn card_lines(card: &Card) -> Vec<Line> {
+    thoughty::lines(&card.asks)
+}
+
+/// How each kind of action looks.
+#[uniffi::export]
+pub fn action_signs() -> Vec<Sign> {
+    Action::signs()
+}
+
+/// The change without the lines that the user doesn't want.
+#[uniffi::export]
+pub fn without_lines(change: &Change, parts: Vec<CardPart>) -> Change {
+    thoughty::left_out(change, &parts, Default::default())
 }
 
 #[uniffi::export]
@@ -500,6 +568,87 @@ pub fn prose_blocks(text: &str) -> Vec<Block> {
 #[uniffi::export]
 pub fn visible_text(text: &str) -> String {
     wire::visible(text)
+}
+
+/// How many emails these cards put in the trash.
+#[uniffi::export]
+pub fn trash_count(cards: &[Card]) -> usize {
+    thoughty::trash_count(cards)
+}
+
+/// True for the chats where email waits for the user.
+#[uniffi::export]
+pub fn is_mail_chat(id: &str) -> bool {
+    thoughty::is_mail_chat(id, 1)
+}
+
+/// Where an email can go in every mailbox: its archive and its trash.
+#[uniffi::export]
+pub fn usual_folders() -> Vec<String> {
+    [thoughty::ARCHIVE, thoughty::TRASH].map(str::to_owned).to_vec()
+}
+
+// Contacts
+
+#[uniffi::export]
+pub fn contact_title(contact: &Contact) -> String {
+    contact.title().to_owned()
+}
+
+/// The note about this person: the one that the user chose, or else one that has the address.
+#[uniffi::export]
+pub fn contact_note(contact: &Contact, notebooks: &[Notebook]) -> Option<EntryRef> {
+    contact.note_in(notebooks).map(|f| f.entry_ref())
+}
+
+/// The notebook for notes about people.
+#[uniffi::export]
+pub fn contacts_notebook() -> String {
+    contacts::CONTACTS.to_owned()
+}
+
+/// A new note about this person, as org text. `id` must be new.
+#[uniffi::export]
+pub fn new_contact_note(contact: &Contact, id: &str) -> String {
+    contacts::new_note(contact, id)
+}
+
+#[uniffi::export]
+pub fn read_contacts(json: &str) -> Result<Vec<Contact>, Unreadable> {
+    Ok(serde_json::from_str(json)?)
+}
+
+#[uniffi::export]
+pub fn read_contact_mail(json: &str) -> Result<Vec<ContactMail>, Unreadable> {
+    Ok(serde_json::from_str(json)?)
+}
+
+#[uniffi::export]
+pub fn write_phone_contacts(all: &[PhoneContact]) -> Result<String, Unreadable> {
+    Ok(serde_json::to_string(all)?)
+}
+
+// The desktop app
+
+#[uniffi::export]
+pub fn new_tabs() -> Tabs {
+    Tabs::default()
+}
+
+#[uniffi::export]
+pub fn change_tabs(tabs: &Tabs, act: TabAct) -> Tabs {
+    tabs.after(act)
+}
+
+/// The tab where the user works.
+#[uniffi::export]
+pub fn current_tab(tabs: &Tabs) -> u32 {
+    tabs.current()
+}
+
+#[uniffi::export]
+pub fn find_names(query: &str, names: &[String]) -> Vec<usize> {
+    desktop::find_names(query, names)
 }
 
 // Calendars
@@ -596,6 +745,8 @@ saved! {
     Act write_act read_act
     AlarmState write_alarm_state read_alarm_state
     Chat write_chat read_chat
+    Contact write_contact read_contact
+    ContactChange write_contact_change read_contact_change
     EntryRef write_entry_ref read_entry_ref
     Health write_health read_health
     Phone write_phone read_phone
@@ -605,6 +756,7 @@ saved! {
     SentReminder write_sent_reminder read_sent_reminder
     Settings write_thoughty read_thoughty
     Shared write_shared read_shared
+    Tabs write_tabs read_tabs
     Update write_update read_update
     WaysOut write_ways_out read_ways_out
 }

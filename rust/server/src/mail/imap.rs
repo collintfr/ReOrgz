@@ -6,6 +6,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::{Context, Result, anyhow, bail};
+use async_imap::extensions::idle::IdleResponse;
+use async_imap::imap_proto::{MailboxDatum, Response};
 use async_imap::types::{Fetch, Flag, Name, NameAttribute};
 use async_imap::{Client, Session};
 use base64::Engine;
@@ -16,7 +18,7 @@ use mail_builder::MessageBuilder;
 use mail_parser::{Address, Message, MessageParser};
 use orgzly::text::one_line;
 use orgzly::{Date, DateTime, Time};
-use rules::thoughty::{Draft, Email, MailChange, Search, is_going};
+use rules::thoughty::{ARCHIVE, Draft, Email, MailChange, Search, TRASH, is_going};
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
 use tokio_rustls::client::TlsStream;
@@ -28,6 +30,8 @@ use tokio_rustls::rustls::{DigitallySignedStruct, Error, SignatureScheme};
 
 use crate::clock::{local, moment, now};
 use crate::config::secret;
+
+use super::{LISTEN, PATIENCE, Sent, all_people, people};
 
 const MOST: usize = 200;
 /// This is enough for the text, which comes before attachments.
@@ -322,9 +326,59 @@ impl Imap {
         let (words, state) = (&search.words, if search.unread { "UNSEEN " } else { "" });
         let charset = if words.is_ascii() { "" } else { UTF8 };
         let text = if words.is_empty() { "ALL".to_owned() } else { format!("TEXT {}", quoted(words)) };
-        let found = Imap::headers(&mut session, &format!("{charset}{state}{text}"), (search.from, search.to), most).await?;
+        // IMAP puts the "or" first, as in "OR FROM a OR TO a FROM b".
+        let places = search.people.iter().flat_map(|p| ["FROM", "TO"].map(|place| format!("{place} {}", quoted(p)))).collect_vec();
+        let who = places.iter().enumerate().map(|(i, p)| if i + 1 < places.len() { format!("OR {p} ") } else { format!("{p} ") }).join("");
+        let found = Imap::headers(&mut session, &format!("{charset}{state}{who}{text}"), (search.from, search.to), most).await?;
         _ = session.logout().await;
         Ok(found)
+    }
+
+    /// How many emails are in the inbox, once there are more than `seen`.
+    pub async fn wait(&self, seen: Option<u64>) -> Result<u64> {
+        let open = async {
+            let mut session = self.open().await?;
+            let count = u64::from(session.examine("INBOX").await?.exists);
+            anyhow::Ok((session, count))
+        };
+        let (mut session, mut count) = tokio::time::timeout(PATIENCE, open).await.context("the mailbox takes too long to answer")??;
+        if seen.is_some_and(|seen| seen >= count) && session.capabilities().await?.has_str("IDLE") {
+            let mut idle = session.idle();
+            idle.init().await?;
+            // A change of a mark comes here too, so go on until the number grows.
+            let until = tokio::time::Instant::now() + LISTEN;
+            while let Some(left) = until.checked_duration_since(tokio::time::Instant::now()) {
+                let IdleResponse::NewData(news) = idle.wait_with_timeout(left).0.await? else { break };
+                if let Response::MailboxData(MailboxDatum::Exists(now)) = news.parsed() {
+                    let old = std::mem::replace(&mut count, u64::from(*now));
+                    if count > old {
+                        break;
+                    }
+                }
+            }
+            session = idle.done().await?;
+        }
+        _ = session.logout().await;
+        Ok(count)
+    }
+
+    pub async fn sent(&self, since: DateTime) -> Result<Vec<Sent>> {
+        let mut session = self.open().await?;
+        let folder = Imap::folder(&mut session, &NameAttribute::Sent, &["Sent", "Sent Items", "Sent Mail", "Sent Messages", "INBOX.Sent"]).await?;
+        session.examine(&folder.context("this mailbox has no folder for sent email")?).await?;
+        let numbers: Vec<u32> = session.uid_search(named("SINCE", since)?).await?.into_iter().collect();
+        let mut sent = Vec::new();
+        for part in numbers.chunks(MOST) {
+            let what = "(UID INTERNALDATE BODY.PEEK[HEADER.FIELDS (TO CC MESSAGE-ID)])";
+            let fetched: Vec<Fetch> = session.uid_fetch(set(part), what).await?.try_collect().await?;
+            sent.extend(fetched.iter().filter_map(|f| {
+                let message = MessageParser::default().parse(f.header()?)?;
+                let to = [all_people(message.to()), all_people(message.cc())].concat();
+                Some(Sent { id: message.message_id()?.to_owned(), at: local(f.internal_date()?.to_utc())?, to })
+            }));
+        }
+        _ = session.logout().await;
+        Ok(sent)
     }
 
     /// The text, and whether the user has read it.
@@ -355,6 +409,15 @@ impl Imap {
 
     /// The folder with this name. Makes it if it isn't there.
     async fn target(session: &mut Open, all: &[Folder], wanted: &str) -> Result<String> {
+        if wanted == TRASH {
+            let names = ["Trash", "Bin", "Deleted Items", "Deleted Messages", "INBOX.Trash"];
+            return Imap::folder(session, &NameAttribute::Trash, &names).await?.context("this mailbox has no trash");
+        }
+        if wanted == ARCHIVE
+            && let Some(found) = Imap::folder(session, &NameAttribute::Archive, &["Archive", "Archives", "INBOX.Archive"]).await?
+        {
+            return Ok(found);
+        }
         // Proton Mail Bridge keeps the user's own folders inside this one, and allows no others beside it.
         let own = all.iter().find(|f| !f.has_mail && f.name == "Folders");
         let inside = own.filter(|_| !["Folders/", "Labels/"].iter().any(|start| wanted.starts_with(start))).map(|f| format!("{}/{wanted}", f.name));
@@ -422,12 +485,7 @@ impl Imap {
 
     pub async fn save_draft(&self, draft: &Draft) -> Result<()> {
         // Headers can't hold a line end, or the text could add its own.
-        let to = MessageParser::default().parse(format!("To: {}\r\n\r\n", one_line(&draft.to)).as_bytes()).map(|m| m.to().cloned().map(Address::into_owned));
-        let to: Vec<(String, String)> = to
-            .flatten()
-            .into_iter()
-            .flat_map(|a| a.iter().map(|a| (a.name().unwrap_or_default().to_owned(), a.address().unwrap_or_default().to_owned())).collect::<Vec<_>>())
-            .collect();
+        let to = people(&draft.to);
         if to.is_empty() || to.iter().any(|(_, address)| address.is_empty()) {
             bail!("\"{}\" isn't an email address", draft.to);
         }

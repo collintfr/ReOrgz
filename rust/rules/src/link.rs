@@ -10,7 +10,8 @@ use serde_json::Value;
 use crate::alarms::ReminderSettings;
 use crate::programs::{MailProgram, ProgramState};
 use crate::thoughty::{
-    Approval, Chat, ChatEvent, ChatKind, Email, Mark, Phase, ScheduledTask, SentReminder, Settings, Setup, TaskChange, last_words, reminder_chat,
+    About, Approval, Chat, ChatEvent, ChatKind, Email, Mark, Phase, ScheduledTask, SentReminder, Settings, Setup, TaskChange, last_words, mail_words,
+    reminder_chat,
 };
 
 /// What the app needs to reach the server. A QR code holds it as one line of text.
@@ -43,6 +44,9 @@ impl Pairing {
 pub enum Act {
     Say {
         text: String,
+        /// The notes or cards that the message is about.
+        #[serde(default)]
+        about: Vec<About>,
     },
     /// Takes back the last message and its answer, and sends this text in its place.
     SayAgain {
@@ -74,6 +78,10 @@ pub enum Act {
     DeleteChat {
         id: String,
     },
+    RenameChat {
+        id: String,
+        name: String,
+    },
     ChangeTask {
         change: TaskChange,
     },
@@ -100,7 +108,7 @@ impl Act {
     /// The step in the open chat, or `None` if this does something else.
     pub fn chat_event(&self) -> Option<ChatEvent> {
         Some(match self.clone() {
-            Act::Say { text } => ChatEvent::Said { text, note: String::new(), review: false },
+            Act::Say { text, about } => ChatEvent::Said { text, note: String::new(), review: false, about },
             Act::SayAgain { text } => ChatEvent::SayAgain(text),
             Act::Approve { approve, reject } => ChatEvent::ApproveMany { approve, reject },
             Act::Reject { card, reason } => ChatEvent::Reject { card, reason },
@@ -111,6 +119,7 @@ impl Act {
             Act::NewChat
             | Act::OpenChat { .. }
             | Act::DeleteChat { .. }
+            | Act::RenameChat { .. }
             | Act::ChangeTask { .. }
             | Act::RunTask { .. }
             | Act::CancelReminder { .. }
@@ -138,6 +147,9 @@ pub struct PastChat {
     /// True if the model didn't answer.
     #[serde(default)]
     pub failed: bool,
+    /// Why the chat needs the user, or empty. See [`Chat::need`].
+    #[serde(default)]
+    pub need: String,
 }
 
 impl PastChat {
@@ -145,12 +157,13 @@ impl PastChat {
         let waiting = chat.open_cards().count();
         PastChat {
             id: chat.id.clone(),
-            title: chat.title().to_owned(),
+            title: chat.title(),
             last: chat.last,
             kind: chat.kind,
             waiting,
-            words: last_words(chat).to_owned(),
+            words: if chat.kind == ChatKind::Mail && waiting > 0 { mail_words(chat) } else { last_words(chat).to_owned() },
             failed: chat.phase == Phase::Failed,
+            need: chat.need(),
         }
     }
 }
@@ -211,21 +224,34 @@ impl ServerState {
     /// that old chats make no noise. `is_reachable` is false if the last look failed.
     pub fn news(&self, told: Option<&[String]>, is_reachable: bool, now: DateTime) -> News {
         let id = |r: &SentReminder| reminder_chat(r).id;
+        // A chat of the user's own matters only when it needs something. Each need counts once.
+        let need = |c: &PastChat| format!("{}#{}", c.id, c.need);
+        let needs = || self.chats.iter().filter(|c| !c.need.is_empty());
         let own = || self.chats.iter().filter(|c| c.kind != ChatKind::User);
         let is_told = |id: &String| told.map_or_else(|| own().any(|c| c.id == *id), |told| told.contains(id));
         // The phone knows these in advance, so they come on time even without a network.
         let reminders: Vec<SentReminder> = self.coming.iter().filter(|r| r.at <= now && !is_told(&id(r))).cloned().collect();
-        let is_news = |c: &&PastChat| !is_told(&c.id) && !(c.kind == ChatKind::Review && c.waiting == 0);
-        let chats = own().filter(is_news).cloned().collect();
+        let is_new_chat = |c: &PastChat| c.kind != ChatKind::User && !is_told(&c.id) && !(c.kind == ChatKind::Review && c.waiting == 0);
+        let is_new_need = |c: &PastChat| !c.need.is_empty() && told.is_some_and(|t| !t.contains(&need(c)));
+        let chats = self.chats.iter().filter(|c| is_new_chat(c) || is_new_need(c)).cloned().collect();
+        // The one notification about email makes a sound for its first email, and for each new important one.
+        let important = |need: &str| need.split_once("#mail-").and_then(|(id, n)| Some((id.to_owned(), n.split('-').next()?.parse::<usize>().ok()?)));
+        let is_quiet = |c: &&PastChat| {
+            let Some((id, new)) = important(&need(c)) else { return false };
+            told.into_iter().flatten().filter_map(|t| important(t)).any(|(old, last)| old == id && new <= last)
+        };
+        let quiet = self.chats.iter().filter(is_quiet).map(|c| c.id.clone()).collect();
+        let is_over = |t: &&String| t.contains('#') && !needs().any(|c| t.starts_with(&format!("{}#", c.id)));
+        let over = told.into_iter().flatten().filter(is_over).filter_map(|t| Some(t.split_once('#')?.0.to_owned())).collect();
         let known = self.coming.iter().filter(|r| r.at <= now).map(id);
-        let told = own().map(|c| c.id.clone()).chain(known).sorted().dedup().collect();
+        let told = own().map(|c| c.id.clone()).chain(needs().map(need)).chain(known).sorted().dedup().collect();
 
         // Give the server a minute to start.
         let looks: Vec<DateTime> = self.tasks.iter().filter_map(ScheduledTask::next).chain(self.next_review).filter_map(|at| at.plus_minutes(1)).collect();
-        let look = self.running > 0 || looks.iter().any(|at| *at <= now);
+        let look = self.running > 0 || self.chat.phase == Phase::Thinking || looks.iter().any(|at| *at <= now);
         let again = if look && is_reachable { now.plus_minutes(2) } else { None };
         let next = looks.into_iter().chain(self.coming.iter().map(|r| r.at)).filter(|at| *at > now).chain(again).min();
-        News { reminders, chats, told, look, next }
+        News { reminders, chats, quiet, over, told, look, next }
     }
 }
 
@@ -234,8 +260,12 @@ impl ServerState {
 #[cfg_attr(feature = "phone", derive(uniffi::Record))]
 pub struct News {
     pub reminders: Vec<SentReminder>,
-    /// Chats that ran on their own and have something for the user.
+    /// Chats that ran on their own, and every chat that needs the user now.
     pub chats: Vec<PastChat>,
+    /// The ones of these that change their notification without a sound.
+    pub quiet: Vec<String>,
+    /// Chats that no longer need the user, so their notifications can go.
+    pub over: Vec<String>,
     /// The chats that the phone knows from now on.
     pub told: Vec<String>,
     /// True if the server may have something new.
@@ -261,6 +291,8 @@ pub struct Phone {
     pub codes: Vec<String>,
     pub items: Vec<String>,
     pub reminders: ReminderSettings,
+    /// The phone's time zone now, such as "Europe/Paris". Empty from an older app.
+    pub zone: String,
 }
 
 /// What Thoughty does at set times.
@@ -341,8 +373,8 @@ impl Plans {
     }
 
     pub fn setup(&self) -> Setup {
-        let Phone { codes, items, reminders } = self.phone.clone();
-        Setup { codes, items, reminders, tasks: self.tasks.clone(), mail: self.known_mail.clone(), accounts: self.accounts.clone() }
+        let Phone { codes, items, reminders, zone } = self.phone.clone();
+        Setup { codes, items, reminders, tasks: self.tasks.clone(), mail: self.known_mail.clone(), accounts: self.accounts.clone(), zone }
     }
 
     /// Takes out what is due now, so that it runs once.
@@ -357,6 +389,8 @@ impl Plans {
         if review {
             self.last_review = Some(now);
         }
+        // The clock goes back when the user flies west, and email must not wait for it to catch up.
+        self.last_mail = self.last_mail.map(|last| last.min(now));
         let mail = !self.accounts.is_empty() && settings.next_mail(self.last_mail, now).is_some_and(|at| at <= now);
         if mail {
             self.last_mail = Some(now);

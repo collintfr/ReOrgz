@@ -62,7 +62,7 @@ fn suggests_what_fits_the_cursor() {
     assert_eq!(apply("* Buy :alarm:"), ["* Buy :alarm:work:"]);
     assert_eq!(apply("a\nDEA"), ["a\nDEADLINE: "]);
     assert_eq!(apply("due <tom"), ["due <2026-12-24 Thu>"]);
-    assert_eq!(apply(":ALARM_L"), [":ALARM_LEAD: "]);
+    assert_eq!(apply(":ALARM_LE"), [":ALARM_LEAD: "]);
     assert_eq!(apply("see [[shop"), ["see [[*Shopping list]]"]);
     assert_eq!(apply("#+ti"), ["#+TITLE: "]);
     assert!(apply("plain text").is_empty());

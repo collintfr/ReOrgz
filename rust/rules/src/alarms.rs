@@ -12,7 +12,7 @@ use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::agenda::DateKind;
-use crate::notebook::{EntryRef, Found, Notebook, current};
+use crate::notebook::{self, EntryRef, Found, Notebook, current};
 use crate::objects;
 use crate::ringing::WaysOut;
 
@@ -33,10 +33,18 @@ pub const ALARM_SNOOZE: &str = "ALARM_SNOOZE";
 pub const ALARM_DAYS: &str = "ALARM_DAYS";
 /// Turns an alarm off and keeps its settings.
 pub const ALARM_OFF: &str = "ALARM_OFF";
+/// The times of the rings that the user skipped, such as "2027-01-12T07:00".
+pub const ALARM_SKIP: &str = "ALARM_SKIP";
+/// How long before a ring the user can no longer get out of it, such as "3h".
+pub const ALARM_LOCK: &str = "ALARM_LOCK";
+/// A notice before an alarm comes this long before it rings, or before it locks.
+const NOTICE_MINUTES: i64 = 60;
+const LONGEST_LOCK_MINUTES: i32 = 1440;
 
 pub(crate) const DAYS: [&str; 7] = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
 /// An alarm or a scheduled task on chosen weekdays looks this many repeats ahead.
 pub(crate) const MOST_TRIES: usize = 400;
+const SKIPS_SHOWN: usize = 10;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, strum::Display)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -145,6 +153,8 @@ pub struct ReminderSettings {
     #[serde(flatten, with = "summary")]
     pub summary: Option<Time>,
     pub ways_out: WaysOut,
+    /// Shows a quiet notification before each alarm, so the user can skip it in time.
+    pub early_notice: bool,
 }
 
 impl Default for ReminderSettings {
@@ -162,6 +172,7 @@ impl Default for ReminderSettings {
             sound: "gentle_guitar".to_owned(),
             summary: None,
             ways_out: WaysOut::default(),
+            early_notice: true,
         }
     }
 }
@@ -186,6 +197,12 @@ pub struct Ring {
     pub snooze_minutes: i32,
     #[serde(default)]
     pub has_task: bool,
+    /// When the user can no longer get out of this ring. `None` if it never locks.
+    #[serde(default)]
+    pub locks: Option<DateTime>,
+    /// When to tell the user that it will ring.
+    #[serde(default)]
+    pub notice: Option<DateTime>,
 }
 
 #[cfg_attr(feature = "phone", uniffi::export)]
@@ -272,17 +289,51 @@ pub(crate) mod saved_days {
     }
 }
 
-/// One line in the list of alarms. `next` is `None` if the alarm is off, or if it has no date ahead.
+/// One line in the list of alarms. `next` is `None` if the alarm is off, or if it has no ring ahead.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "phone", derive(uniffi::Record))]
 pub struct AlarmLine {
     pub entry_ref: EntryRef,
     pub entry: Entry,
     pub next: Option<Ring>,
+    /// The rings ahead that the user skipped.
+    pub skipped: Vec<DateTime>,
 }
 
 pub fn is_off(entry: &Entry) -> bool {
     entry.property(ALARM_OFF).is_some_and(|v| !is_blank(v))
+}
+
+fn skips(entry: &Entry) -> Vec<DateTime> {
+    entry.property(ALARM_SKIP).map(|v| v.split([' ', ',']).filter_map(DateTime::parse).collect()).unwrap_or_default()
+}
+
+/// Skips the ring at `at`, and forgets old skips.
+pub fn skip(entry: &Entry, at: DateTime, now: DateTime) -> Entry {
+    let all: BTreeSet<DateTime> = skips(entry).into_iter().filter(|s| *s > now).chain([at]).collect();
+    entry.with_property(ALARM_SKIP, Some(&all.iter().join(" ")))
+}
+
+/// How many minutes before a ring it locks. 0 means never.
+pub fn lock_minutes(entry: &Entry) -> i32 {
+    let minutes = entry.property(ALARM_LOCK).and_then(|v| parse_lead(v).first().copied());
+    minutes.unwrap_or(0).clamp(0, LONGEST_LOCK_MINUTES)
+}
+
+/// False if a snoozed ring has nothing left to ring for: its task is done, or its date moved on.
+pub fn is_live(notebooks: &[Notebook], ring: &Ring) -> bool {
+    // The user can't get out of an alarm with a lock by finishing the task early.
+    if ring.locks.is_some() {
+        return true;
+    }
+    let Some(f) = notebook::find(notebooks, &ring.entry_ref) else { return false };
+    let e = f.entry();
+    let stamps = match ring.kind {
+        DateKind::Scheduled => e.scheduled().into_iter().collect_vec(),
+        DateKind::Deadline => e.deadline().into_iter().collect(),
+        DateKind::Event => e.events().into_iter().map(|r| r.from).collect(),
+    };
+    !e.is_done() && !(ring.style == NotifyStyle::Alarm && is_off(e)) && stamps.iter().any(|s| s.date <= ring.due.date)
 }
 
 /// Reads "10", "10min", "2h", "1d 1h". Returns minutes.
@@ -360,7 +411,11 @@ pub fn list(notebooks: &[Notebook], now: DateTime, s: &ReminderSettings) -> Vec<
     let is_alarm = |f: &Found| f.entry().has_tag(ALARM) && !f.entry().is_done() && !has_tag(&f.all_tags(), ARCHIVE_TAG);
     let mut line = |f: Found| {
         let entry_ref = f.entry_ref();
-        AlarmLine { next: next.remove(&entry_ref), entry_ref, entry: f.entry().clone() }
+        let skips = skips(f.entry());
+        // An old skip can name a time that the alarm no longer has.
+        let would_ring = if skips.is_empty() { Vec::new() } else { entry_rings(f, now, s, SKIPS_SHOWN, true) };
+        let skipped = would_ring.iter().map(|r| r.at).filter(|at| skips.contains(at)).collect();
+        AlarmLine { next: next.remove(&entry_ref), entry_ref, entry: f.entry().clone(), skipped }
     };
     let lines = current(notebooks).flat_map(Notebook::places).filter(is_alarm).map(&mut line);
     lines.sorted_by_key(|l| (l.next.is_none(), l.next.as_ref().map(|r| r.at), is_off(&l.entry))).collect()
@@ -369,12 +424,12 @@ pub fn list(notebooks: &[Notebook], now: DateTime, s: &ReminderSettings) -> Vec<
 /// Every ring after `after`, in order. Each repeating date gives its next `ahead` rings, so
 /// alarms still work after a restart, before the phone unlocks and the app can read notes.
 pub fn build(notebooks: &[Notebook], after: DateTime, s: &ReminderSettings, ahead: usize) -> Vec<Ring> {
-    let rings = current(notebooks).flat_map(Notebook::places).flat_map(|f| entry_rings(f, after, s, ahead));
+    let rings = current(notebooks).flat_map(Notebook::places).flat_map(|f| entry_rings(f, after, s, ahead, false));
     let keyed = rings.map(|r| (r.key(), r)).sorted_by(|a, b| a.1.at.cmp(&b.1.at).then_with(|| compare(&a.0, &b.0)));
     keyed.map(|(_, ring)| ring).collect()
 }
 
-fn entry_rings(f: Found, after: DateTime, s: &ReminderSettings, ahead: usize) -> Vec<Ring> {
+fn entry_rings(f: Found, after: DateTime, s: &ReminderSettings, ahead: usize, with_skipped: bool) -> Vec<Ring> {
     let e = f.entry();
     // Only the entry's own tag sets an alarm, so tagging a parent never sets off its children.
     let has_alarm = e.has_tag(ALARM);
@@ -408,6 +463,8 @@ fn entry_rings(f: Found, after: DateTime, s: &ReminderSettings, ahead: usize) ->
     }
     let weekdays = e.property(ALARM_DAYS).map(parse_days).unwrap_or_default();
     let until = e.repeat_until();
+    let skipped = if has_alarm && !with_skipped { skips(e) } else { Vec::new() };
+    let lock = if has_alarm { i64::from(lock_minutes(e)) } else { 0 };
     let template = |kind: DateKind, stamp: &Timestamp| Ring {
         entry_ref: f.entry_ref(),
         kind,
@@ -419,6 +476,8 @@ fn entry_rings(f: Found, after: DateTime, s: &ReminderSettings, ahead: usize) ->
         sound: e.property(ALARM_SOUND).unwrap_or(&s.sound).to_owned(),
         snooze_minutes: e.property(ALARM_SNOOZE).and_then(|v| whole_number(trim(v))).map_or(s.snooze_minutes, |m| m.clamp(0, 120)),
         has_task: e.is_open(),
+        locks: None,
+        notice: None,
     };
 
     let mut rings = Vec::new();
@@ -436,9 +495,11 @@ fn entry_rings(f: Found, after: DateTime, s: &ReminderSettings, ahead: usize) ->
                 if until.is_some_and(|until| next.date > until) && next.date > stamp.date {
                     break;
                 }
-                if weekdays.is_empty() || weekdays.contains(&next.date.weekday()) {
+                if (weekdays.is_empty() || weekdays.contains(&next.date.weekday())) && !skipped.contains(&at) {
                     found += 1;
-                    rings.push(Ring { at, due: next.start(), ..template.clone() });
+                    let locks = if lock > 0 { at.plus_minutes(-lock) } else { None };
+                    let notice = if has_alarm && s.early_notice { at.plus_minutes(-lock - NOTICE_MINUTES) } else { None };
+                    rings.push(Ring { at, due: next.start(), locks, notice, ..template.clone() });
                 }
             }
         }

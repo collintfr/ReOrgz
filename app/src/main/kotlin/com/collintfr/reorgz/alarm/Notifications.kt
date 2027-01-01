@@ -17,7 +17,6 @@ import com.collintfr.reorgz.data.*
 import com.collintfr.reorgz.sync.Service
 import com.collintfr.reorgz.ui.MainActivity
 import java.time.LocalDate
-import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
@@ -27,6 +26,8 @@ object Notifications {
     const val RINGING_ID = 1
     private const val SUMMARY_ID = 2
     private const val THOUGHTY_ID = 3
+    private const val EMAIL_ID = 400
+    const val LIVE_ID = 401
     private const val UPDATE_ID = 4
     private const val SYNC_ID = 10
     private const val SILENT = "silent"
@@ -34,10 +35,12 @@ object Notifications {
     private const val PERSISTENT = "persistent"
     private const val NAG = "nag"
     private const val ALARM = "alarm"
+    private const val SOON = "soon"
     private const val SYNC = "sync"
     private const val THOUGHTY = "thoughty"
     private const val SUMMARY = "summary"
     private const val UPDATE = "update"
+    private const val LIVE = "live"
 
     fun createChannels(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
@@ -53,9 +56,11 @@ object Notifications {
                 channel(NAG, R.string.channel_nag, NotificationManager.IMPORTANCE_HIGH),
                 // The alarm plays its own sound, so the notification stays silent.
                 channel(ALARM, R.string.channel_alarm, NotificationManager.IMPORTANCE_HIGH, silent = true),
+                channel(SOON, R.string.channel_soon, NotificationManager.IMPORTANCE_LOW),
                 channel(SUMMARY, R.string.channel_summary, NotificationManager.IMPORTANCE_DEFAULT),
                 channel(THOUGHTY, R.string.channel_thoughty, NotificationManager.IMPORTANCE_DEFAULT),
                 channel(UPDATE, R.string.updates, NotificationManager.IMPORTANCE_LOW),
+                channel(LIVE, R.string.channel_live, NotificationManager.IMPORTANCE_MIN),
                 channel(SYNC, R.string.channel_sync, NotificationManager.IMPORTANCE_LOW),
             )
         )
@@ -72,7 +77,6 @@ object Notifications {
         return context.getString(label, time)
     }
 
-    fun clock(at: LocalDateTime): String = at.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
 
     private fun post(context: Context, tag: String?, id: Int, notification: Notification) {
         if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED || android.os.Build.VERSION.SDK_INT < 33) {
@@ -117,6 +121,18 @@ object Notifications {
         post(context, ring.key(), 0, n.build())
     }
 
+    /** Tells the user about an alarm while they can still skip it. */
+    fun soon(context: Context, ring: Ring) {
+        val key = soonKey(ring)
+        val time = clock(ring.at)
+        val text = ring.locks?.let { context.getString(R.string.alarm_soon_locks, time, clock(it)) } ?: context.getString(R.string.alarm_soon, time)
+        val n = base(context, SOON).setContentTitle(ring.ref.title).setLongText(text).setContentIntent(openScreen(context, key.hashCode(), MainActivity.ALARMS))
+            .setAutoCancel(true).setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .addAction(0, context.getString(R.string.skip_ring), action(context, ActionReceiver.SKIP_RING, key))
+        if (ring.hasTask) n.addAction(0, context.getString(R.string.mark_done), action(context, ActionReceiver.DONE_EARLY, key))
+        post(context, key, 0, n.build())
+    }
+
     fun remove(context: Context, key: String) = NotificationManagerCompat.from(context).cancel(key, 0)
 
     fun missed(context: Context, ring: Ring) = post(
@@ -147,17 +163,26 @@ object Notifications {
             .setContentIntent(openScreen(context, SUMMARY_ID, MainActivity.AGENDA)).setAutoCancel(true).build(),
     )
 
-    fun thoughty(context: Context, text: String, chat: String?, id: Int = THOUGHTY_ID, title: String = context.getString(R.string.thoughty)) = post(
+    fun thoughty(context: Context, text: String, chat: String?, id: Int = THOUGHTY_ID, title: String = context.getString(R.string.thoughty), isQuiet: Boolean = false) = post(
         context, "thoughty", id,
-        base(context, THOUGHTY).setContentTitle(title).setLongText(text)
+        base(context, THOUGHTY).setContentTitle(title).setLongText(text).setOnlyAlertOnce(isQuiet).setSilent(isQuiet)
             .setContentIntent(open(context, id) { putExtra(MainActivity.SCREEN, MainActivity.THOUGHTY); putExtra(MainActivity.CHAT, chat) }).setAutoCancel(true).build(),
     )
+
+    fun thoughtyDone(context: Context, chat: String) = NotificationManagerCompat.from(context).cancel("thoughty", idOf(chat))
+
+    /** All chats about email share one notification. */
+    fun idOf(chat: String): Int = if (isMailChat(chat)) EMAIL_ID else chat.hashCode()
+
+    /** Android shows this for as long as the app stays connected. */
+    fun live(context: Context): Notification = base(context, LIVE).setContentTitle(context.getString(R.string.live_title)).setContentText(context.getString(R.string.live_text))
+        .setContentIntent(openScreen(context, LIVE_ID, MainActivity.THOUGHTY)).setOngoing(true).build()
 
     /** One notification for each service. It goes away when sync works again. */
     fun sync(context: Context, service: Service, notice: Notice, detail: String) {
         val id = SYNC_ID + service.ordinal
         if (notice == Notice.NONE) return NotificationManagerCompat.from(context).cancel(null, id)
-        val title = context.getString(if (notice == Notice.SIGN_IN) R.string.sync_needs_you else R.string.sync_failing_long, serviceName(context, service))
+        val title = context.getString(if (notice == Notice.SIGN_IN) R.string.sync_needs_you else R.string.sync_failing_long, context.getString(service.label))
         post(
             context, null, id,
             base(context, SYNC).setContentTitle(title).setLongText(detail).setOnlyAlertOnce(true)
@@ -169,9 +194,5 @@ object Notifications {
         context, null, UPDATE_ID,
         base(context, UPDATE).setContentTitle(context.getString(R.string.update_ready, version)).setContentText(context.getString(R.string.update_tap))
             .setContentIntent(openScreen(context, UPDATE_ID, MainActivity.UPDATES)).setAutoCancel(true).build(),
-    )
-
-    fun serviceName(context: Context, service: Service): String = context.getString(
-        when (service) { Service.WEBDAV -> R.string.webdav; Service.GIT -> R.string.git; Service.SYNCTHING -> R.string.syncthing; Service.CALENDARS -> R.string.calendars }
     )
 }

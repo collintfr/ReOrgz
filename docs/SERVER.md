@@ -9,7 +9,7 @@ You need:
 - a Git repository for your notes. The NixOS service can keep one on the same machine.
 - a model with an OpenAI-compatible address, such as Ollama or llama.cpp
 - **Git** turned on in the app, under Sync, with that same repository. If the NixOS service makes it, pairing does this.
-- a private network between your phone and the server, such as Tailscale
+- a private network between your devices and the server, such as Tailscale
 
 **Keep the server off the open internet.** It doesn't encrypt its traffic, because your private network does.
 
@@ -52,6 +52,7 @@ You need:
 
        sudo reorgz pair
 
+   For the [desktop app](DESKTOP.md), paste the line that starts with `reorgz:` instead.
    If your private network isn't Tailscale, add the server's address: `--address http://my-server:8630`.
 
 To see what the server does, run `journalctl -u reorgz`. It never writes your notes or messages there.
@@ -64,16 +65,16 @@ If you have no Git server, let this machine be one. Use this in place of `git.ur
     services.reorgz.git.host = true;
 
 The service makes the repository in `/srv/git/notes.git`, and lets the server in by itself. When you scan the code from
-`sudo reorgz pair`, the app also turns on Git sync: it makes a key, and the server lets that key in. The first sync brings
+`sudo reorgz pair` or paste its line, the app also turns on Git sync: it makes a key, and the server lets that key in. The first sync brings
 your notes to the server. If you paired your phone before, press **Set up Git** under **Settings > Thoughty settings**.
 
 - To let in another computer, add its public key to `services.reorgz.git.phoneKeys`.
-- To lock out a phone, delete its line in `/var/lib/reorgz/phone-keys`. If you lost the phone, first make a new token.
-- The phone's key opens only Git. It gives no terminal on the machine.
+- To lock out a device, delete its line in `/var/lib/reorgz/phone-keys`. If you lost the device, first make a new token.
+- Each device's key opens only Git. It gives no terminal on the machine.
 - `services.openssh.enable` opens SSH on every network. If you don't want that, set
   `services.openssh.openFirewall = false` and open port 22 only for your private network, as for port 8630 above.
 - If your SSH settings use `AllowUsers`, add `git` to it.
-- Your notes are then on the phone and on this machine. Back up `/srv/git` if you want a third copy.
+- Your notes are then on your devices and on this machine. Back up `/srv/git` if you want a third copy.
 
 ### The server's secrets
 
@@ -102,7 +103,7 @@ OpenSSH. Then run these as the user that will run the server:
 
     reorgz-server setup   # asks for each setting, tries it and saves it
     reorgz-server check   # tries the settings again, and says what to fix
-    reorgz-server pair    # shows a QR code that connects the app
+    reorgz-server pair    # shows a QR code for the phone app, and a line to paste in the desktop app
 
 `setup` makes the token and the SSH key for you. It can also make a systemd service. It writes this file, which
 you can edit later, to `~/.config/reorgz/settings.toml`:
@@ -128,22 +129,29 @@ To start it without systemd, run `reorgz-server run`. Each command also takes th
 
 ## Let Thoughty read your email
 
-This is optional. The server looks for new email every hour. Thoughty sorts it into tasks, follow-ups and
-drafts, and says why. You get a notification, and check the results in a chat for each account, such as "Email: School".
-The chat also shows what the server read. Your notes don't change until you approve it. A draft goes straight to the drafts folder of the account that got the email. Check it there, and
-send it yourself. If the server can't save a draft, it shows you a card to try again.
+This is optional. The server reads new email as it comes in, and waits for two quiet minutes. Then Thoughty picks a
+folder for each email, and suggests what to do with it. You get one card for each email, in one chat for all accounts.
+Each card can hold a folder, **Mark as read**, a reply, a task and a follow-up. You can change each part or leave it out.
 
-While Thoughty sorts email, it can look things up in your notes, your agenda and your other email. It can't change
-or send anything on the way. The server has no code that sends, moves or deletes email. In a chat, you can also ask Thoughty to find or read an email.
+Nothing in your mailbox or your notes changes until you approve the card. A reply goes to the drafts folder of the
+account that got the email, and you send it yourself. Thoughty can suggest to move an email to the trash. ReOrgz never
+empties the trash, and has no code that sends email.
 
-Update the app and the server together before you add an account.
+While Thoughty sorts email, it can look things up in your notes, your agenda and your other email. It sends each email
+to your model at least twice. In a chat, you can also ask Thoughty to find, read or move email, or to write a draft.
+
+The server also reads who you wrote to in the last year, and keeps these people as your contacts. They are in
+`contacts.db` in the data folder, with the contacts from your phone if you turn that on. This file isn't in Git, so
+include the data folder in your backups.
+
+Update the app and the server together. On another Linux, also install the new add-on for Thunderbird.
 
 ### An account in Thunderbird
 
 Use this for an account that only Thunderbird can open, such as a school account.
 
 Thoughty reads it through a small add-on that is part of this project. The add-on can also mark and move email, which
-happens only when you approve it. Thunderbird itself stops the add-on from sending or deleting email. Nothing opens a
+happens only when you approve it. Thunderbird itself stops the add-on from sending email or deleting it for good. Nothing opens a
 network port.
 
 On NixOS, the module installs Thunderbird and the add-on, and runs them on a hidden screen. Turn it on as shown in
@@ -257,14 +265,17 @@ You can also set starting values here. A value that you change in the app wins o
 | `hiddenNotebooks` | Notebooks that Thoughty never reads | None |
 | `maxSteps` | How often it may look things up for one message | 16 |
 | `reviewEveryDays`, `reviewHour`, `reviewPrompt` | A regular look over your notes. 0 days turns it off. | Off |
-| `mailEveryMinutes` | How often the server looks for new email. 0 turns it off. | 60 |
+| `mailEveryMinutes` | How often the server also looks for email that it missed. 0 stops reading email by itself. | 60 |
 | `quietFromHour`, `quietToHour` | When Thoughty sends no reminders | 22 to 8 |
 | `remindersPerDay` | The most reminders in one day | 5 |
 
 If you used Thoughty in the app before, open **Settings > Thoughty settings** there. It shows the settings that
 you had changed, ready to copy. Copy your hidden notebooks before you connect.
 
-The server uses its own time zone for "now". Set it to the one where you live.
+The app tells the server your time zone, and tells it again when you travel. Until then, the server uses its own.
+
+Thoughty names each new chat with one short request to the model. To turn this off, write `nameChats = false`
+at the top of the file, next to `data`.
 
 ## What it does with your notes
 
@@ -274,7 +285,7 @@ The server uses its own time zone for "now". Set it to the one where you live.
   your repository, and there is nothing to merge.
 - When you ask for the latest events, it gets your calendar links and commits the new events without asking you.
   They hold only what the calendar says. It never changes a calendar.
-- It makes an empty notebook for Thoughty, `thoughtys-brain.org`, without asking you. What goes into it waits for
+- It makes a notebook for Thoughty, `thoughtys-brain.org`, with two empty headings, without asking you. What goes into it waits for
   your approval.
 - It reads and writes only org files and their archives. It ignores hidden files and links.
 - It trusts your Git server's SSH key the first time, and refuses to connect if that key changes later. If you
@@ -286,6 +297,7 @@ The server uses its own time zone for "now". Set it to the one where you live.
 - After you approve a change, it gets the change through Git. **Undo** takes it back, like any other edit.
 - It looks at the server a minute after a scheduled task or a review starts, and at each regular sync. Then it
   tells you what is new. It knows reminders in advance, so they come on time without a network.
+- If you turn on **Stay connected**, it keeps a connection open instead, and hears about news right away.
 - Without a network, you can still read the open chat.
 
 ## What the app can ask
@@ -297,4 +309,10 @@ Every request needs the header `Authorization: Bearer <token>`.
 | `GET /v1/state` | Gives the open chat, the list of chats, the scheduled tasks and the latest commit |
 | `GET /v1/live` | Gives the same, and then each change as it happens |
 | `POST /v1/act` | Does one thing, such as `{"do": "say", "text": "What is late?"}`. `Act` in `rust/rules/src/link.rs` lists them all. |
+| `GET /v1/contacts?query=ana` | Finds contacts by name, address or number |
+| `POST /v1/contacts` | Finds the contact for a name and an address, or makes one |
+| `PUT /v1/contacts` | Takes the contacts from your phone |
+| `GET /v1/contacts/{id}` | Gives the newest email with this person |
+| `POST /v1/contacts/{id}` | Changes **Always tell me** or the note about this person |
+| `GET /v1/phone` | Shows what your phone told the server about itself. The desktop app uses it for the **Alarms** page |
 | `PUT /v1/phone` | Gives the names of your saved codes and items, and your reminder settings |

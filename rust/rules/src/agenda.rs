@@ -1,7 +1,7 @@
 //! What the agenda shows on each day.
 
 use std::cmp::Reverse;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use orgzly::entry::ARCHIVE_TAG;
 use orgzly::text::compare;
@@ -61,6 +61,20 @@ impl AgendaItem {
 pub enum DayPart {
     NoTime,
     WithTime,
+    Repeating,
+}
+
+/// What the agenda shows. Each view leaves out what belongs to another one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+#[cfg_attr(feature = "phone", derive(uniffi::Enum))]
+pub enum AgendaView {
+    /// Late tasks, today and the next days, with the tasks that repeat.
+    #[default]
+    Today,
+    /// Only tasks due later, the nearest first.
+    Upcoming,
+    /// Only tasks that repeat.
     Repeating,
 }
 
@@ -223,19 +237,23 @@ fn items(f: Found, scope: &Scope, to: Date) -> Vec<AgendaItem> {
     found.into_iter().map(item).collect()
 }
 
-/// Sorts the agenda from `today` into groups. Tasks due in the next `coming_days` days go into one
-/// group at the top, so they don't fill today. 0 turns that group off.
-pub fn page(notebooks: &[Notebook], days: usize, today: Date, coming_days: usize, query: Option<&Query>, show_done: bool) -> AgendaPage {
+/// How far ahead to look for the next date of a task that repeats, such as a birthday.
+const LONGEST_LOOK: usize = 366;
+
+/// Sorts one view of the agenda from `today` into groups. Upcoming puts tasks due in the next
+/// `coming_days` days into `coming`. Repeating puts the next date of each task that isn't in the `days` there.
+pub fn page(notebooks: &[Notebook], view: AgendaView, days: usize, today: Date, coming_days: usize, query: Option<&Query>, show_done: bool) -> AgendaPage {
     let scope = Scope { query, show_done, warning_days: coming_days as i64, ..Scope::new(today, days, today) };
     let mut page = AgendaPage { coming: Vec::new(), late: Vec::new(), days: Vec::new() };
     for AgendaDay { day, items } in build(notebooks, &scope) {
         let mut rest = Vec::new();
         for item in items {
             if day == today && item.days_left > 0 {
-                if coming_days > 0 && !item.repeats_often() {
+                if view == AgendaView::Upcoming && !item.repeats_often() {
                     page.coming.push(item);
                 }
-            // A task that repeats stays with the others that repeat, or daily tasks would fill this group.
+            } else if view == AgendaView::Upcoming || view == AgendaView::Repeating && !item.repeats {
+                // A task that repeats stays with the others that repeat, or daily tasks would fill this group.
             } else if day == today && item.days_late > 0 && !item.repeats {
                 page.late.push(item);
             } else {
@@ -245,9 +263,27 @@ pub fn page(notebooks: &[Notebook], days: usize, today: Date, coming_days: usize
         rest.sort_by_key(|i| i.part);
         page.days.push(AgendaDay { day, items: rest });
     }
+    if view == AgendaView::Repeating {
+        page.coming = later_repeats(notebooks, &scope, &page.days);
+    }
     page.coming.sort_by_key(|i| i.due);
     page.late.sort_by_key(|i| i.due);
     page
+}
+
+/// The next date of each task that repeats and isn't on any of the days.
+fn later_repeats(notebooks: &[Notebook], scope: &Scope, days: &[AgendaDay]) -> Vec<AgendaItem> {
+    let shown: HashSet<&EntryRef> = days.iter().flat_map(|d| &d.items).map(|i| &i.entry_ref).collect();
+    let Some(from) = scope.from.plus_days(scope.days as i64) else { return Vec::new() };
+    let Some(to) = from.plus_days(LONGEST_LOOK as i64) else { return Vec::new() };
+    let later = Scope { from, days: LONGEST_LOOK, ..*scope };
+    let repeats = |f: &Found| {
+        let stamps = [f.entry().scheduled(), f.entry().deadline()].into_iter().flatten();
+        stamps.chain(f.entry().events().into_iter().map(|e| e.from)).any(|s| s.repeats())
+    };
+    let places = current(notebooks).flat_map(Notebook::places).filter(|f| repeats(f) && !shown.contains(&f.entry_ref()));
+    let next = places.filter_map(|f| items(f, &later, to).into_iter().filter(|i| i.repeats).min_by_key(|i| i.day));
+    next.map(|i| AgendaItem { days_left: i.due.days_since_epoch() - scope.today.days_since_epoch(), ..i }).collect()
 }
 
 /// The next `count` dates if you finish each one on its day. The "When" screen shows them before you save.

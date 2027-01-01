@@ -67,6 +67,7 @@ pub fn save(answers: Answers, folder: &Path) -> Result<PathBuf> {
         programs: Programs::default(),
         novnc: None,
         phone_git: None,
+        name_chats: true,
         thoughty,
     };
     config.thoughty()?;

@@ -64,7 +64,7 @@ class RingService : Service() {
         MediaPlayer().apply {
             setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
             setWakeMode(this@RingService, PowerManager.PARTIAL_WAKE_LOCK)
-            val id = SOUNDS[sound]
+            val id = FILES[sound]
             if (id != null) resources.openRawResourceFd(id).use { setDataSource(it.fileDescriptor, it.startOffset, it.length) }
             else setDataSource(this@RingService, Uri.parse(sound))
             isLooping = true
@@ -89,7 +89,7 @@ class RingService : Service() {
         private const val QUIET = "quiet"
         private const val SOFT = 0.1f
         const val DEFAULT_SOUND = "gentle_guitar"
-        val SOUNDS = linkedMapOf(
+        val FILES = linkedMapOf(
             "gentle_guitar" to R.raw.gentle_guitar, "kalimba" to R.raw.kalimba, "classic_alarm" to R.raw.classic_alarm,
             "alarm_clock" to R.raw.alarm_clock, "air_horn" to R.raw.air_horn, "rooster" to R.raw.rooster,
         )

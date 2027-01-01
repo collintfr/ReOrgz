@@ -8,6 +8,7 @@ import com.collintfr.reorgz.app
 import com.collintfr.orgzly.*
 import com.collintfr.reorgz.core.*
 import com.collintfr.reorgz.data.*
+import com.collintfr.reorgz.work.LookWorker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -24,7 +25,7 @@ class WakeReceiver : BroadcastReceiver() {
         val app = context.app
         when (intent.action) {
             WAKE -> app.alarms.wake()
-            else -> { app.alarms.restart(); app.whenUnlocked { it.timers.arm() } }
+            else -> { app.alarms.restart(); app.whenUnlocked { it.timers.arm() }; if (intent.action == Intent.ACTION_TIMEZONE_CHANGED) LookWorker.start(app) }
         }
     }
 
@@ -47,6 +48,13 @@ class ActionReceiver : BroadcastReceiver() {
             SNOOZE_RING -> app.alarms.send(AlarmEvent.Snooze)
             SEEN -> app.alarms.send(AlarmEvent.Seen(key))
             SNOOZE -> app.alarms.send(AlarmEvent.SnoozeNotification(key, 60))
+            SKIP_RING, DONE_EARLY -> {
+                val ring = app.alarms.data.state.told.firstOrNull { soonKey(it) == key }
+                if (ring != null && app.alarms.skip(ring)) {
+                    app.alarms.finishLater(ring.ref, ring.at.takeIf { intent.action == SKIP_RING })
+                    inBackground { app.whenUnlocked { it.applyFinished() } }
+                }
+            }
             DONE, TOMORROW -> {
                 app.alarms.send(AlarmEvent.Seen(key))
                 if (ref != null) inBackground {
@@ -68,6 +76,8 @@ class ActionReceiver : BroadcastReceiver() {
         const val SNOOZE = "snooze"
         const val DONE = "done"
         const val TOMORROW = "tomorrow"
+        const val SKIP_RING = "skip_ring"
+        const val DONE_EARLY = "done_early"
         const val KEY = "key"
         const val REF = "ref"
     }

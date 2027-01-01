@@ -75,6 +75,18 @@ let
         auto = subscribe
         special_use = \Drafts
       }
+      mailbox Trash {
+        auto = subscribe
+        special_use = \Trash
+      }
+      mailbox Junk {
+        auto = subscribe
+        special_use = \Junk
+      }
+      mailbox Sent {
+        auto = subscribe
+        special_use = \Sent
+      }
     }
   '';
   # A mailbox that wants you to sign in on Microsoft's page, like a school's.
@@ -180,7 +192,16 @@ in
     assert "Classes/Müll & Co" in folders and "Inbox" in folders, folders
     machine.wait_until_succeeds("grep -rl 'Message-ID: <essay@example.com>' /srv/mail/box/.Classes.*/cur | grep ':2,.*S'", timeout=60)
     machine.fail("grep -rl 'Message-ID: <essay@example.com>' /srv/mail/box/cur /srv/mail/box/new")
-    assert "problem" in ask(move | {"folder": "Trash"})
+    # An approved card can put it in the trash, where it stays. Nothing is ever junk.
+    assert "problem" in ask(move | {"folder": "Junk"})
+    assert ask(move | {"folder": "Trash"}).get("answer") is True
+    machine.wait_until_succeeds("grep -rl 'Message-ID: <essay@example.com>' /srv/mail/box/.Trash/cur", timeout=60)
+    assert ask({"ask": "sent", "since": "2020-01-01T00:00:00Z"})["answer"] == []
+    # Thunderbird tells the news by itself.
+    machine.succeed(
+        "sed 's/essay@/news@/' $(grep -rl 'Message-ID: <essay@example.com>' /srv/mail/box/.Trash/cur | head -1) > /srv/mail/box/new/2.a.b && chown nobody:nogroup /srv/mail/box/new/2.a.b",
+    )
+    assert ask({"ask": "wait", "seen": 0})["answer"] > 0
 
     # Proton Mail Bridge runs without a desktop, and keeps its key in its own password store.
     machine.wait_until_succeeds("find /var/lib/reorgz-mail/pass -name '*.gpg' | grep .", timeout=120)

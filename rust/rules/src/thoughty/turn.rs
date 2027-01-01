@@ -15,7 +15,14 @@ pub enum Look {
     Notebook,
     Note,
     Search,
+    /// Lines with an exact text.
+    Text,
+    /// What links to a note.
+    Links,
+    /// Older versions of a note.
+    History,
     Agenda,
+    Time,
     Help,
     Stops,
     Calendars,
@@ -99,15 +106,17 @@ fn turn(chat: &Chat, key: usize, group: &[&Message]) -> Turn {
 pub fn step(call: &ToolCall, ids: &[KnownId]) -> Option<Step> {
     let arguments: Value = serde_json::from_str(&call.arguments).unwrap_or_default();
     let arg = |name: &str| text(&arguments[name]).unwrap_or_default();
+    let title = || ids.iter().find(|k| k.id == bare(&arg("id"))).map_or("", |k| k.entry_ref.title()).to_owned();
     let (look, what) = match call.name.as_str() {
         "list_notebooks" => (Look::Notebooks, String::new()),
         "read_notebook" => (Look::Notebook, arg("notebook")),
-        "read_entry" => {
-            let known = ids.iter().find(|k| k.id == bare(&arg("id")));
-            (Look::Note, known.map_or("", |k| k.entry_ref.title()).to_owned())
-        }
+        "read_entry" => (Look::Note, title()),
+        "links_to" => (Look::Links, title()),
+        "note_history" => (Look::History, title()),
+        "grep" => (Look::Text, arg("pattern")),
         "search" => (Look::Search, arg("query")),
         "agenda" => (Look::Agenda, String::new()),
+        "convert_time" => (Look::Time, String::new()),
         "find_alarm_stop" => (Look::Stops, arg("query")),
         "app_help" => (Look::Help, arg("topic")),
         "sync_calendars" => (Look::Calendars, String::new()),

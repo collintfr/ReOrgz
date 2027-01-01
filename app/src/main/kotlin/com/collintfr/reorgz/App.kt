@@ -7,47 +7,27 @@ import android.app.Application
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
-import android.net.NetworkCapabilities
 import android.os.UserManager
 import androidx.core.net.toUri
 import androidx.work.Configuration
-import com.collintfr.reorgz.agent.LinkData
-import com.collintfr.reorgz.agent.LinkFailure
-import com.collintfr.reorgz.agent.LinkProblem
-import com.collintfr.reorgz.agent.Speech
-import com.collintfr.reorgz.agent.Thoughty
 import com.collintfr.reorgz.alarm.AlarmEngine
 import com.collintfr.reorgz.alarm.Notifications
-import com.collintfr.reorgz.sync.Calendars
-import com.collintfr.reorgz.sync.Git
-import com.collintfr.reorgz.sync.Merging
-import com.collintfr.reorgz.sync.SyncData
-import com.collintfr.reorgz.sync.Syncer
-import com.collintfr.reorgz.sync.Syncthing
-import com.collintfr.reorgz.sync.WebDav
 import com.collintfr.reorgz.update.UpdateData
 import com.collintfr.reorgz.update.UpdateWorker
 import com.collintfr.reorgz.update.Updater
 import com.collintfr.reorgz.widget.Widgets
+import com.collintfr.reorgz.work.LiveService
 import com.collintfr.reorgz.work.SyncWorker
 import com.collintfr.reorgz.work.Timers
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlinx.serialization.serializer
-import okhttp3.OkHttpClient
 import java.io.File
-import java.time.LocalDateTime
-import java.util.concurrent.TimeUnit
-import kotlin.random.Random
+import java.time.ZoneId
 
 val Context.app: ReOrgzApp get() = applicationContext as ReOrgzApp
 
@@ -57,13 +37,14 @@ class ReOrgzApp : Application(), Configuration.Provider {
 
     /** Works before the first unlock. */
     val alarms by lazy { AlarmEngine(this) }
-    private var made: Graph? = null
+    val device = PhoneDevice(this)
+    private var made: PhoneGraph? = null
 
     /** Opens the user's notes and settings. Works only after the first unlock. */
-    val graph: Graph
-        @Synchronized get() = made ?: Graph(this, box).also { made = it; it.start() }
+    val graph: PhoneGraph
+        @Synchronized get() = made ?: PhoneGraph(this).also { made = it; it.start() }
 
-    inline fun <T> whenUnlocked(block: (Graph) -> T): T? =
+    inline fun <T> whenUnlocked(block: (PhoneGraph) -> T): T? =
         if (getSystemService(UserManager::class.java).isUserUnlocked) block(graph) else null
 
     override fun onCreate() {
@@ -82,62 +63,15 @@ class ReOrgzApp : Application(), Configuration.Provider {
     }
 }
 
-/** Builds every part of the app and connects them. */
-class Graph(private val app: ReOrgzApp, box: Box) {
-    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    val alarms get() = app.alarms
-    private inline fun <reified T> store(name: String, start: T) = Store(File(app.filesDir, name), serializer<T>(), start)
-    val settings = store("settings.json", AppSettings())
-    val secrets = Secrets(File(app.filesDir, "secrets.json"), box)
-    private var opened: Pair<String, Folder?> = "" to null
-    val folder: Folder?
-        @Synchronized get() {
-            val address = settings.value.folder
-            if (opened.first != address) opened = address to ReOrgzApp.openFolder(app, address)
-            return opened.second
-        }
-    val notes = Notes { folder }
-    val actions = NoteActions(notes, settings) { LocalDateTime.now() }
-
-    private val http = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).writeTimeout(60, TimeUnit.SECONDS).build()
-    val syncData = store("sync.json", SyncData())
-    val merging = Merging(syncData, File(app.filesDir, "bases"))
-    val webDav = WebDav(http, { settings.value.webDav }, { secrets[Secrets.WEBDAV] }, notes, syncData, merging)
-    val syncthing = Syncthing(http, { settings.value.syncthing }, { secrets[Secrets.SYNCTHING] }, { folder?.path }, notes, syncData, merging)
-    val git = Git(
-        { settings.value.git }, { secrets[Secrets.GIT_TOKEN] }, { secrets[Secrets.GIT_KEY] }, File(app.filesDir, "git"), File(app.filesDir, "home"),
-        notes, syncData, merging,
-    ) { host, print -> settings.update { it.copy(git = it.git.copy(knownHosts = it.git.knownHosts + (host to print))) } }
-    val calendars = Calendars(http, notes)
-    // The calendars come first, so that the other services send the new events. After that,
-    // Syncthing's conflict files merge first, so the other services send the merged text.
-    val syncer = Syncer(
-        syncData, listOf(calendars, syncthing, webDav, git), ::isOnline, System::currentTimeMillis, Random::nextDouble,
-        { service, notice, detail -> Notifications.sync(app, service, notice, detail) }, { SyncWorker.retry(app, it) },
-    )
-
+/** Builds the parts that only the phone has, and connects them to the rest. */
+class PhoneGraph(val app: ReOrgzApp) : Graph(app.device) {
+    override val alarms: AlarmEngine get() = app.alarms
     val updater = Updater(http, store("update.json", UpdateData()), File(app.cacheDir, "update.apk"), app.packageManager.getPackageInfo(app.packageName, 0).versionName.orEmpty())
-    val speech = Speech(http)
-    val thoughty = Thoughty(
-        http, settings, secrets, store("thoughty.json", LinkData()), notes, syncer, syncData, scope,
-        { Phone(alarms.flow.value.codes.map { it.name }, alarms.flow.value.items.map { it.name }, settings.value.reminders) }, git::forget, { timers.tell() },
-    )
     val timers = Timers(app, this)
-    private val diskChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-    private var watching: AutoCloseable? = null
 
-    fun isOnline(): Boolean {
-        val manager = app.getSystemService(ConnectivityManager::class.java)
-        return manager.getNetworkCapabilities(manager.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
-    }
-
-    /** What went wrong between the app and the server, and what to do next. */
-    fun explain(e: LinkFailure): String = when (e.problem) {
-        LinkProblem.ADDRESS -> app.getString(R.string.server_bad_address)
-        LinkProblem.TOKEN -> app.getString(R.string.server_bad_token)
-        LinkProblem.OFFLINE -> app.getString(R.string.server_offline)
-        LinkProblem.OTHER -> app.getString(R.string.server_problem) + "\n" + e.detail
-    }
+    override fun about() = Phone(alarms.flow.value.codes.map { it.name }, alarms.flow.value.items.map { it.name }, settings.value.reminders, ZoneId.systemDefault().id)
+    override fun contacts() = phoneContacts(app)
+    override fun onNews() = timers.tell()
 
     @OptIn(FlowPreview::class)
     fun start() {
@@ -152,43 +86,16 @@ class Graph(private val app: ReOrgzApp, box: Box) {
         scope.launch { notes.notebooks.drop(1).debounce(500).collect { Widgets.update(app) } }
         scope.launch { settings.flow.map { it.copy(recentTags = emptyList()) }.distinctUntilChanged().drop(1).debounce(500).collect { Widgets.update(app); timers.arm() } }
         scope.launch { notes.edits.collect { SyncWorker.afterEdit(app) } }
-        scope.launch {
-            diskChanges.debounce(1500).collect {
-                notes.reload()
-                if (settings.value.syncthing.on) runCatching { syncthing.mergeConflictFiles() }
-            }
-        }
-        scope.launch { settings.flow.map { it.folder }.distinctUntilChanged().drop(1).collect { notes.reload(); watch() } }
         app.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) { if (syncData.value.health.values.any { it.failures > 0 }) scope.launch { syncer.run(Trigger.NETWORK_BACK) } }
+            override fun onAvailable(network: Network) { thoughty.onNetwork(); if (syncData.value.health.values.any { it.failures > 0 }) scope.launch { syncer.run(Trigger.NETWORK_BACK) } }
         })
-        SyncWorker.schedule(app, settings.value.syncMinutes)
+        scope.launch { settings.flow.map { it.staysConnected && it.server.isNotBlank() }.distinctUntilChanged().collect { LiveService.turn(app, it) } }
+        scope.launch { settings.flow.map { it.syncMinutes }.distinctUntilChanged().collect { SyncWorker.schedule(app, it) } }
         UpdateWorker.schedule(app, settings.value.checkUpdates)
         timers.arm()
-        watch()
+        followFolder()
     }
 
-    /** Marks tasks done that the user finished on the alarm screen. */
-    suspend fun applyFinished() = alarms.takeFinished().forEach { try { actions.finish(it.ref, it.at) } catch (_: LockedNotebook) { } }
-
-    /** Uses a new folder. Sync starts fresh, so that a different folder never looks like deleted notebooks. */
-    suspend fun useFolder(address: String) = syncer.pause {
-        val before = folder?.path?.path ?: settings.value.folder
-        val after = ReOrgzApp.openFolder(app, address)?.path?.path ?: address
-        if (before != after) {
-            git.forget()
-            merging.clearBases()
-            syncData.update { SyncData() }
-        }
-        settings.update { it.copy(folder = address) }
-        notes.reload()
-        notes.seen()
-    }
-
-    /** Notices when Syncthing or another app changes a file. */
-    @Synchronized
-    private fun watch() {
-        watching?.close()
-        watching = folder?.watch { diskChanges.tryEmit(Unit) }
-    }
+    /** Marks tasks done that the user finished on the alarm screen or in a notification, and writes down the rings to skip. */
+    suspend fun applyFinished() = alarms.takeFinished().forEach { try { if (it.skip != null) actions.skipRing(it.ref, it.skip) else actions.finish(it.ref, it.at) } catch (_: LockedNotebook) { } }
 }

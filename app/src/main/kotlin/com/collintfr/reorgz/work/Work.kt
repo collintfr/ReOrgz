@@ -3,6 +3,7 @@ package com.collintfr.reorgz.work
 import com.collintfr.orgzly.*
 import com.collintfr.reorgz.core.*
 import com.collintfr.reorgz.data.*
+import com.collintfr.reorgz.ui.HAND
 import androidx.work.NetworkType
 import androidx.work.Constraints
 import android.app.AlarmManager
@@ -20,7 +21,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
-import com.collintfr.reorgz.Graph
+import com.collintfr.reorgz.PhoneGraph
 import com.collintfr.reorgz.R
 import com.collintfr.reorgz.alarm.Notifications
 import com.collintfr.reorgz.agent.LinkFailure
@@ -72,7 +73,7 @@ class LookWorker(context: Context, parameters: WorkerParameters) : CoroutineWork
     }
 
     companion object {
-        suspend fun look(graph: Graph) {
+        suspend fun look(graph: PhoneGraph) {
             if (!graph.thoughty.isOn) return
             try { graph.thoughty.refresh() } catch (e: LinkFailure) { Log.i("ReOrgz", "Can't reach the server", e) }
             graph.timers.tell()
@@ -90,7 +91,7 @@ class LookWorker(context: Context, parameters: WorkerParameters) : CoroutineWork
 }
 
 /** The morning summary, news from Thoughty and the start of a new day. */
-class Timers(private val context: Context, private val graph: Graph) {
+class Timers(private val context: Context, private val graph: PhoneGraph) {
     private val settings get() = graph.settings.value
     private fun summaryAfter(last: LocalDateTime): LocalDateTime? = settings.reminders.summary?.let { time ->
         last.toLocalDate().atTime(time).let { if (it > last) it else it.plusDays(1) }
@@ -103,10 +104,15 @@ class Timers(private val context: Context, private val graph: Graph) {
     fun tell(now: LocalDateTime = LocalDateTime.now()) {
         val news = graph.thoughty.news(now)
         news?.reminders?.forEach { Notifications.thoughty(context, it.text, null, id = it.hashCode()) }
-        news?.chats?.forEach { c ->
-            val isReview = c.kind == ChatKind.REVIEW
-            val words = if (isReview) context.resources.getQuantityString(R.plurals.review_ready, c.waiting, c.waiting) else if (c.failed) context.getString(R.string.task_failed) else c.words.ifEmpty { context.getString(R.string.task_done) }
-            Notifications.thoughty(context, words, c.id, id = c.id.hashCode(), title = if (isReview) context.getString(R.string.thoughty) else c.title)
+        news?.over?.forEach { Notifications.thoughtyDone(context, it) }
+        news?.chats?.filter { it.id != graph.thoughty.watching }?.forEach { c ->
+            val count = when (c.kind) { ChatKind.REVIEW -> R.plurals.review_ready; ChatKind.USER -> R.plurals.chat_ready; else -> null }
+            val words = when {
+                c.failed -> context.getString(if (c.kind == ChatKind.TASK) R.string.task_failed else R.string.chat_failed)
+                count != null -> context.resources.getQuantityString(count, c.waiting, c.waiting)
+                else -> c.words.ifEmpty { context.getString(R.string.task_done) }
+            }
+            Notifications.thoughty(context, words, c.id, id = Notifications.idOf(c.id), title = if (c.need.isEmpty()) c.title else "$HAND ${c.title}", isQuiet = c.id in news.quiet)
         }
         nextLook = news?.next
         arm(now)
@@ -144,6 +150,6 @@ class Timers(private val context: Context, private val graph: Graph) {
         val late = items.count { it.daysLate > 0 }
         val title = if (items.isEmpty()) context.getString(R.string.summary_empty) else context.resources.getQuantityString(R.plurals.summary_title, items.size, items.size) +
             if (late > 0) " " + context.resources.getQuantityString(R.plurals.summary_late, late, late) else ""
-        Notifications.summary(context, title, items.map { i -> listOfNotNull(i.time?.let { Notifications.clock(today.atTime(it)) }, i.entry.title).joinToString(" ") })
+        Notifications.summary(context, title, items.map { i -> listOfNotNull(i.time?.let { clock(today.atTime(it)) }, i.entry.title).joinToString(" ") })
     }
 }

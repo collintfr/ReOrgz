@@ -45,7 +45,7 @@ impl Effect {
         let old = target.and_then(|f| reminding(f, reminders, now));
         let done = change.apply(notebooks, now).ok()?;
         let place = match change.kind {
-            ChangeKind::Archive | ChangeKind::Delete => None,
+            ChangeKind::CreateNotebook | ChangeKind::Archive | ChangeKind::Delete => None,
             ChangeKind::Create => Some((change.notebook.clone(), done.shift.at)),
             ChangeKind::Update | ChangeKind::Move => target.and_then(|f| done.shift.place(&f.notebook.name, f.index, done.added)),
         };

@@ -27,6 +27,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.collintfr.reorgz.R
 import com.collintfr.reorgz.app
+import com.collintfr.reorgz.core.AgendaView
 import com.collintfr.reorgz.data.SavedSearch
 import com.collintfr.reorgz.data.WidgetLook
 import com.collintfr.reorgz.ui.Chips
@@ -37,6 +38,7 @@ import com.collintfr.reorgz.ui.ReOrgzTheme
 import com.collintfr.reorgz.ui.Stepper
 import com.collintfr.reorgz.ui.Toggle
 import com.collintfr.reorgz.ui.WideButton
+import com.collintfr.reorgz.ui.viewName
 
 /** Sets how one agenda or calendar widget looks. */
 class WidgetSetupActivity : ComponentActivity() {
@@ -51,7 +53,7 @@ class WidgetSetupActivity : ComponentActivity() {
         val settings = app.graph.settings
         val isCalendar = AppWidgetManager.getInstance(this).getAppWidgetInfo(number)?.provider?.className == CalendarWidgetReceiver::class.java.name
         setContent {
-            ReOrgzTheme(settings.value) {
+            ReOrgzTheme(app.device, settings.value) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     WidgetSetup(settings.value.widgets[number] ?: WidgetLook(), settings.value.searches, isCalendar) { look ->
                         settings.update { it.copy(widgets = it.widgets + (number to look)) }
@@ -73,6 +75,8 @@ fun WidgetSetup(start: WidgetLook, searches: List<SavedSearch>, isCalendar: Bool
         Hint(R.string.widget_resize_hint)
         Toggle(R.string.show_done_tasks, look.showDone) { look = look.copy(showDone = it) }
         if (!isCalendar) {
+            Heading(R.string.widget_view)
+            Chips { AgendaView.entries.forEach { v -> Choice(look.view == v, viewName(v)) { look = look.copy(view = v) } } }
             Heading(R.string.days_to_show)
             Stepper(look.days, 1..60, pluralStringResource(R.plurals.days, look.days, look.days)) { look = look.copy(days = it) }
             Heading(R.string.rows_to_show)

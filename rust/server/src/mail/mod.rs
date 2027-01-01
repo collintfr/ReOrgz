@@ -11,9 +11,11 @@ use std::time::Duration;
 use anyhow::{Context, Result, anyhow, bail};
 use futures_util::future::join_all;
 use itertools::Itertools;
+use mail_parser::{Address, MessageParser};
 use orgzly::DateTime;
+use orgzly::text::one_line;
 use rules::programs::MailProgram;
-use rules::thoughty::{Draft, Email, MailChange, Search, is_going};
+use rules::thoughty::{Draft, Email, MailChange, Search, TRASH, is_going};
 use serde::{Deserialize, Serialize};
 
 use self::imap::{Imap, Password};
@@ -21,13 +23,15 @@ pub use self::programs::{Look, Programs};
 use self::thunderbird::Thunderbird;
 use crate::bridge::usual_socket;
 
+/// How long to listen for new email before asking again. Mail servers hang up after half an hour.
+const LISTEN: Duration = Duration::from_secs(25 * 60);
 const PATIENCE: Duration = Duration::from_secs(120);
 /// The most emails for one search.
 const MOST_FOUND: usize = 15;
 /// With dates, the user looks through a whole time and not only for one email.
 const MOST_IN_DATES: usize = 30;
-/// The most new emails at one look. The rest wait for the next one.
-pub const MOST_NEW: usize = 40;
+/// The most new emails in one group. The rest make the next one.
+pub const MOST_NEW: usize = 20;
 
 /// How the server reaches one mailbox.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -70,6 +74,25 @@ fn here() -> String {
 
 fn proton() -> u16 {
     1143
+}
+
+/// An email that the user wrote.
+#[derive(Clone, Debug)]
+pub struct Sent {
+    pub id: String,
+    pub at: DateTime,
+    /// Each name and address that it went to.
+    pub to: Vec<(String, String)>,
+}
+
+/// The names and addresses in a line such as "Ana <ana@example.com>, ben@example.com".
+fn people(line: &str) -> Vec<(String, String)> {
+    let parsed = MessageParser::default().parse(format!("To: {}\r\n\r\n", one_line(line)).as_bytes()).map(|m| all_people(m.to()));
+    parsed.unwrap_or_default()
+}
+
+fn all_people(all: Option<&Address>) -> Vec<(String, String)> {
+    all.into_iter().flat_map(|a| a.iter()).map(|a| (a.name().unwrap_or_default().to_owned(), a.address().unwrap_or_default().to_owned())).collect()
 }
 
 #[derive(Clone, Debug)]
@@ -123,6 +146,14 @@ impl Account {
         Some(Account { name: name.to_owned(), signed_in_as: own.clone(), address: own, program: None, reach })
     }
 
+    /// Differs if the way to reach the account differs. The settings never change while the server runs, but a program's accounts do.
+    pub fn key(&self) -> String {
+        match &self.reach {
+            Reach::Imap(Imap { user, port, password: Password::Known(password), .. }) => format!("{}\n{user}\n{port}\n{password}", self.name),
+            _ => format!("{}\n{}", self.name, self.address),
+        }
+    }
+
     fn own(&self, emails: Vec<Email>) -> Vec<Email> {
         emails.into_iter().filter(|e| !e.id.is_empty()).map(|e| Email { account: self.name.clone(), ..e }).collect()
     }
@@ -142,10 +173,33 @@ impl Account {
         Ok(self.own(ask!(self, find(search, most))?))
     }
 
+    /// The newest emails from and to these addresses.
+    pub async fn with(&self, people: &[String], most: usize) -> Result<Vec<Email>> {
+        // Without an address, this would find everybody's email.
+        if people.iter().all(|p| !p.contains('@')) {
+            return Ok(Vec::new());
+        }
+        self.find(&Search { people: people.to_vec(), ..Search::default() }, most).await
+    }
+
     /// The email with its text.
     pub async fn read(&self, email: &Email) -> Result<Email> {
         let (text, is_read) = ask!(self, read(&email.id))?;
         Ok(Email { text, is_read: Some(is_read), ..email.clone() })
+    }
+
+    /// What the user wrote since a time, or maybe a bit before.
+    pub async fn sent(&self, since: DateTime) -> Result<Vec<Sent>> {
+        ask!(self, sent(since))
+    }
+
+    /// Waits until new email comes in. Returns false after a while without any. `seen` remembers what was there.
+    pub async fn wait(&self, seen: &mut Option<u64>) -> Result<bool> {
+        let now = match &self.reach {
+            Reach::Thunderbird(it) => it.wait(*seen).await?,
+            Reach::Imap(it) => it.wait(*seen).await?,
+        };
+        Ok(seen.replace(now).is_some_and(|old| old < now))
     }
 
     pub async fn save_draft(&self, draft: &Draft) -> Result<()> {
@@ -153,7 +207,7 @@ impl Account {
     }
 
     /// The folders that email can go to.
-    async fn folders(&self) -> Result<Vec<String>> {
+    pub async fn folders(&self) -> Result<Vec<String>> {
         let mut all = ask!(self, folders())?;
         all.retain(|f| !is_going(f));
         all.sort_by_key(|f| f.to_lowercase());
@@ -162,8 +216,8 @@ impl Account {
 
     /// Marks or moves email. Trying again after a part of it failed does no harm.
     pub async fn change(&self, change: &MailChange) -> Result<()> {
-        if change.folder.as_deref().is_some_and(is_going) {
-            bail!("only you can delete email or call it junk");
+        if change.folder.as_deref().is_some_and(|f| f != TRASH && is_going(f)) {
+            bail!("only you can call email junk");
         }
         ask!(self, change(change))
     }
@@ -198,6 +252,13 @@ impl Accounts {
             Err(e) => format!("Error: {}: {e:#}", account.name),
         };
         Ok(accounts.iter().zip(join_all(accounts.iter().map(|a| a.folders())).await).map(line).join("\n"))
+    }
+
+    /// The same in every account.
+    pub async fn with(&self, people: &[String], most: usize) -> Vec<Email> {
+        let looks = join_all(self.0.iter().map(|a| a.with(people, most))).await;
+        let found = looks.into_iter().flat_map(|look| look.inspect_err(|e| tracing::warn!("can't look for a contact's email: {e:#}")).unwrap_or_default());
+        found.sorted_by_key(|e| std::cmp::Reverse(e.date)).take(most).collect()
     }
 
     /// Returns what works and what doesn't, and whether older email fits too.

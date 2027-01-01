@@ -1,5 +1,5 @@
 # The server that runs Thoughty.
-{ lib, makeRustPlatform, rust, makeWrapper, pkg-config, aws-lc, git, openssh }:
+{ lib, makeRustPlatform, rust, makeWrapper, pkg-config, aws-lc, sqlite, git, openssh }:
 (makeRustPlatform { cargo = rust; rustc = rust; }).buildRustPackage {
   pname = "reorgz-server";
   version = "0.1.0";
@@ -12,8 +12,8 @@
   # `nix run .#rust` runs the tests.
   doCheck = false;
   nativeBuildInputs = [ makeWrapper pkg-config ];
-  # reqwest uses this for safe connections.
-  buildInputs = [ aws-lc ];
+  # reqwest uses aws-lc for safe connections. The contacts are in an SQLite file.
+  buildInputs = [ aws-lc sqlite ];
   postInstall = ''
     wrapProgram $out/bin/reorgz-server --prefix PATH : ${lib.makeBinPath [ git openssh ]}
   '';

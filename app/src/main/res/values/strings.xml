@@ -10,6 +10,9 @@
     <string name="rename">Rename</string>
     <string name="restore">Restore</string>
     <string name="archive">Archive</string>
+    <string name="select">Select</string>
+    <string name="hide_thoughty">Hide Thoughty</string>
+    <string name="open_new_tab">Open in a new tab</string>
     <string name="search">Search</string>
     <string name="settings">Settings</string>
     <string name="more_actions">More actions</string>
@@ -35,6 +38,7 @@
     <string name="today_date">Today, %1$s</string>
     <string name="tomorrow_date">Tomorrow, %1$s</string>
     <string name="nothing_today">Nothing is planned for today.</string>
+    <string name="both_texts">Another device changed this note too. It has both texts now.</string>
     <string name="note_gone">This note isn\'t here anymore. It may have moved or been deleted.</string>
 
     <!-- Calendar -->
@@ -202,6 +206,9 @@
     <string name="snooze_off">No snooze</string>
     <string name="ring_days">Ring only on these days</string>
     <string name="ring_days_hint">If you choose none, the alarm rings on every date.</string>
+    <string name="lock_ring">Lock before ring</string>
+    <string name="lock_ring_hint">Once the lock starts, you can\'t skip the alarm, turn it off or change its time. It rings even if you finish or delete the note.</string>
+    <string name="no_lock">No lock</string>
     <string name="save_alarm">Save alarm</string>
     <string name="show_to_stop">To stop the alarm, show this to the camera: %1$s</string>
     <string name="open_camera">Open camera</string>
@@ -297,7 +304,7 @@
 
     <!-- Links and old files -->
     <string name="link_gone">ReOrgz can\'t find what this link points to.</string>
-    <string name="link_no_app">Your phone has no app that can open this link.</string>
+    <string name="link_no_app">This device has no app that can open this link.</string>
     <string name="convert_utf8">Convert to UTF-8</string>
     <string name="convert_about">This notebook uses an old way to store letters. UTF-8 works in every current app and with every language.</string>
     <string name="text_language">Language of the text</string>
@@ -316,6 +323,7 @@
     <!-- Thoughty -->
     <string name="thoughty_hello">What can I do for you?</string>
     <string name="thoughty_not_ready">Thoughty runs on your own server. Connect the app to it first.</string>
+    <string name="contacts_not_ready">Your contacts are on your own server. Connect the app to it first.</string>
     <string name="set_up_thoughty">Set up Thoughty</string>
     <string name="try_plan">Help me plan today</string>
     <string name="try_late">What is late, and what should I do about it?</string>
@@ -326,28 +334,56 @@
     <string name="stop_thinking">Stop</string>
     <string name="try_again">Try again</string>
     <string name="approve">Approve</string>
-    <plurals name="approve_changes"><item quantity="one">Approve %1$d change</item><item quantity="other">Approve %1$d changes</item></plurals>
-    <string name="reject_all">Reject all</string>
-    <string name="untick_hint">Clear the box next to any change you don\'t want. Thoughty drops it.</string>
-    <string name="changes_saved">Changes saved</string>
     <string name="edit_not_a_note">Each change must stay one note that starts with a star.</string>
-    <string name="show_org">Show org text</string>
-    <string name="hide_org">Hide org text</string>
     <string name="show_note">Show note</string>
-    <string name="from_to">From %1$s to %2$s</string>
     <string name="state">State</string>
     <string name="repeats_to">Last date</string>
     <string name="tags">Tags</string>
     <string name="approved">Approved</string>
     <string name="reject">Reject</string>
+    <string name="approve_all">Approve all %1$d</string>
+    <string name="reject_all_cards">Reject all %1$d</string>
+    <string name="all_cards">All %1$d</string>
+    <string name="approve_all_title">Approve all %1$d?</string>
+    <string name="approve_all_yes">Approve all</string>
+    <plurals name="approve_all_deletes">
+        <item quantity="one">%1$d of them deletes a note.</item>
+        <item quantity="other">%1$d of them delete a note.</item>
+    </plurals>
+    <string name="card_place">%1$d of %2$d</string>
+    <string name="next_card">Look at the next one first</string>
+    <string name="show_cards">Show the cards</string>
+    <string name="hide_cards">Fold the cards away</string>
+    <string name="edit_org">Edit org text</string>
+    <string name="change_line">Change</string>
+    <string name="leave_out">Leave out</string>
+    <string name="put_back">Put back</string>
+    <string name="line_left_out">You left this out</string>
+    <string name="use_text">Use this text</string>
+    <string name="details">Details</string>
+    <string name="line_task">New task in %1$s</string>
+    <string name="line_notebook">New notebook</string>
+    <plurals name="line_notebook_notes"><item quantity="one">New notebook with %1$d note</item><item quantity="other">New notebook with %1$d notes</item></plurals>
+    <string name="line_note">New note in %1$s</string>
+    <string name="line_move">%1$s → %2$s</string>
+    <string name="line_file">Move to %1$s</string>
+    <string name="line_read">Mark as read</string>
+    <string name="line_unread">Mark as unread</string>
+    <string name="line_draft">Draft</string>
+    <string name="line_reply">Draft: %1$s</string>
+    <plurals name="emails"><item quantity="one">%1$d email</item><item quantity="other">%1$d emails</item></plurals>
+    <plurals name="cards_decided">
+        <item quantity="one">You decided on %1$d suggestion</item>
+        <item quantity="other">You decided on %1$d suggestions</item>
+    </plurals>
     <string name="rejected">Rejected</string>
     <string name="reject_reason">Why? (optional)</string>
     <string name="expired">Expired because the note changed</string>
     <string name="answered">Answered</string>
     <string name="undo_edit">Undo my edits</string>
     <string name="your_answer">Your answer</string>
+    <string name="other_answer">Other: type your answer</string>
     <string name="send_answer">Send answer</string>
-    <string name="change_create">Adds a note</string>
     <string name="change_update">Changes a note</string>
     <string name="change_move">Moves a note</string>
     <string name="change_archive">Archives a note</string>
@@ -374,6 +410,9 @@
     <string name="your_server">Your server</string>
     <string name="server_scan_hint">On your server, run \"reorgz-server pair\". On NixOS, run \"sudo reorgz pair\". Then scan the code that it shows.</string>
     <string name="scan_server">Scan the server\'s code</string>
+    <string name="server_paste_hint">Run \"sudo reorgz pair\" on your server. Then copy the line that starts with \"reorgz:\" and paste it here.</string>
+    <string name="server_line">Line from your server</string>
+    <string name="server_line_problem">This isn\'t the whole line. Copy it again, from \"reorgz:\" to its end.</string>
     <string name="server_type_hint">Or type the address and the token that it shows.</string>
     <string name="server_address_hint">The address starts with http:// or https://.</string>
     <string name="connect">Connect</string>
@@ -384,7 +423,7 @@
     <string name="disconnect_text">Your chats and scheduled tasks stay on the server. To see them again, connect again.</string>
     <string name="server_bad_address">This address isn\'t valid. Check that it starts with http:// or https://.</string>
     <string name="server_bad_token">The server refused the token. Connect again with a new code from the server.</string>
-    <string name="server_offline">ReOrgz can\'t reach your server. Check that your phone is in your private network and that the server runs.</string>
+    <string name="server_offline">ReOrgz can\'t reach your server. Check that this device is in your private network and that the server runs.</string>
     <string name="server_problem">The server couldn\'t do this. Try again.</string>
     <string name="server_no_git">Your server can\'t reach the Git repository, so Thoughty may see old notes. Run the server\'s \"check\" command to find out why.</string>
     <string name="server_needs_git">Turn on Git sync</string>
@@ -412,6 +451,7 @@
     <string name="per_day">Up to %1$d a day</string>
     <string name="quiet_hours">Quiet hours</string>
     <string name="new_email">New email</string>
+    <string name="new_email_hint">Your server reads email as it comes in, and waits two quiet minutes to sort emails together. It also looks at set times, in case it missed one.</string>
     <string name="mail_never">Look only when you ask</string>
     <string name="mail_every">Look every %1$s</string>
     <string name="limits">Limits</string>
@@ -454,6 +494,8 @@
     <string name="save_rule">Save rule</string>
     <string name="morning_summary">Morning summary</string>
     <string name="show_summary">Show a summary each day</string>
+    <string name="early_notice">Tell me before an alarm rings</string>
+    <string name="early_notice_hint">A silent notification comes one hour before, so you can skip the alarm. If the alarm has a lock, it comes one hour before the lock starts.</string>
     <string name="summary_hint">One notification lists what is planned and what is late.</string>
     <string name="alarms">Alarms</string>
     <string name="repeat_reminder">Time between repeated reminders</string>
@@ -461,7 +503,7 @@
 
     <!-- Settings -->
     <string name="look">Look</string>
-    <string name="theme_system">Same as phone</string>
+    <string name="theme_system">Same as this device</string>
     <string name="theme_light">Light</string>
     <string name="theme_dark">Dark</string>
     <string name="phone_colors">Use the phone\'s colors</string>
@@ -492,7 +534,8 @@
     <string name="setup_style">This is how dates remind you. You can change it later for each tag or notebook.</string>
     <string name="setup_stop_ways">You can also stop alarms with a code, an item or a small task. Look in Settings, under \"Ways to stop alarms\".</string>
     <string name="setup_sync">You can keep your notes the same on all your devices. Use one of these ways, more than one, or none.</string>
-    <string name="setup_thoughty">Thoughty is a helper that plans, finds notes and suggests changes. It needs a server of your own. You can skip this step and set it up later.</string>
+    <string name="setup_sync_desktop">Git keeps your notes the same on all your devices. If you paste the line from your server, Git may be on already.</string>
+    <string name="setup_thoughty">Thoughty is an agent that plans, finds notes and suggests changes. It needs a server of your own. You can skip this step and set it up later.</string>
     <string name="finish_setup">Start using ReOrgz</string>
     <string name="next">Next</string>
     <string name="setup_again">Go through setup again</string>
@@ -557,7 +600,7 @@
     <string name="token">Token or password</string>
     <string name="token_hint">Create a token on your Git service and let it read and write this repository.</string>
     <string name="ssh_key">SSH key</string>
-    <string name="ssh_key_hint">Add this public key to your Git service. The private key stays on this phone.</string>
+    <string name="ssh_key_hint">Add this public key to your Git service. The private key stays on this device.</string>
     <string name="create_key">Create key</string>
     <string name="copy_key">Copy public key</string>
     <string name="forget_server">Forget this server\'s identity</string>
@@ -578,7 +621,7 @@
     <string name="conflict_changed">The notebook changed while you were choosing. Look at the parts again.</string>
     <string name="conflict_settled">Your choices are saved</string>
     <string name="save_choices">Save choices</string>
-    <string name="keep_mine">Keep this phone\'s version</string>
+    <string name="keep_mine">Keep this device\'s version</string>
     <string name="keep_theirs">Keep the other version</string>
     <string name="keep_both">Keep both</string>
     <string name="deleted_text">(deleted)</string>
@@ -664,8 +707,8 @@
         <item quantity="other">This folder has %1$d org files.</item>
     </plurals>
     <plurals name="deletes_waiting">
-        <item quantity="one">Sync wants to delete %1$d file from this phone or the server.</item>
-        <item quantity="other">Sync wants to delete %1$d files from this phone or the server.</item>
+        <item quantity="one">Sync wants to delete %1$d file from this device or the server.</item>
+        <item quantity="other">Sync wants to delete %1$d files from this device or the server.</item>
     </plurals>
     <plurals name="words">
         <item quantity="one">%1$d word</item>
@@ -677,14 +720,18 @@
     <string name="show_less">Show less</string>
     <string name="new_or_changed">New or changed</string>
     <string name="copy">Copy</string>
-    <string name="coming_up">Coming up</string>
+    <string name="upcoming">Upcoming</string>
+    <string name="filter">Choose what to show</string>
+    <string name="no_upcoming">Nothing is due soon.</string>
+    <string name="no_repeating">You have no tasks that repeat.</string>
+    <string name="widget_view">View</string>
     <string name="late">Late</string>
     <string name="part_no_time">No time</string>
     <string name="part_with_time">With a time</string>
     <string name="part_repeating">Repeating</string>
     <string name="open_group">Show this group</string>
     <string name="close_group">Hide this group</string>
-    <string name="coming_hint">\"Coming up\" shows tasks due soon at the top of your agenda. Choose how many days ahead it looks.</string>
+    <string name="upcoming_hint">\"Upcoming\" in your agenda shows tasks due soon. Choose how many days ahead it looks.</string>
     <string name="show_text">Show text under titles</string>
     <string name="show_text_hint">Lists show the first lines of each note.</string>
     <string name="color_and_icon">Color and icon</string>
@@ -696,7 +743,6 @@
     <string name="no_chats">You have no chats yet.</string>
     <string name="scheduled_chats">Scheduled</string>
     <string name="review_chats">Reviews</string>
-    <string name="review_chat">Review</string>
     <string name="reminder_chat">Reminder</string>
     <string name="reminds_at">Reminds you %1$s</string>
     <string name="cancel_reminder">Cancel reminder</string>
@@ -705,10 +751,9 @@
         <item quantity="one">%d thing waits for you</item>
         <item quantity="other">%d things wait for you</item>
     </plurals>
-    <plurals name="more_chats">
-        <item quantity="one">Show %d more</item>
-        <item quantity="other">Show %d more</item>
-    </plurals>
+    <string name="needs_you">Needs you</string>
+    <string name="rename_chat">Rename chat</string>
+    <string name="chat_name">Name</string>
     <string name="this_week">This week</string>
     <string name="older">Older</string>
     <string name="delete_chat">Delete chat</string>
@@ -717,6 +762,9 @@
     <string name="chat_long">This chat is long. Thoughty no longer sees its first messages.</string>
     <string name="go_latest">Go to latest</string>
     <string name="reasoning">How Thoughty got there</string>
+    <string name="about_one">About: %1$s</string>
+    <plurals name="about_notes"><item quantity="one">About %1$d note</item><item quantity="other">About %1$d notes</item></plurals>
+    <string name="about_nothing">Ask about something else</string>
     <string name="editing_message">You are changing your last message.</string>
     <string name="edit_send_again">Edit and send again</string>
     <string name="save_to_inbox">Save to inbox</string>
@@ -728,10 +776,18 @@
     <string name="doing_read">Reading %1$s</string>
     <string name="did_read">Read %1$s</string>
     <string name="a_note">a note</string>
+    <string name="doing_text">Looking for the text %1$s</string>
+    <string name="did_text">Looked for the text %1$s</string>
+    <string name="doing_links">Looking for links to %1$s</string>
+    <string name="did_links">Looked for links to %1$s</string>
+    <string name="doing_history">Reading older versions of %1$s</string>
+    <string name="did_history">Read older versions of %1$s</string>
     <string name="doing_search">Searching for %1$s</string>
     <string name="did_search">Searched for %1$s</string>
     <string name="doing_agenda">Checking your agenda</string>
     <string name="did_agenda">Checked your agenda</string>
+    <string name="doing_time">Converting a time</string>
+    <string name="did_time">Converted a time</string>
     <string name="doing_calendars">Syncing your calendars</string>
     <string name="did_calendars">Synced your calendars</string>
     <string name="doing_mail">Searching your email for \"%1$s\"</string>
@@ -765,7 +821,7 @@
     <string name="signing_out">Signing out. This can take a minute.</string>
     <string name="signed_out">Signed out</string>
     <string name="mail_chats">Email</string>
-    <string name="email_about">Your server looks for new email. Thoughty reads it, suggests notes, and saves drafts in your mailbox. In a chat, Thoughty can also suggest to mark or move emails. Your notes and folders don\'t change until you approve it, and only you can send or delete an email.</string>
+    <string name="email_about">Your server reads new email as it comes in. Thoughty suggests a folder, a reply and tasks for each one. Nothing in your mailbox or notes changes until you approve it. ReOrgz never sends email and never empties the trash.</string>
     <string name="email_checked">Last check: %1$s</string>
     <string name="email_problem">Your server can\'t read this account: %1$s</string>
     <string name="email_checking">Your server looks for new email now</string>
@@ -1052,6 +1108,11 @@
     <string name="alarms_quiet">These won\'t ring</string>
     <string name="alarm_no_date">No date yet</string>
     <string name="alarm_past">Its time has passed: %1$s</string>
+    <string name="skip_ring">Skip next ring</string>
+    <string name="skipped_rings">Skips %1$s</string>
+    <string name="ring_again">Ring again</string>
+    <string name="locked_ring">This alarm is locked, so it will ring.</string>
+    <string name="locked_changed">This alarm was locked before its note changed, so it will still ring.</string>
     <string name="turn_alarm">Alarm for %1$s</string>
     <string name="stops_with_code">Scan the code \"%1$s\"</string>
     <string name="stops_with_photo">Show: %1$s</string>
@@ -1087,4 +1148,51 @@
     <string name="idea_week_text">Show me what is due in the next seven days. Point out days that look too full, and suggest what to move.</string>
     <string name="idea_inbox">Tidy my inbox</string>
     <string name="idea_inbox_text">Read the notes in my inbox. Suggest the best notebook and heading for each one, and a date if the note names one.</string>
+
+    <!-- Contacts and email cards -->
+    <string name="contacts">Contacts</string>
+    <string name="search_contacts">Search contacts</string>
+    <string name="phone_contacts">Use your phone\'s contacts</string>
+    <string name="phone_contacts_hint">Your phone sends names, email addresses and phone numbers to your server, and nowhere else. Turn this off to remove them from your server.</string>
+    <string name="contacts_permission">ReOrgz can\'t read your contacts. Allow it in your phone\'s settings, and then turn this on again.</string>
+    <string name="no_contacts">You have no contacts yet. People you write to by email show up here.</string>
+    <string name="no_contact_fits">No contact fits these words.</string>
+    <string name="always_tell">Always tell me</string>
+    <string name="always_tell_hint">Every email from this person counts as important.</string>
+    <plurals name="wrote_to"><item quantity="one">You wrote to them %1$d time, on %2$s</item><item quantity="other">You wrote to them %1$d times, last on %2$s</item></plurals>
+    <string name="contact_note">Note about this person</string>
+    <string name="contact_note_hint">Write down what you want to remember. Thoughty reads this note when this person writes to you.</string>
+    <string name="make_note">Make a note</string>
+    <string name="pick_note">Pick another note</string>
+    <string name="no_note_fits">No note fits these words.</string>
+    <string name="recent_email">Recent email</string>
+    <string name="loading_email">Getting recent email…</string>
+    <string name="no_recent_email">There is no recent email with this person.</string>
+    <string name="no_subject">No subject</string>
+    <string name="you_wrote">From you</string>
+    <string name="they_wrote">To you</string>
+    <string name="important">Important</string>
+    <string name="show_contact">Show contact</string>
+    <string name="folder">Folder</string>
+    <string name="folder_hint">Type / to put a folder inside another one, such as Work/Suppliers. Your server makes the folder if it isn\'t there.</string>
+    <string name="use_folder">Use this folder</string>
+    <string name="line_trash">Move to Trash</string>
+    <string name="line_archive">Move to Archive</string>
+    <string name="line_email_task">Task: %1$s</string>
+    <string name="line_follow_up">Follow-up: %1$s</string>
+    <string name="change_title">Change title</string>
+    <string name="change_dates">Change dates</string>
+    <string name="change_text">Change text</string>
+    <string name="email_folder">Change folder</string>
+    <string name="reply">Reply</string>
+    <string name="reply_start">Reply: %1$s</string>
+    <string name="reply_hint">If you approve this, your server saves the reply as a draft in %1$s. You send it yourself from your email app.</string>
+    <plurals name="approve_all_trash"><item quantity="one">%1$d email goes to Trash.</item><item quantity="other">%1$d emails go to Trash.</item></plurals>
+
+    <!-- The connection to the server while the app is closed -->
+    <string name="stay_connected">Stay connected</string>
+    <string name="stay_connected_hint">You hear about new email and cards right away. Your phone uses more battery and always shows a small silent notification. If this is off, your phone looks each time it syncs.</string>
+    <string name="channel_live">Connection to your server</string>
+    <string name="live_title">Connected to your server</string>
+    <string name="live_text">News from Thoughty comes right away. You can turn this off in Thoughty\'s settings.</string>
 </resources>

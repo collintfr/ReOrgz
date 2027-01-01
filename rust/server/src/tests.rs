@@ -10,8 +10,8 @@ use axum::extract::State as Shared;
 use axum::routing::post;
 use axum::{Json, Router};
 use rules::Notebook;
-use rules::link::{Act, ServerState};
-use rules::thoughty::{Approval, CardStatus, ChatKind, Phase};
+use rules::link::{Act, Phone, ServerState};
+use rules::thoughty::{Approval, CardStatus, ChatKind, Phase, Role};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::net::TcpListener;
@@ -137,11 +137,11 @@ impl World {
     }
 
     async fn say(&self, text: &str) -> Arc<ServerState> {
-        self.act(Act::Say { text: text.to_owned() }).await
+        self.act(Act::Say { text: text.to_owned(), about: Vec::new() }).await
     }
 
     fn approve(cards: &[usize]) -> Act {
-        Act::Approve { approve: cards.iter().map(|&card| Approval { card, edited: None }).collect(), reject: Vec::new() }
+        Act::Approve { approve: cards.iter().map(|&card| Approval { card, ..Approval::default() }).collect(), reject: Vec::new() }
     }
 }
 
@@ -153,6 +153,11 @@ async fn start(config: &str) -> (String, Arc<Runner>) {
 
 async fn reply(Shared(replies): Shared<Replies>, Json(request): Json<Value>) -> String {
     let mut replies = replies.lock().unwrap();
+    // A name for a chat comes at any time, so it must not take an answer that a test wants.
+    if request["messages"][0]["content"].as_str().is_some_and(|s| s.starts_with("Name this chat")) {
+        let name = json!({ "choices": [{ "delta": { "content": format!("\"About {}.\"", request["messages"][1]["content"].as_str().unwrap().split(['\n', ' ']).nth(2).unwrap()) } }] });
+        return format!("data: {name}\n\ndata: [DONE]\n\n");
+    }
     replies.1.push(request);
     let reply = replies.0.pop_front().unwrap_or_else(|| json!({ "content": "I have nothing to add." }));
     let line = json!({ "choices": [{ "delta": reply }] });
@@ -207,6 +212,23 @@ async fn a_suggestion_expires_if_you_changed_its_note() {
     let status = |id: usize| state.chat.cards.iter().find(|c| c.id == id).unwrap().status;
     assert_eq!((CardStatus::Expired, CardStatus::Approved), (status(cards[0]), status(cards[1])));
     assert_eq!(format!("{mine}* New\n").as_bytes(), world.remote("home.org"));
+
+    // Git has the older versions, also from before a new title and a move.
+    let moved = "* Café\n* DONE Called Ana\nAsk about the car.\n* Home\n* New\n";
+    world.phone_saves("home.org", moved.as_bytes());
+    world.model_calls(&[
+        ("note_history", json!({ "id": id })),
+        ("note_history", json!({ "id": id, "before": "2020-01-01" })),
+        ("note_history", json!({ "id": "zzz" })),
+    ]);
+    let state = world.say("What did it say before?").await;
+    let heard: Vec<&str> = state.chat.messages.iter().rev().filter(|m| m.role == Role::Tool).take(3).map(|m| m.text.as_str()).collect();
+    assert!(heard[0].starts_with("Error: no entry") && heard[1].starts_with("There is no version"), "{heard:?}");
+    let places: Vec<_> = ["* DONE Called Ana\nAsk about the car.", "* TODO Call Ana\nAsk about the car.", "* TODO Call Ana\n(This is the first"]
+        .iter()
+        .map(|p| heard[2].find(p))
+        .collect();
+    assert!(places.iter().all(Option::is_some) && places.is_sorted(), "{}", heard[2]);
 }
 
 #[tokio::test]
@@ -248,7 +270,7 @@ async fn a_setup_works_as_saved_and_a_check_finds_what_is_wrong() {
     assert!(format!("{:#}", check::git(&wrong, &config.data).await.unwrap_err()).contains("no branch named"));
 
     let shown = check::pair(&config, None).unwrap();
-    assert!(shown.contains("http://100.64.0.1:8630") && shown.contains(&token));
+    assert!(shown.contains("http://100.64.0.1:8630") && shown.lines().any(|l| l.trim() == format!("reorgz:http://100.64.0.1:8630#{token}")));
     assert!(check::pair(&old, None).unwrap_err().to_string().contains("--address"), "a phone can't reach 127.0.0.1");
     let phone = |listen: &str, tailscale: Option<&str>| check::address(listen.parse().unwrap(), || tailscale.map(|ip| ip.parse().unwrap()));
     assert_eq!(Some("http://100.64.0.7:8630"), phone("0.0.0.0:8630", Some("100.64.0.7")).as_deref());
@@ -338,14 +360,23 @@ async fn only_the_token_opens_the_server_and_the_app_sees_each_change() {
         let response = client.get(format!("{}/v1/{path}", world.address)).bearer_auth(token).send().await.unwrap();
         assert_eq!(401, response.status().as_u16(), "{path}");
     }
-    let mut live = client.get(format!("{}/v1/live", world.address)).bearer_auth(TOKEN).send().await.unwrap();
+    // The phone and the desktop both listen, and both hear everything.
+    let listen = || async { client.get(format!("{}/v1/live", world.address)).bearer_auth(TOKEN).send().await.unwrap() };
+    let both = [listen().await, listen().await];
     world.model_says(json!({ "content": "Hello there" }));
     world.say("Hi").await;
-    let mut seen = String::new();
-    while !(seen.contains("event: typing\ndata: \"Hello there\"") && seen.contains("\"phase\":\"READY\"") && seen.contains("\"text\":\"Hello there\"")) {
-        let piece = tokio::time::timeout(Duration::from_secs(5), live.chunk()).await.expect("the app waits for news").unwrap().unwrap();
-        seen += &String::from_utf8_lossy(&piece);
+    for mut live in both {
+        let mut seen = String::new();
+        while !(seen.contains("event: typing\ndata: \"Hello there\"") && seen.contains("\"phase\":\"READY\"") && seen.contains("\"text\":\"Hello there\"")) {
+            let piece = tokio::time::timeout(Duration::from_secs(5), live.chunk()).await.expect("the app waits for news").unwrap().unwrap();
+            seen += &String::from_utf8_lossy(&piece);
+        }
     }
+    // The desktop reads what the phone set up.
+    let phone = Phone { codes: vec!["Kitchen".to_owned()], ..Phone::default() };
+    let at = format!("{}/v1/phone", world.address);
+    client.put(&at).bearer_auth(TOKEN).header("Content-Type", "application/json").body(serde_json::to_string(&phone).unwrap()).send().await.unwrap();
+    assert_eq!(phone, serde_json::from_str(&client.get(&at).bearer_auth(TOKEN).send().await.unwrap().text().await.unwrap()).unwrap());
     // The app can't speak for the model.
     let bad = client.post(format!("{}/v1/act", world.address)).bearer_auth(TOKEN).header("Content-Type", "application/json");
     assert_eq!(422, bad.body(r#"{"do":"replied","text":"x"}"#).send().await.unwrap().status().as_u16());
@@ -354,7 +385,10 @@ async fn only_the_token_opens_the_server_and_the_app_sees_each_change() {
 #[tokio::test]
 async fn a_task_runs_at_its_time_in_its_own_chat() {
     let mut world = World::new().await;
-    world.say("Hi").await;
+    let first = world.say("Hi").await.chat.id.clone();
+    // Thoughty gives the chat a name, and you can change it.
+    world.until("the chat has a name", |s| s.chats[0].title == "About Hi").await;
+    world.act(Act::RenameChat { id: first, name: " My day ".to_owned() }).await;
     let task = json!({ "id": "t1", "name": "Plan my day", "prompt": "What is late?", "at": "2026-01-01 07:00", "made": "2025-12-31T00:00" });
     let plans = json!({ "tasks": [task], "coming": [{ "text": "Drink water", "at": "2026-01-01T09:00" }] });
     std::fs::write(world.dir.path().join("data/plans.json"), plans.to_string()).unwrap();
@@ -364,10 +398,10 @@ async fn a_task_runs_at_its_time_in_its_own_chat() {
     let state = world.until("the task has run", |s| s.chats.iter().any(|c| c.kind == ChatKind::Task)).await;
     let find = |kind: ChatKind| state.chats.iter().find(|c| c.kind == kind).unwrap();
     let task = find(ChatKind::Task);
-    assert_eq!(("Plan my day", 1, "Look at the cards."), (task.title.as_str(), task.waiting, task.words.as_str()));
+    assert_eq!(("Plan my day", 1, "Look at the cards."), (task.title.split(',').next().unwrap(), task.waiting, task.words.as_str()));
     assert_eq!("Drink water", find(ChatKind::Scheduled).title);
     assert!(state.coming.is_empty() && state.tasks[0].last.is_some() && state.running == 0);
-    assert_eq!("Hi", state.chat.title(), "your own chat stays open");
+    assert_eq!("My day", state.chat.title(), "your own chat stays open");
 
     world.model_says(json!({ "content": "Nothing is late." }));
     assert_eq!(1, {
@@ -381,7 +415,7 @@ async fn a_task_runs_at_its_time_in_its_own_chat() {
     let card = state.chat.open_cards().next().unwrap().id;
     world.act(World::approve(&[card])).await;
     assert_eq!(format!("{NOTES}* Rest\n").as_bytes(), world.remote("home.org"));
-    assert!(state.chats.iter().any(|c| c.title == "Hi"));
+    assert!(state.chats.iter().any(|c| c.title == "My day"));
     assert!(world.post(Act::OpenChat { id: "../plans".to_owned() }).await.1.contains("gone"));
 }
 
@@ -443,7 +477,7 @@ async fn the_app_reaches_the_server_while_git_is_slow() {
     let (at, port) = (dir.path().display(), silent.local_addr().unwrap().port());
     let config = format!("data = '{at}/data'\ntokenFile = '{at}/token'\ngit.url = 'git://127.0.0.1:{port}/notes.git'\nthoughty.model = 'test'\n");
     let (address, runner) = start(&config).await;
-    let waits = tokio::spawn(async move { runner.act(Act::Say { text: "Hi".to_owned() }).await });
+    let waits = tokio::spawn(async move { runner.act(Act::Say { text: "Hi".to_owned(), about: Vec::new() }).await });
     _ = silent.accept().await.unwrap();
     let ask = reqwest::Client::new().get(format!("{address}/v1/state")).bearer_auth(TOKEN).timeout(Duration::from_secs(5));
     assert_eq!(200, ask.send().await.unwrap().status());

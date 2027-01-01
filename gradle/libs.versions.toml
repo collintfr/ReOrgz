@@ -11,6 +11,9 @@ materialIconsExtended = "1.7.8"
 cameraX = "1.6.2"
 zxing = "3.5.4"
 coroutines = "1.11.0"
+# The desktop app. Its Compose has the same classes as the one for Android.
+composeDesktop = "1.13.0"
+dbus = "5.2.2"
 okhttp = "5.3.2"
 okhttpDigest = "3.1.1"
 jgit = "5.13.5.202508271544-r"
@@ -34,6 +37,16 @@ jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
 mediapipe-tasks-vision = { module = "com.google.mediapipe:tasks-vision", version = "1.0.0" }
 mlkit-text-recognition = { module = "com.google.mlkit:text-recognition", version = "16.0.1" }
+compose-desktop = { module = "org.jetbrains.compose.desktop:desktop-jvm-linux-x64", version.ref = "composeDesktop" }
+compose-desktop-material3 = { module = "org.jetbrains.compose.material3:material3", version.ref = "composeDesktop" }
+compose-desktop-icons = { module = "org.jetbrains.compose.material:material-icons-extended", version = "1.7.3" }
+compose-desktop-lifecycle = { module = "org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycleRuntimeKtx" }
+compose-desktop-test = { module = "org.jetbrains.compose.ui:ui-test-junit4", version.ref = "composeDesktop" }
+filekit = { module = "io.github.vinceglb:filekit-dialogs", version = "0.17.1" }
+dbus = { module = "com.github.hypfvieh:dbus-java-core", version.ref = "dbus" }
+dbus-socket = { module = "com.github.hypfvieh:dbus-java-transport-native-unixsocket", version.ref = "dbus" }
+slf4j-nop = { module = "org.slf4j:slf4j-nop", version = "2.0.18" }
+kotlinx-coroutines-swing = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-swing", version.ref = "coroutines" }
 junit = { module = "junit:junit", version = "4.13.2" }
 androidx-test-runner = { module = "androidx.test:runner", version = "1.7.0" }
 androidx-test-uiautomator = { module = "androidx.test.uiautomator:uiautomator", version = "2.3.0" }
@@ -63,5 +76,6 @@ androidx-glance-material3 = { module = "androidx.glance:glance-material3", versi
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
+kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }

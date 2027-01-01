@@ -46,6 +46,12 @@ pub struct Span {
 }
 
 pattern!(LINK, r"\[\[[^\]\n]+\](?:\[[^\]\n]+\])?\]|(?-u:\b)https?://[^ \t\n\x0B\f\r>\])]+");
+/// The addresses of the links with brackets in `text`, such as "file:work.org::*Plan" for `[[file:work.org::*Plan][Plan]]`.
+pub fn links(text: &str) -> Vec<&str> {
+    let address = |m: regex::Match<'_>| m.as_str().strip_prefix("[[").and_then(|l| text.get(m.start() + 2..m.start() + 2 + l.find(']')?));
+    LINK.find_iter(text).filter_map(address).collect()
+}
+
 pattern!(DRAWER, r"\A{S}*:[a-zA-Z_0-9\-]+:(?:{S}{DOT}*)?\z");
 pattern!(BOX, r"\A{S}*(?:[-+*]|[0-9]+[.)]){S}+(\[[ xX\-]\])");
 pattern!(PLAN, r"(?-u:\b)(?:SCHEDULED|DEADLINE|CLOSED|CLOCK):");
@@ -295,8 +301,20 @@ const SETTINGS: [&str; 8] = [
     "#+BEGIN_QUOTE\n\n#+END_QUOTE",
     "#+BEGIN_EXAMPLE\n\n#+END_EXAMPLE",
 ];
-const KNOWN_PROPERTIES: [&str; 11] =
-    ["ID", "CREATED", "CATEGORY", "ARCHIVE", REPEAT_UNTIL, "ALARM_AT", "ALARM_LEAD", "ALARM_DISMISS", "ALARM_SOUND", "ALARM_SNOOZE", "ALARM_DAYS"];
+const KNOWN_PROPERTIES: [&str; 12] = [
+    "ID",
+    "CREATED",
+    "CATEGORY",
+    "ARCHIVE",
+    REPEAT_UNTIL,
+    "ALARM_AT",
+    "ALARM_LEAD",
+    "ALARM_DISMISS",
+    "ALARM_SOUND",
+    "ALARM_SNOOZE",
+    "ALARM_DAYS",
+    "ALARM_LOCK",
+];
 
 pattern!(OPEN_LINK, r"\[\[\*?([^\]\n]*)\z");
 pattern!(OPEN_DATE, r"([<\[])([a-zA-Z_0-9+\-]*){END}");

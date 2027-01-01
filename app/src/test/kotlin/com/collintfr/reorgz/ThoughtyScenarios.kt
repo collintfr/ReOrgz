@@ -2,6 +2,13 @@ package com.collintfr.reorgz
 
 import android.app.NotificationManager
 import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -24,6 +31,7 @@ class ThoughtyScenarios : Scenario() {
     private fun call(id: String, name: String, arguments: String, i: Int = 0) = """{"index":$i,"id":"$id","type":"function","function":{"name":"$name","arguments":${JsonPrimitive(arguments)}}}"""
     private fun add(id: String, i: Int, title: String) = call(id, "create_entry", """{"notebook":"home.org","title":"$title","state":"TODO"}""", i)
     private fun say(text: String) { type("Ask Thoughty", text); tapIcon("Send") }
+    private fun showsHand() = screen.onAllNodesWithContentDescription("Needs you", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     private fun notices() = shadowOf(context.getSystemService(NotificationManager::class.java)).allNotifications.map { shadowOf(it).contentText?.toString() }
 
     /** Starts the user's server, and opens the app with a connection to it. */
@@ -100,10 +108,9 @@ class ThoughtyScenarios : Scenario() {
 
     @Test
     fun `your server sorts your email, and you check its drafts and notes`() = atHome(hasMail = true) {
-        val result = { kind: String, more: String -> """{"email":1,"kind":"$kind","why":"The professor asks for Friday.",$more}""" }
-        // The draft can't be saved at first, so it waits for you. A draft that works needs no approval.
-        savesDrafts = false
-        says("""{"results":[${result("draft", "\"text\":\"Yes, on Friday.\"")}]}""")
+        // First comes the folder, and then what to do. Nothing happens before you approve it.
+        says("""{"folder":"Classes/History"}""")
+        says("""{"why":"The professor asks for Friday.","reply":"Yes, on Friday.","task":{"notebook":"home.org","title":"Hand in the essay"}}""")
         screen.runOnIdle { ui.root(Place.Services) }
         see("me@school.example")
         // Proton Mail Bridge starts, and then gets the old email.
@@ -124,25 +131,32 @@ class ThoughtyScenarios : Scenario() {
         see("Last check:")
         picture("email-setup")
         graph.timers.tell()
-        assertTrue(notices().any { it == "Your new email needs something from you." }, "${notices()}")
+        assertTrue(notices().any { it == "Prof. Kim: Essay" }, "${notices()}")
 
         screen.runOnIdle { ui.root(Place.Thoughty) }
         tapIcon("Past chats")
-        see("Email: School")
-        tap("1 thing waits for you")
-        see("New draft")
+        see("Needs you")
+        picture("chat-needs-you")
+        screen.onNodeWithText("Email, 1 to decide").performClick()
+        listOf("Move to Classes/History", "Mark as read", "Reply: Yes, on Friday.", "Task: Hand in the essay").forEach { see(it) }
         // The chat shows what the server did.
-        scrollTo("Looked in 2 places")
-        tap("Looked in 2 places")
-        see("Looked for new email")
-        see("Read Essay")
-        listOf("Prof. Kim, \"Essay\": The professor asks for Friday.", "Re: Essay", "To: Prof. Kim <kim@school.example>").forEach { see(it) }
+        scrollTo("Looked for new email")
+        tap("Details")
+        listOf("The professor asks for Friday.", "Can you hand in the essay on Friday?").forEach { see(it) }
+        tap("Reply: Yes, on Friday.")
         picture("email-draft")
         retype("Yes, on Friday.", "Yes, I hand it in on Friday.")
+        // The draft can't be saved at first. The task is done already, and the card keeps the rest.
+        savesDrafts = false
+        tap("Approve")
+        see("The mailbox is full")
+        until("The task isn't in the notes") { "Hand in the essay" in file("home.org") }
+        until("The card still has the task") { !sees("Task: Hand in the essay") && sees("Mark as read") }
         savesDrafts = true
         tap("Approve")
-        see("Saved in your drafts: To: Prof. Kim")
-        assertTrue("Yes, I hand it in on Friday." in drafts.single(), "$drafts")
+        see("Approved: Essay")
+        until("The server did nothing") { drafts.size == 2 && state.chat.openCards.isEmpty() }
+        assertTrue("Yes, I hand it in on Friday." in drafts.first() && "\"folder\":\"Classes/History\"" in drafts.last(), "$drafts")
 
         // You ask Thoughty to file the email. Your mailbox changes only after you approve it.
         val id = state.chat.messages.firstNotNullOf { Regex("\\[(m[0-9a-f]{8})]").find(it.text) }.groupValues[1]
@@ -150,14 +164,41 @@ class ThoughtyScenarios : Scenario() {
         says("", call("c", "change_mail", """{"emails":["$id"],"read":true,"folder":"Classes/History"}"""))
         says("Here it is.")
         say("File the email from Prof. Kim")
-        see("Change in School")
-        see("Move 1 email to Classes/History and mark it as read")
-        see("Prof. Kim: Essay")
+        listOf("Essay", "Move to Classes/History", "Mark as read").forEach { see(it) }
         picture("email-move")
-        assertEquals(1, drafts.size)
+        assertEquals(2, drafts.size)
         tap("Approve")
         see("Approved: Move 1 email to Classes/History")
-        assertTrue("\"folder\":\"Classes/History\"" in drafts.last(), "$drafts")
+        until("The email stays") { drafts.size == 3 }
+
+        // The people that you write to are your contacts. You make a note about one, and ask Thoughty about them.
+        tapIcon("Past chats")
+        tap("Contacts")
+        see("Ben")
+        picture("contacts")
+        // You let your server know the people in your phone too. Your server forgets them when you turn that off.
+        shadowOf(context as android.app.Application).grantPermissions(android.Manifest.permission.READ_CONTACTS)
+        org.robolectric.Robolectric.buildContentProvider(PhoneBook::class.java).create(android.provider.ContactsContract.AUTHORITY)
+        screen.onNode(isToggleable()).performClick()
+        see("Kai")
+        picture("contacts-phone")
+        screen.onNode(isToggleable()).performClick()
+        until("Kai is still there") { !sees("Kai") && sees("Ben") }
+        type("Search contacts", "kim")
+        until("The search found too much") { !sees("Ben") }
+        tap("Prof. Kim")
+        listOf("kim@school.example", "Recent email").forEach { see(it) }
+        screen.onNode(isToggleable()).performClick()
+        until("The switch stays off") { runBlocking { graph.thoughty.findContacts("kim") }.single().tells }
+        tap("Make a note")
+        until("No note about the contact") { ":EMAIL: kim@school.example" in file("contacts.org") }
+        until("The note doesn't open") { ui.here is Place.Note }
+        screen.runOnIdle { ui.back() }
+        see("Prof. Kim · contacts")
+        see("Essay")
+        picture("contact")
+        tapIcon("Ask Thoughty")
+        see("About: Prof. Kim")
     }
 
     @Test
@@ -192,9 +233,13 @@ class ThoughtyScenarios : Scenario() {
             see("Hi again.")
             tapIcon("Past chats")
             see("Today")
+            // You give the first chat a better name.
+            // The test can't open a dialog with a text field, so it sends the new name itself.
+            runBlocking { graph.thoughty.act(Act.RenameChat(state.chats.single { it.title == "Wake me at 7" }.id, "Weekday alarm")) }
+            see("Weekday alarm")
             picture("chat-list")
-            tap("Wake me at 7")
-            until("The first chat isn't open") { chatTitle(state.chat) == "Wake me at 7" && state.chats.size == 2 }
+            tap("Weekday alarm")
+            until("The first chat isn't open") { chatTitle(state.chat) == "Weekday alarm" && state.chats.size == 2 }
             see("Canceled: Wake up")
 
             // The first chat goes on, and "Try again" asks the same thing once more.
@@ -233,11 +278,25 @@ class ThoughtyScenarios : Scenario() {
         say("Plan my day each morning")
         see("New scheduled task")
         see("Here it is.")
+        // The chat on the screen sends no notification. Once you leave it, a new need does, and it goes when you decide.
+        assertTrue(notices().none { it == "1 suggestion waits for you." }, "${notices()}")
+        until("No raised hand") { showsHand() }
         picture("task-card")
         assertTrue(state.tasks.isEmpty())
         tap("Approve")
         until("The task isn't saved") { state.tasks.singleOrNull()?.name == "Morning plan" }
         repeat(2) { heard() }
+        screen.runOnIdle { ui.root(Place.Agenda) }
+        until("The chat is still open") { screen.waitForIdle(); graph.thoughty.watching == null }
+        says("", add("n", 0, "Buy milk"))
+        says("Look at the card.")
+        runBlocking { graph.thoughty.act(Act.Say("I need milk", emptyList())) }
+        until("No notification: ${notices()}") { "1 suggestion waits for you." in notices() }
+        until("No raised hand") { showsHand() }
+        runBlocking { graph.thoughty.act(Act.Reject(state.chat.openCards.single().id, "")) }
+        until("The notification stays") { "1 suggestion waits for you." !in notices() && !showsHand() }
+        repeat(2) { heard() }
+        screen.runOnIdle { ui.root(Place.Thoughty) }
 
         tapIcon("Past chats")
         tap("Scheduled tasks")
@@ -274,7 +333,7 @@ class ThoughtyScenarios : Scenario() {
     }
 
     @Test
-    fun `you approve part of a batch, Thoughty hears why you reject one, and one undo takes it all back`() = atHome {
+    fun `you decide on one card at a time, leave out a line, take one decision back, and Thoughty hears why you reject one`() = atHome {
         val changed = """{"id":${JsonPrimitive(EntryRef("home.org", listOf("Call"), 0).handle())},"title":"Call Ana","deadline":"${today.plusDays(2)} 10:00","body":"Ask about the trip.\nBring the keys.","tags":["family"]}"""
         says("Here are four tasks.", add("a", 0, "Buy paint"), add("b", 1, "Sell car"), call("c", "update_entry", changed, 2), add("d", 3, "Buy a boat"))
         says("Pick the ones you like.")
@@ -293,15 +352,78 @@ class ThoughtyScenarios : Scenario() {
         until("Thoughty didn't answer") { state.chat.phase == Phase.READY && model.requestCount >= 3 }
         repeat(2) { heard() }
         assertTrue("I need the car" in heard())
-        tapIcon("Buy a boat")
+        see("2 of 4")
+        tap("Approve")
+        see("Approved: Buy paint")
+        see("3 of 4")
+        tap("Undo")
+        see("2 of 4")
+        assertEquals(edited, file(), "You took it back before the server heard about it")
+        tap("Approve")
+        screen.onAllNodesWithText("Tags: ", substring = true).onFirst().performClick()
+        tap("Leave out")
+        see("You left this out")
         picture("thoughty-batch")
-        tap("Approve 2 changes")
+        tap("Approve")
+        see("4 of 4")
+        tap("Reject")
         until("The approved tasks aren't in the file") { "Buy paint" in file() && "Call Ana" in file() }
-        assertTrue("Sell car" !in file() && "Buy a boat" !in file())
+        assertTrue("Sell car" !in file() && "Buy a boat" !in file() && "family" !in file())
+        assertTrue(":phone:" in file(), "The line you left out changed the note: ${file()}")
         assertTrue(file().startsWith("* TODO One\n"))
         assertEquals(file(), git("show", "main:home.org"))
         until("A card is still open") { state.chat.openCards.isEmpty() }
-        tap("Undo")
-        until("Undo didn't take back the batch") { file() == edited }
+
+        // A question takes one of its answers, or your own words.
+        fun ask(id: String) = says("", call(id, "ask_user", """{"question":"Which trip do you mean?","choices":["Lisbon in May","Oslo in June"]}"""))
+        until("Thoughty isn't ready") { state.chat.phase == Phase.READY }
+        model.dispatcher = mockwebserver3.QueueDispatcher()
+        ask("q1")
+        ask("q2")
+        says("Two questions.")
+        say("Plan my trip")
+        // An answer during Thoughty's turn starts no new one, so wait for its end. Then each answer gets its own reply.
+        until("Thoughty still writes") { state.chat.phase == Phase.READY && state.chat.openCards.size == 2 && state.chat.messages.last().text == "Two questions." }
+        says("Oslo it is.")
+        tap("Oslo in June")
+        until("The answer isn't there") { state.chat.messages.any { "Oslo in June" in it.text } && state.chat.openCards.size == 1 }
+        see("Oslo it is.")
+        until("Thoughty still writes") { state.chat.phase == Phase.READY }
+        says("And Rome.")
+        type("Other: type your answer", "Rome in July")
+        tapIcon("Send answer")
+        see("And Rome.")
+        until("Your own words did not arrive") { state.chat.messages.any { "Rome in July" in it.text } && state.chat.openCards.isEmpty() }
+
+        // You ask about a note. Thoughty gets it in a new chat, and suggests a notebook with its first notes.
+        screen.runOnIdle { ui.root(Place.Outline("home.org")) }
+        screen.onAllNodesWithText("Buy paint").onFirst().performTouchInput { longClick() }
+        tapIcon("Ask Thoughty")
+        see("About: Buy paint")
+        until("No new chat") { state.chat.messages.isEmpty() }
+        picture("thoughty-about")
+        while (model.takeRequest(0, java.util.concurrent.TimeUnit.SECONDS) != null) Unit
+        says("", call("nb", "create_notebook", """{"name":"Paint job","entries":["* TODO Measure the walls","Colors"]}"""))
+        says("Here is a notebook for it.")
+        say("Make a plan for this")
+        see("New notebook with 2 notes")
+        assertTrue("about this entry" in heard())
+        see("About: Buy paint")
+        tap("Approve")
+        until("The new notebook isn't there") { "* TODO Measure the walls\n* Colors" in file("Paint job.org") }
+        assertEquals(file("Paint job.org"), git("show", "main:Paint job.org"))
     }
+}
+
+/** The phone's own contacts, with one person in them. */
+class PhoneBook : android.content.ContentProvider() {
+    override fun onCreate() = true
+    override fun query(uri: android.net.Uri, columns: Array<String>?, where: String?, values: Array<String>?, order: String?) = android.database.MatrixCursor(columns).apply {
+        addRow(arrayOf<Any>(1L, "Kai", values!![0], "kai@home.example"))
+        addRow(arrayOf<Any>(1L, "Kai", values[1], "+1 555 0199"))
+    }
+    override fun getType(uri: android.net.Uri) = null
+    override fun insert(uri: android.net.Uri, values: android.content.ContentValues?) = null
+    override fun delete(uri: android.net.Uri, where: String?, values: Array<String>?) = 0
+    override fun update(uri: android.net.Uri, new: android.content.ContentValues?, where: String?, values: Array<String>?) = 0
 }

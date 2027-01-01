@@ -3,6 +3,7 @@ use palette::Srgb;
 use palette::color_difference::Wcag21RelativeContrast;
 use rules::colors::*;
 use rules::notebook::{COLOR, ICON};
+use rules::thoughty::Action;
 use rules::thoughty::prose::{Block, blocks};
 
 use crate::make::each;
@@ -27,6 +28,8 @@ fn every_color_is_easy_to_read_on_dark_black_and_light_screens() {
     [TODO, OTHER_STATE, FRESH].into_iter().for_each(|s| reads(s, &[LATE_BACK, LATE_ROW]));
     [TODO, OTHER_STATE, DONE, FRESH].into_iter().for_each(|s| reads(s, &[SELECTED]));
     assert!(contrast(DELETE, ON_DELETE) >= 4.5 && contrast(ARCHIVE, ON_ARCHIVE) >= 4.5);
+    let signs = Action::signs();
+    assert_eq!(signs.iter().map(|s| &s.emoji).collect::<std::collections::HashSet<_>>().len(), signs.len(), "each action has its own sign");
     // A violet phone gets a Thoughty that still stands out.
     assert_eq!([0xD0BCFF, 0x6750A4, 0x4ADE80, 0x808080].map(thoughty_beside), [THOUGHTY_SPARE, THOUGHTY_SPARE, THOUGHTY, THOUGHTY]);
 }

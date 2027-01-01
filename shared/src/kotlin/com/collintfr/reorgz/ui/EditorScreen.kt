@@ -1,0 +1,144 @@
+package com.collintfr.reorgz.ui
+
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material3.Card
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import com.collintfr.orgzly.*
+import com.collintfr.reorgz.core.*
+import com.collintfr.reorgz.data.*
+import com.collintfr.reorgz.R
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
+
+fun ColorScheme.style(style: Style): SpanStyle = when (style) {
+    Style.STARS -> SpanStyle(outline)
+    Style.HEADING -> SpanStyle(onSurface, fontWeight = FontWeight.Bold)
+    Style.STATE_OPEN -> SpanStyle(error, fontWeight = FontWeight.Bold)
+    Style.STATE_DONE -> SpanStyle(primary, fontWeight = FontWeight.Bold)
+    Style.PRIORITY, Style.TAG -> SpanStyle(tertiary)
+    Style.DATE, Style.LINK -> SpanStyle(primary)
+    Style.KEYWORD, Style.BLOCK, Style.PROPERTY -> SpanStyle(secondary)
+    Style.BOLD -> SpanStyle(fontWeight = FontWeight.Bold)
+    Style.ITALIC -> SpanStyle(fontStyle = FontStyle.Italic)
+    Style.CODE -> SpanStyle(tertiary)
+    Style.COMMENT -> SpanStyle(outline)
+    Style.CHECKBOX -> SpanStyle(primary, fontWeight = FontWeight.Bold)
+}
+
+fun colored(text: String, keywords: Keywords, colors: ColorScheme) = AnnotatedString(text, highlight(text, keywords).map { AnnotatedString.Range(colors.style(it.style), it.start, it.end) })
+
+/** Edits org text directly, for a whole notebook or for one entry with everything under it. */
+@Composable
+fun EditorScreen(notebook: String, ref: EntryRef?) {
+    val ui = LocalUi.current
+    val books by ui.graph.notes.notebooks.collectAsState()
+    val loaded by ui.graph.notes.loaded.collectAsState()
+    if (!loaded) return Page(notebook) { }
+    fun current(): String? = ui.graph.notes.run { if (ref == null) notebook(notebook)?.doc?.text() else find(ref)?.let { it.notebook.doc.subtreeText(it.index) } }
+    val before = remember { current() } ?: return Page(notebook) { Text(stringResource(R.string.note_gone), Modifier.padding(it).padding(16.dp)) }
+    var value by remember { mutableStateOf(TextFieldValue(before)) }
+    var leaving by remember { mutableStateOf(false) }
+    val keywords = books.named(notebook)?.doc?.keywords() ?: defaultKeywords()
+    val colors = MaterialTheme.colorScheme
+    val changed = value.text != before
+    ui.graph.device.OnBack(changed) { leaving = true }
+
+    suspend fun keep(): Boolean {
+        val text = value.text.let { if (it.isEmpty() || it.endsWith("\n")) it else it + "\n" }
+        val saved = if (ref != null) ui.graph.actions.replaceText(ref, before, text) else ui.graph.notes.edit { all ->
+            val now = all.named(notebook)?.doc?.text().orEmpty()
+            // Another app may have changed the file while it was open here.
+            val merged = if (now == before) text else merge(before, text, now).takeIf { it.conflicts.isEmpty() }?.text
+            if (merged == null) emptyMap() else mapOf(notebook to Document.parse(merged))
+        }
+        if (saved) { ui.saved(Place.Outline(notebook)); ui.sayWithUndo(R.string.note_saved) } else ui.say(if (ref != null) R.string.editor_entry_problem else R.string.editor_conflict)
+        return saved
+    }
+    fun save() = ui.run { keep() }
+    SavesItself(changed) { keep() }
+    if (leaving) Ask(stringResource(R.string.leave_title), stringResource(R.string.leave_text), R.string.leave, { leaving = false }) { ui.back() }
+
+    val words = remember(books) {
+        Vocabulary(
+            keywords, (rankTags(books, ui.graph.settings.value.recentTags) + ORG.tags).distinct(),
+            listOf("REPEAT_UNTIL", ORG.alarmAt, ORG.alarmLead, ORG.alarmDismiss, ORG.alarmSound, ORG.alarmSnooze, ORG.alarmDays, ORG.alarmLock),
+            books.flatMap { n -> n.doc.entries().map { it.title } }, LocalDate.now(),
+        )
+    }
+    var warnings by remember { mutableStateOf(emptyList<Warning>()) }
+    LaunchedEffect(value.text) { delay(400); warnings = withContext(Dispatchers.Default) { checkText(value.text, keywords) } }
+    val paint = remember(colors, keywords) { VisualTransformation { t -> TransformedText(colored(t.text, keywords, colors), OffsetMapping.Identity) } }
+
+    Page(ref?.title?.let(::plain) ?: notebook, actions = { Press(Icons.Default.Save, R.string.save_note, enabled = changed) { save() } }) { space ->
+        Column(Modifier.fillMaxSize().padding(space).imePadding()) {
+            BasicTextField(
+                value, { value = it }, Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp), visualTransformation = paint, cursorBrush = SolidColor(colors.primary),
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.onSurface).mono(),
+            )
+            warnings.firstOrNull()?.let { w ->
+                Card(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) { Text(stringResource(R.string.line_problem, w.line + 1, stringResource(problemText(w.problem))), Modifier.padding(10.dp), Color.Unspecified, style = MaterialTheme.typography.bodySmall) }
+            }
+            val cursor = value.selection.start
+            val offers = if (value.selection.collapsed) remember(value.text, cursor, words) { suggest(value.text, cursor, words) } else emptyList()
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), Arrangement.spacedBy(6.dp)) {
+                fun insert(text: String, from: Int = cursor, to: Int = cursor) { value = TextFieldValue(value.text.replaceRange(from, to, text), TextRange(from + text.length)) }
+                offers.forEach { s -> SuggestionChip({ insert(s.text, s.start, s.end) }, { Text(s.label) }) }
+                if (offers.isEmpty()) {
+                    val line = if (cursor == 0 || value.text[cursor - 1] == '\n') "" else "\n"
+                    listOf(R.string.insert_heading to "* ", R.string.insert_task to "* TODO ", R.string.due_date to "DEADLINE: ", R.string.insert_checkbox to "- [ ] ")
+                        .forEach { (name, text) -> Offer(name) { insert(line + text) } }
+                    Offer(R.string.insert_date) { insert("<") }
+                    Offer(R.string.insert_link) { insert("[[") }
+                }
+            }
+        }
+    }
+}
+
+private fun problemText(p: Problem): Int = when (p) {
+    Problem.BAD_DATE -> R.string.problem_date
+    Problem.OPEN_DRAWER -> R.string.problem_drawer
+    Problem.OPEN_BLOCK -> R.string.problem_block
+    Problem.DATES_NOT_UNDER_HEADING -> R.string.problem_dates_place
+    Problem.PROPERTIES_NOT_UNDER_HEADING -> R.string.problem_properties_place
+    Problem.LEVEL_SKIPPED -> R.string.problem_level
+    Problem.END_WITHOUT_REPEAT -> R.string.problem_end
+}

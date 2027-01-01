@@ -9,6 +9,7 @@ use regex::Captures;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
+use super::About;
 use super::tools::{self, LOOK, TOOLS};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, strum::Display)]
@@ -48,11 +49,14 @@ pub struct Message {
     /// The first message of a turn. Long chats get cut only here.
     #[serde(default)]
     pub starts: bool,
+    /// What the user asked about, for the screen. The model gets it in a hidden message.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub about: Vec<About>,
 }
 
 impl Message {
     pub fn new(role: Role, text: impl Into<String>) -> Message {
-        Message { role, text: text.into(), calls: Vec::new(), call_id: None, hidden: false, reasoning: String::new(), starts: false }
+        Message { role, text: text.into(), calls: Vec::new(), call_id: None, hidden: false, reasoning: String::new(), starts: false, about: Vec::new() }
     }
 
     pub fn hidden(text: impl Into<String>) -> Message {
@@ -92,15 +96,21 @@ pub struct Tools {
     pub native: bool,
     /// Only the tools that look something up, and none that suggest or send anything.
     pub only_look: bool,
+    /// No tools at all, for a short question.
+    pub none: bool,
 }
 
 impl Tools {
     pub fn of(native: bool) -> Tools {
-        Tools { native, only_look: false }
+        Tools { native, only_look: false, none: false }
     }
 
     pub fn look(native: bool) -> Tools {
-        Tools { native, only_look: true }
+        Tools { only_look: true, ..Tools::of(native) }
+    }
+
+    pub fn none() -> Tools {
+        Tools { none: true, ..Tools::of(true) }
     }
 
     fn all(self) -> impl Iterator<Item = &'static tools::Tool> {
@@ -122,7 +132,7 @@ pub fn request(model: &str, system: &str, messages: &[Message], tools: Tools, st
     let system = if native_tools { system.to_owned() } else { format!("{system}\n\n{}", text_tool_guide(tools)) };
     let first = json!({ "role": "system", "content": system });
     body.insert("messages".to_owned(), std::iter::once(first).chain(messages.iter().map(|m| message(m, native_tools))).collect());
-    if native_tools {
+    if native_tools && !tools.none {
         let tool = |t: &super::tools::Tool| json!({ "type": "function", "function": { "name": t.name, "description": t.about, "parameters": t.schema() } });
         body.insert("tools".to_owned(), tools.all().map(tool).collect());
     }

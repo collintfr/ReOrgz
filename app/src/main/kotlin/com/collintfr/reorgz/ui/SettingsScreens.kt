@@ -43,7 +43,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.collintfr.reorgz.camera.CodeReader
 import com.collintfr.reorgz.R
-import com.collintfr.reorgz.alarm.Notifications
 import com.collintfr.reorgz.data.AppSettings
 import com.collintfr.reorgz.data.Secrets
 import com.collintfr.reorgz.data.ThemeMode
@@ -77,13 +76,9 @@ fun FolderChoice() {
 fun FolderScreen() = ColumnPage(stringResource(R.string.notebooks_folder)) { FolderChoice() }
 
 @Composable
-private fun Link(title: Int, about: String, onClick: () -> Unit) = ListItem({ Text(stringResource(title)) }, Modifier.clickable(onClick = onClick), supportingContent = { Text(about) })
-
-@Composable
 fun SettingsScreen() {
     val ui = LocalUi.current
     val s by ui.graph.settings.flow.collectAsState()
-    fun change(block: (AppSettings) -> AppSettings) { ui.graph.settings.update(block) }
     ColumnPage(stringResource(R.string.settings)) {
         PhoneChecks()
         Link(R.string.sync, stringResource(R.string.sync_about)) { ui.go(Place.Sync) }
@@ -93,29 +88,13 @@ fun SettingsScreen() {
         Link(R.string.thoughty, stringResource(R.string.thoughty_about)) { ui.go(Place.ThoughtySetup) }
         if (s.server.isNotBlank()) Link(R.string.services, stringResource(R.string.services_about)) { ui.go(Place.Services) }
         Link(R.string.notebooks_folder, ui.graph.folder?.path?.path ?: stringResource(R.string.folder_about)) { ui.go(Place.PickFolder) }
-        val updates by ui.graph.updater.state.collectAsState()
-        Link(R.string.updates, ui.graph.updater.newer(updates)?.let { stringResource(R.string.update_ready, it.version) } ?: stringResource(R.string.version_now, ui.graph.updater.current)) { ui.go(Place.Updates) }
+        val updates by ui.phone.updater.state.collectAsState()
+        Link(R.string.updates, ui.phone.updater.newer(updates)?.let { stringResource(R.string.update_ready, it.version) } ?: stringResource(R.string.version_now, ui.phone.updater.current)) { ui.go(Place.Updates) }
         Link(R.string.setup_again, stringResource(R.string.setup_about)) { ui.go(Place.Setup) }
 
-        Heading(R.string.look)
-        Chips {
-            listOf(ThemeMode.SYSTEM to R.string.theme_system, ThemeMode.LIGHT to R.string.theme_light, ThemeMode.DARK to R.string.theme_dark).forEach { (t, name) -> Choice(s.theme == t, name) { change { it.copy(theme = t) } } }
-        }
-        Toggle(R.string.phone_colors, s.phoneColors, R.string.phone_colors_hint) { v -> change { it.copy(phoneColors = v) } }
-        Toggle(R.string.pure_black, s.pureBlack, R.string.pure_black_hint) { v -> change { it.copy(pureBlack = v) } }
-
-        Heading(R.string.agenda)
-        Stepper(s.agendaDays, 1..60, pluralStringResource(R.plurals.days, s.agendaDays, s.agendaDays)) { v -> change { it.copy(agendaDays = v) } }
-        Label(R.string.coming_up)
-        Hint(R.string.coming_hint)
-        Stepper(s.comingDays, 0..90, if (s.comingDays == 0) stringResource(R.string.off) else pluralStringResource(R.plurals.days, s.comingDays, s.comingDays)) { v -> change { it.copy(comingDays = v) } }
-        Toggle(R.string.show_text, s.showText, R.string.show_text_hint) { v -> change { it.copy(showText = v) } }
-        Toggle(R.string.week_monday, s.weekStartsMonday) { v -> change { it.copy(weekStartsMonday = v) } }
-
-        Heading(R.string.new_notes)
-        var inbox by remember { mutableStateOf(s.inbox) }
-        Field(R.string.inbox, inbox, R.string.inbox_hint) { v -> inbox = v; NoteActions.fileName(v)?.let { n -> change { it.copy(inbox = n) } } }
-        Hint(stringResource(R.string.about_app, ui.graph.updater.current), Modifier.padding(top = 24.dp))
+        LookSettings()
+        PageSettings()
+        Hint(stringResource(R.string.about_app, ui.phone.updater.current), Modifier.padding(top = 24.dp))
     }
 }
 
@@ -166,7 +145,7 @@ fun ReminderScreen() {
         "summary" -> TimeDialog(s.summary ?: LocalTime.of(8, 0), { picking = "" }) { t -> change { it.copy(summary = t) } }
     }
     if (adding) RuleSheet({ adding = false }) { r -> change { it.copy(rules = it.rules + r) }; adding = false }
-    fun time(at: LocalTime) = Notifications.clock(LocalDate.now().atTime(at))
+    fun time(at: LocalTime) = clock(LocalDate.now().atTime(at))
     ColumnPage(stringResource(R.string.reminders_and_alarms)) {
         Heading(R.string.remind_about)
         Toggle(R.string.remind_start, s.remindScheduled) { v -> change { it.copy(remindScheduled = v) } }
@@ -192,6 +171,7 @@ fun ReminderScreen() {
         s.summary?.let { at -> Offer(time(at)) { picking = "summary" } }
 
         Heading(R.string.alarms)
+        Toggle(R.string.early_notice, s.earlyNotice, R.string.early_notice_hint) { v -> change { it.copy(earlyNotice = v) } }
         Label(R.string.sound)
         SoundPicker(s.sound) { v -> change { it.copy(sound = v) } }
         Label(R.string.snooze)
@@ -217,157 +197,6 @@ private fun RuleSheet(onClose: () -> Unit, onSave: (NotifyRule) -> Unit) {
         StylePicker(style) { style = it }
         LeadPicker(lead) { lead = it }
         WideButton(R.string.save_rule, name.isNotBlank()) { onSave(NotifyRule(if (byTag) name else "", if (byTag) "" else name, style, lead)) }
-    }
-}
-
-@Composable
-fun ThoughtySetupScreen() = ColumnPage(stringResource(R.string.thoughty_settings)) { ThoughtyParts(all = true) }
-
-/** How Thoughty works. The server keeps this. What sets up the model is only in the server's own settings. */
-@Composable
-fun ThoughtyWorkScreen() {
-    val ui = LocalUi.current
-    val link by ui.graph.thoughty.data.collectAsState()
-    val books by ui.graph.notes.notebooks.collectAsState()
-    val now = link.state.settings
-    var draft by remember { mutableStateOf<ThoughtySettings?>(null) }
-    var saving by remember { mutableStateOf(false) }
-    val usual = remember { defaultThoughty() }
-    fun clock(hour: Int) = Notifications.clock(LocalDate.now().atTime(hour, 0))
-    ColumnPage(stringResource(R.string.behavior)) {
-        val s = draft ?: now ?: return@ColumnPage
-        fun change(next: ThoughtySettings) { draft = next }
-        Field(R.string.instructions, s.instructions, R.string.instructions_hint, lines = 4) { change(s.copy(instructions = it)) }
-        if (s.instructions != usual.instructions) TextButton({ change(s.copy(instructions = usual.instructions)) }) { Text(stringResource(R.string.use_default_text)) }
-
-        Heading(R.string.hidden_notebooks)
-        Hint(R.string.hidden_hint)
-        // A hidden notebook that isn't on this phone shows too, so that you can see and change it.
-        val names = books.filterNot { it.isArchive() }.map { it.name }
-        Chips {
-            (names + (s.hiddenNotebooks - names.toSet())).forEach { n ->
-                val isHidden = n in s.hiddenNotebooks
-                Choice(isHidden, n.removeSuffix(".org")) { change(s.copy(hiddenNotebooks = if (isHidden) s.hiddenNotebooks - n else s.hiddenNotebooks + n)) }
-            }
-        }
-
-        Heading(R.string.reviews)
-        Hint(R.string.reviews_hint)
-        Stepper(s.reviewEveryDays, 0..30, if (s.reviewEveryDays == 0) stringResource(R.string.reviews_off) else stringResource(R.string.every_n, unitName(TimeUnit.DAY, s.reviewEveryDays))) { change(s.copy(reviewEveryDays = it)) }
-        if (s.reviewEveryDays > 0) {
-            Stepper(s.reviewHour, 0..23, stringResource(R.string.at_time, clock(s.reviewHour))) { change(s.copy(reviewHour = it)) }
-            Field(R.string.review_text, s.reviewPrompt, lines = 4) { change(s.copy(reviewPrompt = it)) }
-            if (s.reviewPrompt != usual.reviewPrompt) TextButton({ change(s.copy(reviewPrompt = usual.reviewPrompt)) }) { Text(stringResource(R.string.use_default_text)) }
-        }
-
-        Heading(R.string.thoughty_reminders)
-        Hint(R.string.thoughty_reminders_hint)
-        Stepper(s.remindersPerDay, 0..20, stringResource(R.string.per_day, s.remindersPerDay)) { change(s.copy(remindersPerDay = it)) }
-        Label(R.string.quiet_hours)
-        Stepper(s.quietFromHour, 0..23, stringResource(R.string.from_time, clock(s.quietFromHour))) { change(s.copy(quietFromHour = it)) }
-        Stepper(s.quietToHour, 0..23, stringResource(R.string.to_time, clock(s.quietToHour))) { change(s.copy(quietToHour = it)) }
-
-        if (link.state.mail.isNotEmpty()) {
-            Heading(R.string.new_email)
-            Stepper(s.mailEveryMinutes, 0..1440, if (s.mailEveryMinutes == 0) stringResource(R.string.mail_never) else stringResource(R.string.mail_every, stringResource(R.string.minutes, s.mailEveryMinutes)), 15) { change(s.copy(mailEveryMinutes = it)) }
-        }
-
-        Heading(R.string.limits)
-        Hint(R.string.steps_hint)
-        Stepper(s.maxSteps, 1..100, pluralStringResource(R.plurals.steps, s.maxSteps, s.maxSteps)) { change(s.copy(maxSteps = it)) }
-
-        // The room below keeps a message from covering the button.
-        Button({
-            saving = true
-            ui.run {
-                try { ui.ask { ui.graph.thoughty.act(Act.ChangeSettings(s)); if (draft == s) draft = null; ui.say(R.string.settings_saved) } } finally { saving = false }
-            }
-        }, Modifier.padding(top = 20.dp, bottom = 72.dp), enabled = !saving && draft != null && draft != now) { Text(stringResource(R.string.save_settings)) }
-    }
-}
-
-/** A key that many services at home don't need. */
-@Composable
-private fun OptionalKey(name: String) {
-    val ui = LocalUi.current
-    var key by remember { mutableStateOf("") }
-    var saved by remember { mutableStateOf(ui.graph.secrets.has(name)) }
-    Field(R.string.optional_key, key, if (saved) R.string.keep_secret else R.string.key_optional, secret = true) { key = it }
-    if (key.isNotBlank()) OutlinedButton({ ui.graph.secrets[name] = key.trim(); key = ""; saved = true; ui.say(R.string.key_saved) }) { Text(stringResource(R.string.save_key)) }
-    else if (saved) OutlinedButton({ ui.graph.secrets[name] = ""; saved = false }) { Text(stringResource(R.string.remove_key)) }
-}
-
-/** The link to the user's own server, which runs Thoughty. */
-@Composable
-fun ColumnScope.ThoughtyParts(all: Boolean) {
-    val ui = LocalUi.current
-    val settings by ui.graph.settings.flow.collectAsState()
-    val problem by ui.graph.thoughty.problem.collectAsState()
-    val link by ui.graph.thoughty.data.collectAsState()
-    var address by remember { mutableStateOf("") }
-    var token by remember { mutableStateOf("") }
-    var trouble by remember { mutableStateOf("") }
-    var working by remember { mutableStateOf(false) }
-    var leaving by remember { mutableStateOf(false) }
-    if (leaving) Ask(stringResource(R.string.disconnect_title), stringResource(R.string.disconnect_text), R.string.disconnect, { leaving = false }) { ui.graph.thoughty.disconnect() }
-    Hint(R.string.thoughty_setup_about)
-    Heading(R.string.your_server)
-    if (settings.server.isNotBlank()) {
-        Text(settings.server, style = MaterialTheme.typography.titleMedium)
-        val words = problem?.let { ui.graph.explain(it) }
-        if (words == null) Hint(R.string.server_connected) else Trouble(words)
-        OutlinedButton({ leaving = true }) { Text(stringResource(R.string.disconnect)) }
-        if (link.state.settings != null) {
-            Heading(R.string.behavior)
-            Hint(R.string.behavior_hint)
-            OutlinedButton({ ui.go(Place.ThoughtyWork) }) { Text(stringResource(R.string.change_behavior)) }
-        }
-    } else {
-        Hint(R.string.server_scan_hint)
-        Button({ ui.go(Place.ScanServer) }) { Text(stringResource(R.string.scan_server)) }
-        Hint(R.string.server_type_hint)
-        Field(R.string.address, address, R.string.server_address_hint) { address = it.trim() }
-        Field(R.string.token, token, secret = true) { token = it.trim() }
-        OutlinedButton({
-            working = true; trouble = ""
-            ui.run {
-                try { ui.ask({ trouble = it }) { ui.graph.thoughty.connect(Pairing(address, token)); ui.say(R.string.server_connected) } } finally { working = false }
-            }
-        }, enabled = !working && address.isNotBlank() && token.isNotBlank()) { Text(stringResource(R.string.connect)) }
-        if (trouble.isNotEmpty()) Trouble(trouble)
-    }
-    if (!settings.git.on) {
-        Heading(R.string.server_needs_git)
-        Hint(R.string.server_needs_git_hint)
-        OutlinedButton({
-            working = true
-            ui.run {
-                val isDone = settings.server.isNotBlank() && ui.ask { ui.graph.thoughty.setUpGit() } == true
-                working = false
-                if (!isDone) ui.go(Place.GitSetup)
-            }
-        }, enabled = !working) { Text(stringResource(R.string.set_up_git)) }
-    }
-    val old = remember(settings.thoughty) { oldSettings(settings.thoughty) }
-    if (old.isNotEmpty()) {
-        Heading(R.string.old_settings)
-        Hint(R.string.old_settings_hint)
-        Text(old, style = MaterialTheme.typography.bodySmall.mono())
-        Row2 {
-            OutlinedButton({ copy(ui, old) }) { Text(stringResource(R.string.copy)) }
-            TextButton({ ui.graph.settings.update { it.copy(thoughty = defaultThoughty().copy(voiceUrl = it.thoughty.voiceUrl, voiceModel = it.thoughty.voiceModel)) } }) { Text(stringResource(R.string.old_settings_forget)) }
-        }
-    }
-    if (all) {
-        val s = settings.thoughty
-        fun change(next: ThoughtySettings) { ui.graph.settings.update { it.copy(thoughty = next) } }
-        Heading(R.string.voice_notes)
-        Hint(R.string.voice_hint)
-        Field(R.string.voice_address, s.voiceUrl) { change(s.copy(voiceUrl = it.trim())) }
-        if (s.voiceUrl.isNotBlank()) {
-            Field(R.string.model, s.voiceModel) { change(s.copy(voiceModel = it.trim())) }
-            OptionalKey(Secrets.VOICE)
-        }
     }
 }
 
@@ -402,7 +231,7 @@ fun ScanServerScreen() {
 @Composable
 fun StopWaysScreen() {
     val ui = LocalUi.current
-    val data by ui.graph.alarms.flow.collectAsState()
+    val data by ui.phone.alarms.flow.collectAsState()
     ColumnPage(stringResource(R.string.stop_ways)) {
         Hint(R.string.stop_ways_hint)
         val settings by ui.graph.settings.flow.collectAsState()
@@ -416,10 +245,10 @@ fun StopWaysScreen() {
         Toggle(R.string.stop_reason, ways.reason) { change(ways.copy(reason = it)) }
         if (ways.reason) Stepper(ways.reasonWords, 30..500, pluralStringResource(R.plurals.words, ways.reasonWords, ways.reasonWords), 10) { change(ways.copy(reasonWords = it)) }
         Heading(R.string.codes)
-        data.codes.forEach { c -> SavedRow(c.name, c.value, lines = 1) { ui.graph.alarms.deleteCode(c.name) } }
+        data.codes.forEach { c -> SavedRow(c.name, c.value, lines = 1) { ui.phone.alarms.deleteCode(c.name) } }
         OutlinedButton({ ui.go(Place.Learn(code = true)) }) { Text(stringResource(R.string.add_code)) }
         Heading(R.string.items)
-        data.items.forEach { i -> SavedRow(i.name, i.words.joinToString(" "), lines = 1) { ui.graph.alarms.deleteItem(i.name) } }
+        data.items.forEach { i -> SavedRow(i.name, i.words.joinToString(" "), lines = 1) { ui.phone.alarms.deleteItem(i.name) } }
         OutlinedButton({ ui.go(Place.Learn(code = false)) }) { Text(stringResource(R.string.add_item)) }
     }
 }

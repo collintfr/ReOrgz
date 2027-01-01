@@ -30,13 +30,13 @@ class LiveThoughtyTest : Scenario() {
 
     private fun say(text: String) = runBlocking {
         withTimeout(240_000) {
-            graph.thoughty.act(Act.Say(text))
+            graph.thoughty.act(Act.Say(text, emptyList()))
             while (chat.phase == Phase.THINKING) { delay(1000); graph.thoughty.refresh() }
         }
         check(chat.phase == Phase.READY) { "no answer: ${chat.error}" }
     }
 
-    private fun approveAll() = act(Act.Approve(chat.openCards.filter { it.question == null }.map { Approval(it.id, null) }, emptyList()))
+    private fun approveAll() = act(Act.Approve(chat.openCards.filter { it.question == null }.map { Approval(it.id, null, emptyList(), null) }, emptyList()))
 
     /** One request, and what the notes or the answer must hold after you approve every card. */
     private class Task(val name: String, val says: List<String>, val extra: String = "", val check: (files: String, answer: String) -> Boolean)

@@ -5,9 +5,12 @@ use std::fmt::Write;
 use std::sync::LazyLock;
 
 use itertools::Itertools;
+use orgzly::document::stem;
+use orgzly::editing::links;
 use orgzly::entry::clean_tag;
-use orgzly::text::{byte_at, eq_ignore_case, is_blank, one_line, pattern, trim, upper, utf16_len};
-use orgzly::{Date, DateTime, Document, Entry, Heading, Plan, Query, Time};
+use orgzly::text::{byte_at, eq_ignore_case, is_blank, one_line, pattern, shorten, trim, upper, utf16_len};
+use orgzly::{Date, DateTime, Document, Entry, Heading, Plan, Query, Time, Timestamp};
+use regex::RegexBuilder;
 use serde_json::{Map, Value, json};
 
 use super::agent::stamp;
@@ -16,15 +19,21 @@ use super::guide::{self, REMINDERS, SOUNDS, STOPS, Setup, TOPICS, reminder_names
 use super::ids::{IdBook, bare, hash};
 use super::mail::{Draft, Email, MailChange};
 use super::tasks::{ScheduledTask, TaskChange};
-use super::when;
 use super::wire::{ToolCall, object, text};
+use super::{when, zones};
 use crate::agenda::{self, AgendaDay, Scope};
-use crate::alarms::{self, ALARM, ALARM_AT, ALARM_DAYS, ALARM_DISMISS, ALARM_LEAD, ALARM_OFF, ALARM_SNOOZE, ALARM_SOUND, DAYS, StopMethod, TAGS};
-use crate::notebook::{self, ARCHIVE_ENDING, EntryRef, Found, Notebook, current, find};
+use crate::alarms::{
+    self, ALARM, ALARM_AT, ALARM_DAYS, ALARM_DISMISS, ALARM_LEAD, ALARM_LOCK, ALARM_OFF, ALARM_SKIP, ALARM_SNOOZE, ALARM_SOUND, DAYS, NotifyStyle, StopMethod,
+    TAGS,
+};
+use crate::links::{self, LinkTarget};
+use crate::notebook::{self, ALWAYS, ARCHIVE_ENDING, BRAIN, EntryRef, Found, Notebook, brain_place, current, find};
 use crate::objects;
 
 const MAX_RESULT: usize = 12_000;
 const MAX_RELATED: usize = 6;
+/// The characters that grep shows of one line.
+const MOST_LINE: usize = 200;
 const WHEN: &str =
     "A date such as '2026-12-24' or '2026-12-24 10:00', or a time from now such as 'in 5 min' or 'in 2h'. Add a repeat with ' +1w', ' ++1m' or ' .+3d'. ";
 
@@ -97,6 +106,8 @@ fn fields() -> Vec<Param> {
         ),
         param("alarm_sound", format!("One of: {sounds}.")),
         param("alarm_snooze", "Minutes to snooze, from 0 to 120. 0 turns snooze off.").of("integer"),
+        param("alarm_lock", "How long before it rings the user can no longer skip or change the alarm, such as '3h'. Use an empty string for no lock."),
+        param("alarm_skip", "Use 'next' to skip only the next ring. Use an empty string to ring again at the times that were skipped."),
         param("alarm_at", "Which date rings: deadline, scheduled, event or all."),
     ]
 }
@@ -131,11 +142,38 @@ pub static TOOLS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
             vec![param("query", "The search.").required(), param("archives", "true to look in the archives too, for finished and older notes.").of("boolean")],
         ),
         tool(
+            "grep",
+            "Find the lines that hold an exact text or fit a regular expression. It looks at everything in the files, also at tags, dates and properties. Use it if search is too loose.",
+            vec![
+                param("pattern", "The text, or a regular expression such as 'invoice [0-9]+'. Small and capital letters are the same. For only the exact ones, start with (?-i).").required(),
+                param("notebook", "Only this notebook or archive."),
+                param("archives", "true to look in the archives too.").of("boolean"),
+            ],
+        ),
+        tool("links_to", "Find the entries that link to an entry.", vec![param("id", "The entry id.").required()]),
+        tool(
+            "note_history",
+            "Show older versions of an entry, newest first, with the time of each change. Use it if the user asks what an entry said before, or when it changed.",
+            vec![param("id", "The entry id.").required(), param("before", "Only versions from before this day, such as '2026-12-24'.")],
+        ),
+        tool(
             "agenda",
             "List tasks and events by day. Late tasks appear on today.",
             vec![
                 param("from", "The first day, such as '2026-12-24'. The default is today."),
                 param("days", "How many days, from 1 to 60. The default is 7.").of("integer"),
+            ],
+        ),
+        tool(
+            "convert_time",
+            "Convert a time from one time zone to another.",
+            vec![
+                param(
+                    "time",
+                    "The date and time with its zone, such as '2026-12-24 15:00 GMT' or '2026-12-24 15:00 Asia/Tokyo'. Without a zone, it's the user's own.",
+                )
+                .required(),
+                param("to", "The time zone that you want. The default is the user's own."),
             ],
         ),
         tool(
@@ -148,12 +186,14 @@ pub static TOOLS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
             "Find emails in the user's mailboxes, newest first. Each one says whether the user has read it. For older email, give dates. You don't need words then.",
             vec![
                 param("query", "Words in the email, or a sender. Leave it out for all emails."),
+                param("person", "Only emails from or to this address, such as ana@example.com."),
                 param("from_date", "Only emails from this day on, such as 2026-03-01."),
                 param("to_date", "Only emails up to this day, and on it."),
                 param("account", "Only this account."),
                 param("unread", "true for only the emails that the user hasn't read.").of("boolean"),
             ],
         ),
+        tool("find_contact", "Find people that the user knows: their addresses, phone numbers, and the note about them.", vec![param("query", "A name, an address or a number.").required()]),
         tool("read_mail", "Show one email.", vec![param("id", "The email's id, such as m1a2b3c4d.").required()]),
         tool(
             "draft_mail",
@@ -169,7 +209,7 @@ pub static TOOLS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
         tool("mail_folders", "List the folders in the user's mailboxes.", vec![param("account", "Only this account.")]),
         tool(
             "change_mail",
-            "Suggest to mark emails as read or unread, or to move them to a folder. The user approves or rejects it. Put emails with the same change in one call. You can't delete email.",
+            "Suggest to mark emails as read or unread, or to move them to a folder. The user approves or rejects it. Put emails with the same change in one call. The folder Trash suggests that they go away, and Archive keeps them out of sight.",
             vec![
                 param("emails", "The ids of the emails, from find_mail.").required().of("array"),
                 param("read", "true to mark them as read, false for unread.").of("boolean"),
@@ -177,6 +217,18 @@ pub static TOOLS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
                     "folder",
                     "The folder to move them to. Look at mail_folders first. A new name makes a new folder, and a slash puts it inside another one.",
                 ),
+            ],
+        ),
+        tool(
+            "create_notebook",
+            "Suggest a new notebook. The user approves or rejects it. Put its first entries in the same call, because create_entry can't use the notebook until the user approves it.",
+            vec![
+                param("name", "Its name, such as Garden. A slash puts it in a folder: Work/Garden.").required(),
+                param(
+                    "entries",
+                    "Its first entries. Each is a title, or org text such as '* TODO Buy seeds\nDEADLINE: <2026-12-24>\nTomatoes and beans'. Use '**' for an entry under the one before it.",
+                )
+                .of("array"),
             ],
         ),
         tool("create_entry", "Suggest a new entry. The user approves or rejects it.", create),
@@ -326,16 +378,29 @@ pub struct Context<'a> {
     pub outside: &'a BTreeMap<String, String>,
 }
 
-/// The tools that need the network. The server runs them first, and puts each answer in [`super::Reply::outside`].
-pub const OUTSIDE: [&str; 4] = ["sync_calendars", "find_mail", "read_mail", "mail_folders"];
+/// The tools that need the network or Git. The server runs them first, and puts each answer in [`super::Reply::outside`].
+pub const OUTSIDE: [&str; 6] = ["sync_calendars", "find_contact", "find_mail", "read_mail", "mail_folders", "note_history"];
 
 /// The tools that Thoughty has while it sorts email. They only read.
-pub const LOOK: [&str; 7] = ["list_notebooks", "read_notebook", "read_entry", "search", "agenda", "find_mail", "read_mail"];
+pub const LOOK: [&str; 12] = [
+    "list_notebooks",
+    "read_notebook",
+    "read_entry",
+    "search",
+    "grep",
+    "links_to",
+    "note_history",
+    "agenda",
+    "convert_time",
+    "find_contact",
+    "find_mail",
+    "read_mail",
+];
 
 /// Runs a tool.
 pub fn run<'a>(call: &ToolCall, context: &Context<'a>, ids: &mut IdBook<'a>) -> ToolResult {
     let result = match object(&call.arguments) {
-        // The server did this one already, because it needs the network.
+        // The server did this one already, because it needs the network or Git.
         Some(_) if OUTSIDE.contains(&call.name.as_str()) => {
             Ok(ToolResult::Info(context.outside.get(&call.id).cloned().unwrap_or_else(|| "Error: this didn't work. Try again.".to_owned())))
         }
@@ -365,12 +430,12 @@ impl<'a> Context<'a> {
             "find_alarm_stop" => ToolResult::Info(find_stops(&arg("query"), self.setup)),
             "list_notebooks" => ToolResult::Info(self.list_notebooks()),
             "read_notebook" => ToolResult::Info(self.read_notebook(self.notebook(a)?, a.number("skip").unwrap_or(0), ids)),
-            "read_entry" => {
-                let f = entry(ids, "id")?;
-                let children = f.notebook.doc.subtree(f.index).skip(1).map(|index| line(ids, Found { index, ..f }, true)).join("\n");
-                let below = if children.is_empty() { children } else { format!("\nEntries under it:\n{children}") };
-                ToolResult::Info(short(format!("Notebook: {}\n{}{below}", f.notebook.name, f.entry().raw())))
+            "read_entry" => ToolResult::Info(show(entry(ids, "id")?, ids)),
+            "grep" => {
+                let only = if a.filled("notebook").is_some() { Some(self.notebook(a)?) } else { None };
+                ToolResult::Info(self.grep(&arg("pattern"), only, eq_ignore_case(&arg("archives"), "true"), ids))
             }
+            "links_to" => ToolResult::Info(self.links_to(entry(ids, "id")?, ids)),
             "search" => ToolResult::Info(self.search(&arg("query"), eq_ignore_case(&arg("archives"), "true"), ids)),
             "agenda" => {
                 let from = match a.filled("from") {
@@ -380,6 +445,7 @@ impl<'a> Context<'a> {
                 let days = a.number("days").unwrap_or(7).clamp(1, 60) as usize;
                 ToolResult::Info(short(agenda_text(self.notebooks, from, days, self.now.date, ids)))
             }
+            "convert_time" => ToolResult::Info(zones::answer(&arg("time"), a.filled("to").as_deref(), &self.setup.zone)?),
             "draft_mail" => self.draft(a)?,
             "change_mail" => {
                 let emails = a.list("emails").iter().map(|id| self.email(id)).collect::<Result<Vec<_>, _>>()?;
@@ -391,11 +457,37 @@ impl<'a> Context<'a> {
                 };
                 ToolResult::Mail(MailChange::new(&emails, read, a.filled("folder").as_deref())?)
             }
+            "create_notebook" => {
+                let name = notebook::file_name(&arg("name"), true).ok_or("'name' can't be the name of a file.")?;
+                // Some models write all the entries as one text.
+                let entries = match a.0.get("entries") {
+                    Some(Value::String(all)) if !trim(all).is_empty() => vec![all.clone()],
+                    _ => a.list("entries"),
+                };
+                ToolResult::Propose(Change {
+                    kind: ChangeKind::CreateNotebook,
+                    after: new_notebook(&name, &entries),
+                    notebook: name,
+                    target: None,
+                    parent: None,
+                    before: String::new(),
+                    is_timer: false,
+                })
+            }
             "create_entry" => {
                 let n = self.notebook(a)?;
-                let parent = self.parent(a, n, ids)?;
+                let mut parent = self.parent(a, n, ids)?;
                 let blank = Entry::create(Heading::titled(""), "").with_keywords(&n.doc.keywords());
-                let after = self.edit(&blank, a)?.raw().to_owned();
+                let mut entry = self.edit(&blank, a)?;
+                if n.name == BRAIN && parent.is_none() {
+                    let is_always = entry.has_tag(ALWAYS);
+                    parent = brain_place(&n.doc, is_always).map(|i| n.entry_ref(i));
+                    if is_always && parent.is_some() {
+                        // The heading above has the tag already.
+                        entry = entry.with_tags(entry.tags().iter().filter(|t| *t != ALWAYS).cloned().collect());
+                    }
+                }
+                let after = entry.raw().to_owned();
                 ToolResult::Propose(Change {
                     kind: ChangeKind::Create,
                     notebook: n.name.clone(),
@@ -439,7 +531,7 @@ impl<'a> Context<'a> {
             "send_reminder" => {
                 let at = match a.filled("at") {
                     Some(at) => {
-                        let at = when::parse(&at, Some(self.asked)).ok_or("'at' isn't a time.")?;
+                        let at = self.time(&at).ok_or("'at' isn't a time.")?;
                         at.date.at(at.time.or(Time::new(9, 0)).unwrap_or(Time::MIDNIGHT))
                     }
                     None => self.now,
@@ -458,6 +550,11 @@ impl<'a> Context<'a> {
             "ask_user" => ToolResult::Ask { question: trim(&arg("question")).to_owned(), choices: a.list("choices").into_iter().take(4).collect() },
             _ => return Err(format!("there is no tool named '{tool}'.")),
         })
+    }
+
+    /// Reads a date in the user's own time zone, or with another one.
+    fn time(&self, text: &str) -> Option<Timestamp> {
+        zones::parse(text, Some(self.asked), &self.setup.zone)
     }
 
     fn email(&self, id: &str) -> Result<&'a Email, String> {
@@ -572,11 +669,42 @@ impl<'a> Context<'a> {
         short(or(lines_with_place(ids, hits), "Nothing matches.")) + &more
     }
 
+    fn grep(&self, pattern: &str, only: Option<&'a Notebook>, with_archives: bool, ids: &mut IdBook) -> String {
+        let build = |source: &str| RegexBuilder::new(source).case_insensitive(true).size_limit(1 << 20).build();
+        // Text such as "a (b" isn't a pattern, so look for just that.
+        let Ok(pattern) = build(pattern).or_else(|_| build(&regex::escape(pattern))) else { return "Error: this pattern is too long.".to_owned() };
+        let lines = |text: &str| text.lines().filter(|l| pattern.is_match(l)).map(|l| format!("\n  {}", shorten(trim(l), MOST_LINE, "…"))).join("");
+        let mut found = Vec::new();
+        let looks_in = self.notebooks.iter().filter(|n| only.map_or(with_archives || !n.is_archive(), |o| o.name == n.name));
+        for n in looks_in {
+            let top = lines(n.doc.preamble());
+            if !top.is_empty() {
+                found.push(format!("The top of {}:{top}", n.name));
+            }
+            for f in n.places() {
+                let lines = lines(f.entry().raw());
+                if !lines.is_empty() {
+                    found.push(format!("[{}] {} in {}:{lines}", ids.of(f), f.entry().title(), n.name));
+                }
+            }
+        }
+        let is_partial = only.is_none() && !with_archives && self.notebooks.iter().any(Notebook::is_archive);
+        let more = if is_partial { "\n(This leaves out the archives. To look there too, set archives to true.)" } else { "" };
+        short(or(found.join("\n"), "Nothing matches.")) + more
+    }
+
+    fn links_to(&self, target: Found, ids: &mut IdBook) -> String {
+        let wanted = LinkTarget::Note(target.entry_ref());
+        let leads_there = |f: &Found| links(f.entry().raw()).into_iter().any(|l| links::resolve(l, &f.notebook.name, self.notebooks).as_ref() == Some(&wanted));
+        let found = self.notebooks.iter().flat_map(Notebook::places).filter(leads_there);
+        short(or(lines_with_place(ids, found), "No entry links to this one."))
+    }
+
     fn schedule(&self, a: &Args) -> Result<ToolResult, String> {
         let arg = |name: &str| a.get(name).unwrap_or_default();
         let name = trim(&arg("name")).to_owned();
         let old = self.setup.tasks.iter().find(|t| eq_ignore_case(&t.name, &name));
-        let at = when::parse(&arg("at"), Some(self.asked)).ok_or("'at' isn't a time. Use a form such as '2026-12-25 07:00 ++1d'.")?;
+        let at = self.time(&arg("at")).ok_or("'at' isn't a time. Use a form such as '2026-12-25 07:00 ++1d'.")?;
         let days = alarms::parse_days(&arg("days"));
         if days.is_empty() && a.filled("days").is_some() {
             return Err("'days' must look like 'mon tue wed thu fri'.".to_owned());
@@ -600,11 +728,13 @@ impl<'a> Context<'a> {
 
     /// The entry with the fields that the model gave.
     fn edit(&self, entry: &Entry, a: &Args) -> Result<Entry, String> {
-        let date = |name: &str| match a.filled(name) {
+        let date = |name: &str| {
+            match a.filled(name) {
             None => Ok(None),
-            Some(text) => when::parse(&text, Some(self.asked))
+            Some(text) => self.time(&text)
                 .map(Some)
-                .ok_or_else(|| format!("'{name}' isn't a date. Use a form such as '2026-12-24 10:00 +1w', or 'in 5 min'.")),
+                .ok_or_else(|| format!("'{name}' isn't a date. Use a form such as '2026-12-24 10:00 +1w', or 'in 5 min'. A time zone is a place, such as '2026-12-24 10:00 Europe/Paris'.")),
+        }
         };
         let is_new = entry.title().is_empty();
         let mut e = entry.clone();
@@ -665,16 +795,18 @@ impl<'a> Context<'a> {
 
     /// Sets the tags and properties that make ReOrgz remind the user.
     fn remind(&self, mut e: Entry, is_new: bool, a: &Args) -> Result<Entry, String> {
-        let for_alarm = ["alarm_stop", "alarm_sound", "alarm_snooze", "alarm_at"].iter().any(|n| a.trimmed(n).is_some_and(|v| !v.is_empty()));
+        let for_alarm = ["alarm_stop", "alarm_sound", "alarm_snooze", "alarm_lock", "alarm_at"].iter().any(|n| a.trimmed(n).is_some_and(|v| !v.is_empty()));
         let asked = a.trimmed("reminder").map(|r| r.to_lowercase().trim_matches(':').to_owned());
         let style = asked.or_else(|| (for_alarm && !e.has_tag(ALARM)).then(|| "alarm".to_owned()));
         let tag = style.as_ref().and_then(|s| REMINDERS.iter().find(|r| r.0 == s)).and_then(|r| r.1);
         if let Some(style) = &style {
             check(style.is_empty() || REMINDERS.iter().any(|r| r.0 == style), format!("'reminder' must be one of: {}.", reminder_names()))?;
             let tags = e.tags().iter().filter(|t| !TAGS.contains(&t.as_str())).cloned().chain(tag.map(str::to_owned)).collect();
-            e = e.with_tags(tags).with_property(ALARM_OFF, None);
+            e = e.with_tags(tags).with_property(ALARM_OFF, None).with_property(ALARM_SKIP, None);
             if tag.is_none() {
-                e = [ALARM_AT, ALARM_LEAD, ALARM_DISMISS, ALARM_SOUND, ALARM_SNOOZE, ALARM_DAYS].iter().fold(e, |e, name| e.with_property(name, None));
+                e = [ALARM_AT, ALARM_LEAD, ALARM_DISMISS, ALARM_SOUND, ALARM_SNOOZE, ALARM_DAYS, ALARM_LOCK]
+                    .iter()
+                    .fold(e, |e, name| e.with_property(name, None));
             }
         }
         if let Some(value) = a.trimmed("remind_before") {
@@ -715,6 +847,11 @@ impl<'a> Context<'a> {
             check(value.is_empty() || minutes.is_some_and(|m| (0..=120).contains(&m)), "'alarm_snooze' must be a number from 0 to 120.")?;
             e = e.with_property(ALARM_SNOOZE, minutes.map(|m| m.to_string()).as_deref());
         }
+        if let Some(value) = a.trimmed("alarm_lock") {
+            let lock = alarms::parse_lead(&value).first().copied();
+            check(value.is_empty() || lock.is_some_and(|m| (0..=1440).contains(&m)), "'alarm_lock' must look like '3h' or '30min', and at most '1d'.")?;
+            e = e.with_property(ALARM_LOCK, lock.filter(|m| *m > 0).map(|m| alarms::format_lead(&[m])).as_deref());
+        }
         if let Some(value) = a.trimmed("alarm_at").map(|v| v.to_lowercase()) {
             let known = ["", "deadline", "scheduled", "event", "all"].contains(&value.as_str());
             check(known, "'alarm_at' must be deadline, scheduled, event or all.")?;
@@ -722,12 +859,40 @@ impl<'a> Context<'a> {
         }
         let has_date = e.scheduled().is_some() || e.deadline().is_some() || !e.events().is_empty();
         check(tag.is_none() || has_date, "a reminder needs a date. Give 'scheduled' or 'deadline' too.")?;
+        match a.trimmed("alarm_skip").map(|v| v.to_lowercase()).as_deref() {
+            None => {}
+            Some("") => e = e.with_property(ALARM_SKIP, None),
+            Some("next") => {
+                let notebook = Notebook { name: "x.org".to_owned(), doc: Document::parse(e.raw()) };
+                let rings = alarms::build(&[notebook], self.now, &self.setup.reminders, 1);
+                let next = rings.iter().find(|r| r.style == NotifyStyle::Alarm).ok_or("this entry has no alarm that rings later.")?;
+                e = alarms::skip(&e, next.at, self.now);
+            }
+            Some(_) => return Err("'alarm_skip' must be 'next' or an empty string.".to_owned()),
+        }
         Ok(e)
     }
 }
 
 fn check(is_fine: bool, problem: impl Into<String>) -> Result<(), String> {
     if is_fine { Ok(()) } else { Err(problem.into()) }
+}
+
+/// The whole text of an entry, and a list of what is under it.
+pub(super) fn show(f: Found, ids: &mut IdBook) -> String {
+    let children = f.notebook.doc.subtree(f.index).skip(1).map(|index| line(ids, Found { index, ..f }, true)).join("\n");
+    let below = if children.is_empty() { children } else { format!("\nEntries under it:\n{children}") };
+    short(format!("Notebook: {}\n{}{below}", f.notebook.name, f.entry().raw()))
+}
+
+/// The text of a new notebook. An entry that is only a title becomes a heading.
+fn new_notebook(name: &str, entries: &[String]) -> String {
+    pattern!(HEADING, r"\A\*+ ");
+    let entry = |e: &String| {
+        let text = trim(e);
+        if HEADING.is_match(text) { format!("{text}\n") } else { format!("* {}\n", text.trim_start_matches(['-', '*', ' '])) }
+    };
+    format!("#+TITLE: {}\n\n{}", stem(name.rsplit('/').next().unwrap_or(name)), entries.iter().map(entry).join(""))
 }
 
 /// A change to an entry and everything under it.
@@ -855,7 +1020,7 @@ pub fn agenda_text(notebooks: &[Notebook], from: Date, days: usize, today: Date,
     or(blocks.join("\n"), "Nothing is planned for these days.")
 }
 
-fn short(text: String) -> String {
+pub(super) fn short(text: String) -> String {
     if utf16_len(&text) <= MAX_RESULT {
         return text;
     }

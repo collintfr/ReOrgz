@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use orgzly::{Query, Timestamp};
-use rules::agenda::{AgendaDay, AgendaItem, DayPart, Scope, build, page, preview};
+use rules::agenda::{AgendaDay, AgendaItem, AgendaPage, AgendaView, DayPart, Scope, build, page, preview};
 use rules::links::{LinkTarget, resolve};
 use rules::notebook::{find, find_handle, fresh};
 use rules::recent::{count_tags, rank, use_word};
@@ -38,23 +38,40 @@ fn every_open_task_with_a_date_shows_and_none_shows_after_its_repeat_ends() {
 }
 
 #[test]
-fn each_task_has_one_group_on_a_day_and_only_one_time_tasks_count_as_late() {
+fn each_view_shows_its_own_tasks_and_together_they_lose_none() {
     each(1000, |m| {
         let books = [notebook(m, "home.org"), notebook(m, "work.org")];
-        let coming = m.of(&[0, 3, 14, 40]);
-        let page = page(&books, 7, today(), coming, None, false);
+        let coming = m.of(&[1, 3, 14, 40]);
+        let view = |view| page(&books, view, 7, today(), coming, None, false);
+        let page = view(AgendaView::Today);
+        let upcoming = view(AgendaView::Upcoming);
+        let repeating = view(AgendaView::Repeating);
         let all = build(&books, &Scope { warning_days: coming as i64, ..Scope::new(today(), 7, today()) });
         let key = |i: &AgendaItem| (i.entry_ref.clone(), i.kind as u8, i.day);
         let keys = |items: &[AgendaItem]| items.iter().map(key).collect::<HashSet<_>>();
-        let first: Vec<AgendaItem> = [&page.coming, &page.late, &page.days[0].items].into_iter().flatten().cloned().collect();
+        let first: Vec<AgendaItem> = [&upcoming.coming, &page.late, &page.days[0].items].into_iter().flatten().cloned().collect();
         assert_eq!(first.iter().map(|i| (&i.entry_ref, i.kind as u8)).collect::<HashSet<_>>().len(), first.len());
         let shown = keys(&first);
-        assert!(all[0].items.iter().filter(|i| !shown.contains(&key(i))).all(|i| i.days_left > 0 && (coming == 0 || i.repeats)));
+        assert!(all[0].items.iter().filter(|i| !shown.contains(&key(i))).all(|i| i.days_left > 0 && i.repeats));
         for (a, b) in all.iter().zip(&page.days).skip(1) {
             assert_eq!((a.day, keys(&a.items)), (b.day, keys(&b.items)));
         }
         assert!(page.late.iter().all(|i| !i.repeats && i.days_late > 0));
-        assert!(page.coming.iter().all(|i| (1..=coming as i64).contains(&i.days_left)));
+        assert!(page.coming.is_empty() && upcoming.late.is_empty() && upcoming.days.iter().all(|d| d.items.is_empty()));
+        assert!(upcoming.coming.iter().all(|i| (1..=coming as i64).contains(&i.days_left)) && upcoming.coming.is_sorted_by_key(|i| i.due));
+
+        // Repeating shows what Today shows of the tasks that repeat, and the next date of all the others.
+        let only = |page: &AgendaPage| page.days.iter().map(|d| keys(&d.items.iter().filter(|i| i.repeats).cloned().collect::<Vec<_>>())).collect::<Vec<_>>();
+        assert!(only(&page) == only(&repeating) && repeating.late.is_empty());
+        let in_days: HashSet<_> = repeating.days.iter().flat_map(|d| &d.items).map(|i| i.entry_ref.clone()).collect();
+        for n in &books {
+            for (i, e) in n.doc.entries().iter().enumerate() {
+                let times = repeating.coming.iter().filter(|c| c.entry_ref == n.entry_ref(i)).count() + usize::from(in_days.contains(&n.entry_ref(i)));
+                let stamp = [e.scheduled(), e.deadline()].into_iter().flatten().find(|s| s.repeats() && s.date <= days_on(300));
+                assert!(times <= 1 && (stamp.is_none() || e.is_done() || times == 1), "{}", e.raw());
+            }
+        }
+        assert!(repeating.coming.iter().all(|i| i.repeats && i.days_left >= 7));
         for d in &page.days {
             assert!(d.items.is_sorted_by_key(|i| i.part as u8));
             assert!(d.items.iter().filter(|i| i.part == DayPart::WithTime).is_sorted_by_key(|i| i.time));

@@ -18,6 +18,7 @@ import com.collintfr.reorgz.widget.AgendaWidget
 import com.collintfr.reorgz.widget.CalendarWidget
 import com.collintfr.reorgz.widget.CaptureWidget
 import kotlinx.coroutines.runBlocking
+import com.collintfr.reorgz.core.AgendaView
 import com.collintfr.reorgz.data.WidgetLook
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
@@ -73,7 +74,7 @@ class WidgetTest : Scenario() {
 
     @Test
     fun `widgets show your tasks at any size`() {
-        File(temp.root, "home.org").writeText("* TODO Pay rent :alarm:\nDEADLINE: ${stamp(today.minusDays(1))}\n* TODO Water plants\nSCHEDULED: ${stamp(today, " 08:00")}\n* TODO See Ana\nSCHEDULED: ${stamp(today.plusDays(1))}\n* DONE Mow lawn\nSCHEDULED: ${stamp(today)}\n")
+        File(temp.root, "home.org").writeText("* TODO Pay rent :alarm:\nDEADLINE: ${stamp(today.minusDays(1))}\n* TODO Water plants\nSCHEDULED: ${stamp(today, " 08:00")}\n* TODO See Ana\nSCHEDULED: ${stamp(today.plusDays(1))}\n* TODO Renew passport\nDEADLINE: ${stamp(today.plusDays(12))}\n* DONE Mow lawn\nSCHEDULED: ${stamp(today)}\n")
         runBlocking { graph.notes.reload() }
         for ((w, h) in listOf(110 to 40, 160 to 160, 320 to 260, 400 to 600)) {
             val shown = build(AgendaWidget(), w, h, "agenda-${w}x$h")
@@ -85,6 +86,8 @@ class WidgetTest : Scenario() {
         assertTrue("Mow lawn" !in build(AgendaWidget(), 400, 600, "agenda-400x600"))
         graph.settings.update { it.copy(widgets = mapOf(5 to WidgetLook(showDone = true))) }
         assertTrue("Mow lawn" in build(CalendarWidget(), 360, 420, "calendar-done") && "Mow lawn" in build(AgendaWidget(), 400, 600, "agenda-done"))
+        graph.settings.update { it.copy(widgets = mapOf(5 to WidgetLook(view = AgendaView.UPCOMING))) }
+        assertTrue(build(AgendaWidget(), 400, 600, "agenda-upcoming").let { "See Ana" !in it && "Renew passport" in it && "Water plants" !in it })
         // Every icon sits in the middle of its drawing, and the small new-note widget holds its button in the middle.
         for (icon in listOf(R.drawable.ic_add, R.drawable.ic_alarm, R.drawable.ic_back, R.drawable.ic_done, R.drawable.ic_forward, R.drawable.ic_launcher_front, R.drawable.ic_mark, R.drawable.ic_mic, R.drawable.ic_open)) {
             val image = Bitmap.createBitmap(480, 480, Bitmap.Config.ARGB_8888)
