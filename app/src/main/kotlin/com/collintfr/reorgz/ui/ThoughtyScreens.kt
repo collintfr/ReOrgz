@@ -74,7 +74,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -91,11 +90,9 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
@@ -290,10 +287,9 @@ private fun InputBox(text: String, onText: (String) -> Unit, focus: FocusRequest
                 Press(Icons.Default.Close, R.string.cancel, onClick = onCancel)
             }
             Row(verticalAlignment = Alignment.Bottom) {
-                val none = Color.Transparent
                 TextField(
                     text, onText, Modifier.weight(1f).focusRequester(focus), enabled = ready, placeholder = { Text(stringResource(R.string.ask_thoughty)) }, maxLines = 7,
-                    colors = TextFieldDefaults.colors(focusedContainerColor = none, unfocusedContainerColor = none, disabledContainerColor = none, focusedIndicatorColor = none, unfocusedIndicatorColor = none, disabledIndicatorColor = none),
+                    colors = bareField(),
                 )
                 Row(Modifier.padding(end = 6.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (voice && ready && !busy) VoiceButton { words -> onText((text.trim() + " " + words).trim()) }
@@ -459,16 +455,11 @@ const val HAND = "✋"
 private const val CHATS_AT_FIRST = 5
 private const val CHATS_MORE = 20
 
-/** The raised hand in a soft glow. */
+/** The raised hand. */
 @Composable
 fun Hand(size: Dp = 20.dp) {
-    val (glow, label) = LocalMarks.current.glow to stringResource(R.string.needs_you)
-    Text(
-        HAND, Modifier.semantics { contentDescription = label }.drawBehind {
-            val reach = this.size.maxDimension * 0.95f
-            drawCircle(Brush.radialGradient(listOf(glow.copy(alpha = 0.75f), glow.copy(alpha = 0.3f), Color.Transparent), center, reach), reach)
-        }, fontSize = with(LocalDensity.current) { size.toSp() },
-    )
+    val label = stringResource(R.string.needs_you)
+    Text(HAND, Modifier.semantics { contentDescription = label }, fontSize = with(LocalDensity.current) { size.toSp() })
 }
 
 @Composable
@@ -485,7 +476,7 @@ private fun ChatRow(c: PastChat, isOpen: Boolean, showsTime: Boolean, onOpen: ()
     val needsYou = c.need.isNotEmpty()
     var menu by remember { mutableStateOf(false) }
     val back = if (needsYou) marks.needsBack else if (isOpen) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
-    val edge = if (needsYou) BorderStroke(if (isOpen) 2.dp else 1.dp, marks.glow.copy(alpha = if (isOpen) 0.9f else 0.45f)) else null
+    val edge = if (needsYou) BorderStroke(if (isOpen) 2.dp else 1.dp, marks.needsEdge.copy(alpha = if (isOpen) 0.9f else 0.45f)) else null
     Surface(Modifier.fillMaxWidth(), RoundedCornerShape(16.dp), back, MaterialTheme.colorScheme.onSurface, border = edge) {
         Row(
             Modifier.combinedClickable(onLongClickLabel = stringResource(R.string.more_actions), onLongClick = { menu = true }, onClick = onOpen).padding(start = 14.dp, top = 4.dp, bottom = 4.dp, end = 2.dp).semantics { selected = isOpen },

@@ -375,6 +375,7 @@
     <string name="answered">Answered</string>
     <string name="undo_edit">Undo my edits</string>
     <string name="your_answer">Your answer</string>
+    <string name="other_answer">Other: type your answer</string>
     <string name="send_answer">Send answer</string>
     <string name="change_update">Changes a note</string>
     <string name="change_move">Moves a note</string>

@@ -90,18 +90,19 @@ class ScreensTest : Scenario() {
         val day = today.plusDays(5)
         val asks = listOf(
             "new" to Asks.Edit(note(ChangeKind.CREATE, "* TODO Compare the prices :work:alarm:\nDEADLINE: ${stamp(day, " 09:00 +1m")}\n:PROPERTIES:\n:ALARM_LEAD: 1h\n:END:\nAna sent two lists.\nThe second one has the discount.\n", null, "")),
-            "change" to Asks.Edit(note(ChangeKind.UPDATE, old.replace("Pay rent", "Pay the rent").replace("new* account", "old* account"))),
+            "change" to Asks.Edit(note(ChangeKind.UPDATE, old.replace("Pay rent :money:", "Pay the rent :bills:").replace("[#A] ", "").replace("new* account", "old* account"))),
             "move" to Asks.Edit(note(ChangeKind.MOVE)), "delete" to Asks.Edit(note(ChangeKind.DELETE)),
             "draft" to Asks.Draft(Draft("School", "Ana Lopez <ana@example.com>", "Re: Prices for the spring order", "Hi Ana,\n\nthanks for the lists. I compare them this week and write to you on Friday.\n\nBest", null)),
             "mail" to Asks.Mail(MailChange("School", listOf(MailName("a", "Ana Lopez", "Prices for the spring order")), true, "Work/Suppliers")),
             "task" to Asks.Task(TaskChange(ScheduledTask("t", "Morning plan", "Look at my day and suggest an order.", "$day 07:00 ++1d", emptySet(), true, today.atStartOfDay(), null), false, false)),
-            "question" to Asks.Question("Which trip do you mean?", listOf("Lisbon in May", "Oslo in June")),
+            "question" to Asks.Question("Which trip do you mean?", listOf("Lisbon in May", "Oslo in June", "The long one, by train through France and Spain, if we find the time")),
+            "open-question" to Asks.Question("What should I call the new list of prices from Ana, and do you want it next to the old one or in its place?", emptyList()),
         )
         val words = listOf(Message(Role.USER, "Get my week in order", emptyList(), null, false, "", true), Message(Role.ASSISTANT, "Here is what I suggest. The rent comes first, because it is late.", emptyList(), null, false, "", false))
         var at = 1L
         fun state(first: Int): ServerState {
             val cards = (asks.drop(first) + asks.take(first)).mapIndexed { i, (_, a) -> Card(i + 1, "c", a, CardStatus.OPEN, "", today.atStartOfDay(), 1, "The bill came on Monday.") }
-            return newServerState().copy(at = at++, chat = newChat().copy(id = "c$first", messages = words, cards = cards, nextId = 9))
+            return newServerState().copy(at = at++, chat = newChat().copy(id = "c$first", messages = words, cards = cards, nextId = 10))
         }
         var now = state(0)
         server.dispatcher = object : Dispatcher() {
@@ -118,13 +119,14 @@ class ScreensTest : Scenario() {
             asks.forEachIndexed { i, (kind, _) ->
                 now = state(i)
                 runBlocking { graph.thoughty.act(Act.Stop) }
-                see("1 of 8")
+                see("1 of 9")
                 until("The $kind card isn't there") { graph.thoughty.state.chat.id == "c$i" }
                 if (kind == "draft") { screen.onAllNodesWithText("Draft: Hi Ana,", substring = true).onFirst().performClick(); see("write to you on Friday") }
                 picture("$name-card-$kind")
+                if (kind == "move") { tapIcon("More actions"); tap("Reject and say why"); type("Why? (optional)", "It belongs in Bills"); picture("$name-card-reject") }
             }
             tapIcon("Fold the cards away")
-            see("8 suggestions wait for you")
+            see("9 suggestions wait for you")
             picture("$name-card-folded")
             tapIcon("Show the cards")
         }

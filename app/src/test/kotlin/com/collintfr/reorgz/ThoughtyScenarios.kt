@@ -338,5 +338,22 @@ class ThoughtyScenarios : Scenario() {
         assertTrue(file().startsWith("* TODO One\n"))
         assertEquals(file(), git("show", "main:home.org"))
         until("A card is still open") { state.chat.openCards.isEmpty() }
+
+        // A question takes one of its answers, or your own words.
+        fun ask(id: String) = says("", call(id, "ask_user", """{"question":"Which trip do you mean?","choices":["Lisbon in May","Oslo in June"]}"""))
+        until("Thoughty isn't ready") { state.chat.phase == Phase.READY }
+        model.dispatcher = mockwebserver3.QueueDispatcher()
+        ask("q1")
+        ask("q2")
+        says("Oslo it is.")
+        says("And Rome.")
+        say("Plan my trip")
+        tap("Oslo in June")
+        until("The answer isn't there") { state.chat.messages.any { "Oslo in June" in it.text } && state.chat.openCards.size == 1 }
+        see("Oslo it is.")
+        type("Other: type your answer", "Rome in July")
+        tapIcon("Send answer")
+        see("And Rome.")
+        until("Your own words did not arrive") { state.chat.messages.any { "Rome in July" in it.text } && state.chat.openCards.isEmpty() }
     }
 }

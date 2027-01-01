@@ -1437,7 +1437,7 @@ You approved the plan for these changes. Decisions that the plan didn't name say
 
 ### 167. One card at a time
 
-- **Choice:** Open cards are in a small stack above the text box, and no longer in the chat. You see one card. Swipe right or press **Approve**, or swipe left or press **Reject**. You can fold the stack away, and it folds by itself while you write a message. The menu on the card can approve or reject all. Questions are in the stack too, but each needs its own answer.
+- **Choice:** Open cards are in a small stack above the text box, and no longer in the chat. You see one card. Swipe right or press **Approve**, or swipe left or press **Reject**. You can fold the stack away, and it folds by itself while you write a message. The menu on the card can approve or reject all. Questions are in the stack too, but each needs its own answer. They show as a numbered list, and the last row is for your own words.
 - **Why:** You asked for it. Many cards at once hid the chat.
 - **What changes:** The tick boxes are gone. If some of the cards delete a note, **Approve all** tells you how many and asks first.
 - **Other option:** Keep the cards in the chat, folded. Then you still scroll to find them.
@@ -1466,7 +1466,7 @@ You approved the plan for these changes. Decisions that the plan didn't name say
 
 ### 170. One emoji and one color for each action
 
-- **Choice:** The table of signs is in `rust/rules/src/thoughty/lines.rs`, so the phone and the desktop app show the same ones. Words always go with a sign. The colors are those you can give a notebook.
+- **Choice:** The table of signs is in `rust/rules/src/thoughty/lines.rs`, so the phone and the desktop app show the same ones. The title, the body, the tags, the priority and the properties of a note each have their own. Words always go with a sign. The colors are those you can give a notebook.
 - **Why:** You see what a card does before you read it. Nobody has to rely on color alone.
 - **Limit:** Android draws the emoji, so they look a little different on each phone.
 - **Other option:** Our own icons. They match the app better, but need more work and say less at a glance.

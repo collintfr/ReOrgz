@@ -1,5 +1,10 @@
 package com.collintfr.reorgz.ui
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.FlowRowScope
@@ -314,6 +319,23 @@ fun Field(label: Int, value: String, hint: Int? = null, secret: Boolean = false,
     textStyle = if (mono) MaterialTheme.typography.bodyMedium.mono() else MaterialTheme.typography.bodyLarge,
     keyboardOptions = if (number) KeyboardOptions(keyboardType = KeyboardType.Number) else KeyboardOptions.Default,
 )
+
+/** A text field without a box of its own. Something round around it gives it a shape. */
+@Composable
+fun bareField() = Color.Transparent.let { TextFieldDefaults.colors(focusedContainerColor = it, unfocusedContainerColor = it, disabledContainerColor = it, focusedIndicatorColor = it, unfocusedIndicatorColor = it, disabledIndicatorColor = it) }
+
+/** A round, soft text box for cards. Its edge shows while you type in it. [label] stays above the text, and [hint] goes away once you type. */
+@Composable
+fun SoftField(value: String, modifier: Modifier = Modifier, label: Int? = null, hint: Int? = null, lines: Int = 1, mono: Boolean = false, start: (@Composable () -> Unit)? = null, end: (@Composable () -> Unit)? = null, onChange: (String) -> Unit) {
+    val touches = remember { MutableInteractionSource() }
+    val isFocused by touches.collectIsFocusedAsState()
+    Surface(modifier.fillMaxWidth(), RoundedCornerShape(20.dp), MaterialTheme.colorScheme.surfaceContainerHigh, border = if (isFocused) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null) {
+        TextField(
+            value, onChange, label = label?.let { { Text(stringResource(it)) } }, placeholder = hint?.let { { Text(stringResource(it), style = MaterialTheme.typography.bodyMedium) } }, leadingIcon = start, trailingIcon = end, minLines = lines, maxLines = 12,
+            textStyle = MaterialTheme.typography.bodyMedium.let { if (mono) it.mono() else it }, interactionSource = touches, colors = bareField(),
+        )
+    }
+}
 
 /** The name of one part of a page. */
 @Composable

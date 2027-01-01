@@ -21,7 +21,12 @@ use crate::colors::{NOTEBOOKS, Shade};
 pub enum Action {
     NewNotebook,
     NewNote,
+    /// The text of a note.
     ChangeNote,
+    Title,
+    Tags,
+    Priority,
+    Properties,
     Move,
     Task,
     FollowUp,
@@ -54,6 +59,10 @@ impl Action {
             Action::NewNotebook => ("📓", "violet"),
             Action::NewNote => ("📝", "violet"),
             Action::ChangeNote => ("✏️", "blue"),
+            Action::Title => ("🔤", "blue"),
+            Action::Tags => ("🏷️", "blue"),
+            Action::Priority => ("🚩", "red"),
+            Action::Properties => ("🔧", "gray"),
             Action::Move => ("📁", "blue"),
             Action::Task => ("✅", "green"),
             Action::FollowUp => ("⏳", "orange"),
@@ -146,7 +155,6 @@ fn of_note(change: &Change) -> Vec<Line> {
     let p = Preview::between(&old, new);
     let (a, b) = (&p.old, &p.new);
     let is_new = change.kind == ChangeKind::Create;
-    let words = if is_new { Action::NewNote } else { Action::ChangeNote };
     let day = |t: &Option<Timestamp>| t.as_ref().map(|t| Timestamp { repeater: None, ..t.clone() });
     // Without its date, a repeat goes too, so the line about the date says enough.
     let turns = |a: &Option<Timestamp>, b: &Option<Timestamp>| b.as_ref().is_some_and(|b| a.as_ref().and_then(|a| a.repeater.as_ref()) != b.repeater.as_ref());
@@ -157,20 +165,20 @@ fn of_note(change: &Change) -> Vec<Line> {
     let whole = if new.is_open() && new.state().is_some() { Action::Task } else { Action::NewNote };
     let found = [
         (is_new, whole, CardPart::Whole),
-        (a.title != b.title, words, CardPart::Title),
+        (a.title != b.title, Action::Title, CardPart::Title),
         (a.state != b.state, Action::Task, CardPart::State),
         (day(&a.start) != day(&b.start), Action::Date, CardPart::Start),
         (day(&a.due) != day(&b.due), Action::Date, CardPart::Due),
         (repeats, Action::Repeat, CardPart::Repeat),
         (!reminds.is_empty() || !alarms.is_empty(), if rings { Action::Alarm } else { Action::Reminder }, CardPart::Alarm),
-        (a.priority != b.priority, words, CardPart::Priority),
-        (!tags.is_empty(), words, CardPart::Tags),
-        (!properties.is_empty(), words, CardPart::Properties),
-        (p.changes_text(), words, CardPart::Text),
+        (a.priority != b.priority, Action::Priority, CardPart::Priority),
+        (!tags.is_empty(), Action::Tags, CardPart::Tags),
+        (!properties.is_empty(), Action::Properties, CardPart::Properties),
+        (p.changes_text(), Action::ChangeNote, CardPart::Text),
     ];
     let lines = found.into_iter().filter(|f| f.0).map(|(_, action, part)| Line { action, part }).collect_vec();
     // Only the spacing differs, or nothing does.
-    if lines.is_empty() { vec![Line { action: words, part: CardPart::Whole }] } else { lines }
+    if lines.is_empty() { vec![Line { action: if is_new { Action::NewNote } else { Action::ChangeNote }, part: CardPart::Whole }] } else { lines }
 }
 
 fn is_reminding(tag: &str) -> bool {

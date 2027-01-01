@@ -27,12 +27,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -110,7 +112,7 @@ fun Deck(chat: String, cards: List<Card>, done: Int, onDecide: (Decision) -> Uni
     val isFolded = folded || WindowInsets.isImeVisible && !focused
     val waiting = pluralStringResource(R.plurals.suggestions, cards.size, cards.size)
     if (isFolded) {
-        Surface({ folded = false }, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), shape = RoundedCornerShape(20.dp), color = LocalMarks.current.needsBack, border = BorderStroke(1.dp, LocalMarks.current.glow.copy(alpha = 0.45f))) {
+        Surface({ folded = false }, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), shape = RoundedCornerShape(20.dp), color = LocalMarks.current.needsBack, border = BorderStroke(1.dp, LocalMarks.current.needsEdge.copy(alpha = 0.45f))) {
             Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                 Hand(18.dp)
                 Text(waiting, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
@@ -185,10 +187,13 @@ private fun TopCard(card: Card, w: Draftwork, all: List<Card>, place: Pair<Int, 
             Modifier.fillMaxWidth().graphicsLayer { translationX = at; rotationZ = at / width * 4 }, RoundedCornerShape(24.dp), colors.surfaceContainerLow,
             border = BorderStroke(1.dp, marks.thoughty.copy(alpha = 0.45f)), shadowElevation = 3.dp,
         ) {
-            Column(Modifier.heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.55f).dp).padding(top = 14.dp, bottom = 14.dp)) {
+            // A question can be long, so all of its card scrolls. The other cards keep their title and buttons in place.
+            val isQuestion = card.question != null
+            val scroll = Modifier.verticalScroll(rememberScrollState())
+            Column(Modifier.heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.55f).dp).then(if (isQuestion) scroll else Modifier).padding(top = 14.dp, bottom = 14.dp)) {
                 Row(Modifier.padding(start = 18.dp, end = 6.dp)) {
                     Column(Modifier.weight(1f).padding(top = 2.dp)) {
-                        Text(name, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+                        Text(name, maxLines = if (isQuestion) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
                         aboutOf(card, change)?.let { Hint(it) }
                     }
                     if (place != null) Hint(stringResource(R.string.card_place, place.first, place.second), Modifier.padding(start = 8.dp, top = 6.dp))
@@ -207,9 +212,9 @@ private fun TopCard(card: Card, w: Draftwork, all: List<Card>, place: Pair<Int, 
                     }
                     IconButtonSmall(Icons.Default.ExpandMore, R.string.hide_cards, onFold)
                 }
-                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(start = 10.dp, end = 10.dp, top = 6.dp), Arrangement.spacedBy(2.dp)) {
+                Column((if (isQuestion) Modifier else Modifier.weight(1f, fill = false).then(scroll)).padding(start = 10.dp, end = 10.dp, top = 6.dp), Arrangement.spacedBy(2.dp)) {
                     if (card.question != null) Answers(card) { onAct(Act.Answer(card.id, it)) }
-                    else if (w.org && change != null) Box(Modifier.padding(horizontal = 8.dp)) { Field(R.string.org_text, change.after, lines = 4, mono = true) { w.edit = it } }
+                    else if (w.org && change != null) Box(Modifier.padding(horizontal = 8.dp)) { SoftField(change.after, label = R.string.org_text, lines = 4, mono = true) { w.edit = it } }
                     else if (change != null) NoteLines(change, lines, w, ui)
                     else lines.forEach { l -> OtherLine(card, l, w) }
                     if (!isNote) Trouble(if (original == null) R.string.draft_empty else R.string.edit_not_a_note, Modifier.padding(horizontal = 8.dp))
@@ -217,7 +222,7 @@ private fun TopCard(card: Card, w: Draftwork, all: List<Card>, place: Pair<Int, 
                 }
                 w.why?.let { why ->
                     Column(Modifier.padding(horizontal = 18.dp)) {
-                        Field(R.string.reject_reason, why) { w.why = it }
+                        SoftField(why, Modifier.padding(vertical = 8.dp), hint = R.string.reject_reason) { w.why = it }
                         Row2 { Button({ onAct(Act.Reject(card.id, why)) }) { Text(stringResource(R.string.reject)) }; Cancel { w.why = null } }
                     }
                 } ?: if (card.question == null) Row(Modifier.padding(start = 18.dp, end = 18.dp, top = 10.dp), Arrangement.spacedBy(10.dp)) {
@@ -358,7 +363,7 @@ private fun OtherLine(card: Card, l: Line, w: Draftwork) {
     when {
         draft != null -> {
             val text = w.edit ?: draft.text
-            LineRow(l, w, null, canLeaveOut = false, more = { Field(R.string.draft_text, text, lines = 4) { w.edit = it }; Hint(stringResource(R.string.draft_hint, draft.account)) }) {
+            LineRow(l, w, null, canLeaveOut = false, more = { SoftField(text, label = R.string.draft_text, lines = 4) { w.edit = it }; Hint(stringResource(R.string.draft_hint, draft.account), Modifier.padding(top = 8.dp)) }) {
                 AnnotatedString(if (l.part in w.open) stringResource(R.string.line_draft) else stringResource(R.string.line_reply, text.lineSequence().filter { it.isNotBlank() }.joinToString(" ")))
             }
         }
@@ -390,13 +395,24 @@ private fun Details(card: Card, change: Change?, w: Draftwork) {
     }
 }
 
+/** The answers to pick from, one in each row. The last row is for the user's own words. */
 @Composable
-private fun Answers(card: Card, onAnswer: (String) -> Unit) = Column(Modifier.padding(horizontal = 8.dp), Arrangement.spacedBy(8.dp)) {
+private fun Answers(card: Card, onAnswer: (String) -> Unit) = Column(Modifier.padding(horizontal = 8.dp), Arrangement.spacedBy(6.dp)) {
     var text by rememberSaveable(card.id) { mutableStateOf("") }
-    Chips { (card.asks as Asks.Question).choices.forEach { c -> OutlinedButton({ onAnswer(c) }) { Text(c) } } }
-    Field(R.string.your_answer, text) { text = it }
-    Button({ onAnswer(text) }, Modifier.fillMaxWidth(), enabled = text.isNotBlank()) { Text(stringResource(R.string.send_answer)) }
+    val choices = (card.asks as Asks.Question).choices
+    choices.forEachIndexed { i, c ->
+        Surface({ onAnswer(c) }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+            Row(Modifier.padding(horizontal = 12.dp, vertical = 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { Number(i + 1); Text(c, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium) }
+        }
+    }
+    SoftField(
+        text, hint = if (choices.isEmpty()) R.string.your_answer else R.string.other_answer, start = if (choices.isEmpty()) null else ({ Number(choices.size + 1) }),
+        end = if (text.isBlank()) null else ({ FilledIconButton({ onAnswer(text.trim()) }, Modifier.size(36.dp)) { Icon(Icons.Default.ArrowUpward, stringResource(R.string.send_answer), Modifier.size(20.dp)) } }),
+    ) { text = it }
 }
+
+@Composable
+private fun Number(n: Int) = Box(Modifier.size(26.dp).background(LocalMarks.current.thoughty.copy(alpha = 0.16f), CircleShape), Alignment.Center) { Text("$n", style = MaterialTheme.typography.labelLarge) }
 
 /** The sheet for the part that the user changes. */
 @Composable
@@ -410,7 +426,7 @@ private fun Changing(entry: Entry, w: Draftwork, onSave: ((Entry) -> Entry) -> U
             val isTitle = w.changing == CardPart.TITLE
             var words by remember { mutableStateOf(if (isTitle) entry.title else entry.text) }
             Sheet(stringResource(if (isTitle) R.string.title else R.string.draft_text), close) {
-                Field(if (isTitle) R.string.title else R.string.draft_text, words, lines = if (isTitle) 1 else 6) { words = it }
+                SoftField(words, label = if (isTitle) R.string.title else R.string.draft_text, lines = if (isTitle) 1 else 6) { words = it }
                 WideButton(R.string.use_text, words.isNotBlank()) { onSave { if (isTitle) it.withTitle(words.trim()) else it.withText(words) } }
             }
         }
