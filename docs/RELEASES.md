@@ -6,7 +6,7 @@ GitHub makes each release. You don't choose a version or build an app by hand.
 2. GitHub runs the quick checks, including the phone test for models and updates. If the same files already passed on the
    branch, it skips this step.
 3. semantic-release reads the commit messages since the last release and picks the version.
-4. It builds the app from the work that the branch already compiled, signs it, and publishes it with notes on the
+4. One job builds the app from the work that the branch already compiled. Another job signs it, and publishes it with notes on the
    [releases page](https://github.com/collintfr/ReOrgz/releases).
 5. Within a day, the app on your phone tells you about it.
 
@@ -42,6 +42,19 @@ stops with a message and publishes nothing.
 
 **Back up `reorgz.jks` and `keystore.properties`.** Git ignores them, and GitHub never shows
 them again.
+
+Only the last job gets the key. It runs none of the code that the app is built from.
+
+## Change a library or a tool
+
+Every library has a checksum, and a build stops if one differs. After you change a version in `gradle/libs.versions.toml`, write the
+checksums again, and look at what changed:
+
+    nix develop --command ./gradlew --write-verification-metadata sha256 help check assembleDebug assembleDebugAndroidTest assembleRelease
+
+- **Gradle:** change `distributionUrl` and `distributionSha256Sum` together. Gradle lists the checksums on
+  [its releases page](https://gradle.org/release-checksums/).
+- **A GitHub action:** use the full commit in `.github/workflows/check.yml`, with the version after it as a comment.
 
 ## Change the key
 

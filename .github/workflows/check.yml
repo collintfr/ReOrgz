@@ -1,3 +1,4 @@
+# Each action has the exact commit that it was checked with, so nobody can swap it. See docs/RELEASES.md.
 name: Check
 on:
   push:
@@ -23,7 +24,7 @@ jobs:
       same: ${{ steps.look.outputs.same }}
       run: ${{ steps.look.outputs.run }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - id: look
         if: github.ref == 'refs/heads/main' && github.event_name == 'push'
         env:
@@ -47,9 +48,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - uses: cachix/install-nix-action@v31
-      - uses: actions/cache@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             ~/.gradle/caches
@@ -62,7 +63,7 @@ jobs:
         run: python3 scripts/check_wording.py
       - name: Test
         run: nix develop --command ./gradlew --console=plain --continue ${{ matrix.tasks }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: reports-${{ strategy.job-index }}
@@ -73,8 +74,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - uses: cachix/install-nix-action@v31
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
       - name: Check the Rust code
         run: nix run .#rust
       - name: Try new random cases
@@ -90,8 +91,8 @@ jobs:
       matrix:
         part: [server, mail, desktop]
     steps:
-      - uses: actions/checkout@v4
-      - uses: cachix/install-nix-action@v31
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
       - name: Test the package
         run: nix build -L .#checks.x86_64-linux.${{ matrix.part }}
   build:
@@ -100,9 +101,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: cachix/install-nix-action@v31
-      - uses: actions/cache@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             ~/.gradle/caches
@@ -113,7 +114,7 @@ jobs:
             gradle-
       - name: Build the app and its phone test
         run: nix develop --command ./gradlew --console=plain assembleDebug assembleDebugAndroidTest
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: app
           path: |
@@ -128,19 +129,11 @@ jobs:
     env:
       BUILD_CACHE: ${{ github.workspace }}/build/compiled
     steps:
-      - uses: actions/checkout@v4
-      - uses: cachix/install-nix-action@v31
-      - uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: gradle-build-${{ hashFiles('gradle/**', '**/*.gradle.kts') }}-${{ github.sha }}
-          restore-keys: |
-            gradle-build-${{ hashFiles('gradle/**', '**/*.gradle.kts') }}-
-            gradle-
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
+      # No saved libraries here: this work ends up in the app that you install.
       - run: nix develop --command ./gradlew --console=plain :app:assembleRelease
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: compiled
           path: build/compiled
@@ -154,8 +147,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: app
           path: app/build/outputs/apk
@@ -165,52 +158,90 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Test on a phone
-        uses: reactivecircus/android-emulator-runner@v2
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
           api-level: 35
           target: google_apis
           arch: x86_64
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           script: scripts/phone_test.sh ${{ matrix.part }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: phone-${{ matrix.part }}
           path: build/phone/
           if-no-files-found: ignore
-  release:
+  # The next version, if the commits call for a release.
+  version:
     needs: [tested, check, rust, server, compile, phone]
     if: >-
       !cancelled() && github.ref == 'refs/heads/main' && github.event_name == 'push' &&
       (needs.tested.outputs.same == 'true' || (needs.check.result == 'success' && needs.rust.result == 'success' && needs.server.result == 'success' && needs.phone.result == 'success'))
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     permissions:
-      actions: read
+      # semantic-release asks for this even if it only looks.
       contents: write
-    env:
-      BUILD_CACHE: ${{ github.workspace }}/build/compiled
+    outputs:
+      next: ${{ steps.look.outputs.next }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           # semantic-release reads every commit since the last release.
           fetch-depth: 0
-      - uses: cachix/install-nix-action@v31
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: gradle-${{ hashFiles('gradle/**', '**/*.gradle.kts') }}
-          restore-keys: gradle-
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
+      - id: look
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: nix run .#release -- --dry-run
+  # Builds the app with Gradle and many libraries, so this job never sees the signing key.
+  package:
+    needs: [tested, version]
+    if: "!cancelled() && needs.version.result == 'success' && needs.version.outputs.next != ''"
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: read
+    env:
+      BUILD_CACHE: ${{ github.workspace }}/build/compiled
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
       # Without this, the release still works but compiles everything again.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         continue-on-error: true
         with:
           name: compiled
           path: build/compiled
           run-id: ${{ needs.tested.outputs.run || github.run_id }}
           github-token: ${{ github.token }}
+      - name: Build the app without a signature
+        env:
+          NEXT: ${{ needs.version.outputs.next }}
+        run: nix develop --command ./gradlew --console=plain :app:assembleRelease "-PreleaseVersion=$NEXT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: unsigned
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+  # Only this job has the signing key. It runs no Gradle and no library of the app.
+  release:
+    needs: package
+    if: "!cancelled() && needs.package.result == 'success'"
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: unsigned
+          path: build/unsigned
       - name: Get the signing key
         env:
           KEY: ${{ secrets.SIGNING_KEY }}
@@ -219,7 +250,7 @@ jobs:
           umask 077
           if [ -n "$KEY" ]; then base64 -d <<<"$KEY" > reorgz.jks; fi
           if [ -n "$SETTINGS" ]; then printf '%s\n' "$SETTINGS" > keystore.properties; fi
-      - name: Release a new version if the commits call for one
+      - name: Sign the app and release it
         env:
           GITHUB_TOKEN: ${{ github.token }}
           ALLOW_NEW_KEY: ${{ vars.ALLOW_NEW_KEY }}

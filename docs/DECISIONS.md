@@ -1780,7 +1780,7 @@ You approved the plan for these changes. Decisions that the plan didn't name say
 - **Limits:** Tink makes the app a little larger.
 - **Other option:** `androidx.security`, which Google no longer develops and which saves in another form.
 - **To change it later:** Easy. Only one file knows about it.
-- **Status:** Waiting for your approval
+- **Status:** Approved
 
 ### 205. Repairs after the security check
 
@@ -1798,4 +1798,19 @@ You approved the plan for these changes. Decisions that the plan didn't name say
 - **Limits:** The "From" line can be false too. Your email provider checks it, and Thoughty doesn't.
 - **Other option:** Skip a file with a made-up name and sync the rest. You would never learn that someone tried it.
 - **To change it later:** Easy.
-- **Status:** Waiting for your approval
+- **Status:** Approved
+
+### 206. The signing key is alone, and each tool is the one we checked
+
+- **Choice:** You asked to protect the release process. GitHub now makes a release in three jobs: one finds the version, one builds the
+  app, and one signs it. Only the last one has your signing key. It runs Android's signing tool and semantic-release, and nothing that the app is built from.
+- **Each outside tool is fixed:** The GitHub actions are named by their exact commit. Gradle and every library have a checksum, and a build stops if
+  one differs. The checksums are in `gradle/verification-metadata.xml`.
+- **No saved libraries:** The jobs that build the released app don't use GitHub's shared cache, which other jobs can fill.
+- **Why:** Before, every library and Gradle plugin ran beside your key. A harmful one could have signed a false update that your phone accepts.
+- **Limits:** A harmful version that we take in ourselves still gets into the app, but it can't steal the key. The checksums show that a file
+  didn't change since we first loaded it, not that it was good then. Someone who takes over your GitHub account can still make a release.
+- **What changes:** A release takes some minutes longer. After you change a library, write the checksums again. `docs/RELEASES.md` shows how.
+- **Other option:** Keep the key off GitHub and sign each release on your computer. That is the safest, but each release then needs you.
+- **To change it later:** Easy.
+- **Status:** Approved, as the plan that you agreed to. The checksums for libraries are an addition to it.

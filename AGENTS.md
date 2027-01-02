@@ -40,6 +40,7 @@ Run every command through it:
 Add tools to `flake.nix`, not to your machine. Add Kotlin and Android libraries to
 `gradle/libs.versions.toml`, and Rust libraries to the `Cargo.toml` that needs them.
 Use a well-kept library before you write your own code.
+Each Kotlin library has a checksum. After you change one, write them again, as `docs/RELEASES.md` shows.
 
 Never write connection or crypto code for the apps or the server. That covers TLS, SSH, HTTP protocols, checks of
 certificates and keys, signatures and encryption. Let a well-kept library do all of it, and only give it settings.
