@@ -19,6 +19,7 @@ required-features = ["bindings"]
 bindings = ["uniffi/cli"]
 
 [dependencies]
+client = { path = "../client", features = ["phone"] }
 orgzly = { path = "../orgzly", features = ["phone"] }
 rules = { path = "../rules", features = ["phone"] }
 uniffi = "0.33.0"

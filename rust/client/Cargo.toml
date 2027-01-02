@@ -1,0 +1,38 @@
+[package]
+name = "client"
+description = "Everything behind the screens: files, settings and sync"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# Lets Android call this code.
+phone = ["dep:uniffi", "rules/phone"]
+
+[dependencies]
+base64 = "0.22.1"
+# Makes every web request, with OpenSSL. Don't write connection or crypto code here. Without the feature "ssl", it doesn't
+# look for certificates on the device by itself. The app gives it the right ones.
+curl = { version = "0.4.51", default-features = false, features = ["static-curl"] }
+curl-sys = { version = "0.4.91", default-features = false, features = ["ssl", "static-curl"] }
+# Keeps the repository and makes every connection, with OpenSSL and libssh2. Don't write connection or crypto code here.
+git2 = { version = "0.20.4", features = ["vendored-libgit2", "vendored-openssl"] }
+gix-url = "0.41.0"
+libgit2-sys = "0.18.9"
+openssl = "0.10.83"
+p256 = { version = "0.14.0", features = ["getrandom", "pem", "pkcs8"] }
+parking_lot = "0.13"
+percent-encoding = "2.3.2"
+roxmltree = "0.21.3"
+rules = { path = "../rules" }
+serde_json = "1"
+ssh-key = { version = "0.7.1", default-features = false, features = ["alloc", "ecdsa"] }
+thiserror = "2.0.27"
+url = "2.5.7"
+uniffi = { version = "0.33.0", optional = true }
+
+[dev-dependencies]
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }
+rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+tempfile = "3.27.0"

@@ -7,12 +7,15 @@ import android.view.accessibility.AccessibilityWindowInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiScrollable
 import androidx.test.uiautomator.UiSelector
 import androidx.test.uiautomator.Until
+import com.collintfr.reorgz.client.calendarText
 import com.collintfr.reorgz.alarm.RingService
 import com.collintfr.reorgz.core.AlarmEvent
+import com.collintfr.reorgz.data.PhoneBox
 import com.collintfr.reorgz.data.title
 import com.collintfr.reorgz.core.Proof
 import com.collintfr.reorgz.core.findUpdate
@@ -22,13 +25,16 @@ import com.collintfr.reorgz.core.Pairing
 import com.collintfr.reorgz.core.Trigger
 import com.collintfr.reorgz.sync.Service
 import com.collintfr.reorgz.ui.MainActivity
+import com.collintfr.reorgz.sync.DeviceTrust
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.security.KeyStore
 import java.time.LocalDateTime
 import java.time.format.TextStyle
 import java.util.Locale
 import java.util.regex.Pattern
+import javax.crypto.Cipher
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -45,7 +51,7 @@ class PhoneTest {
     }
 
     /** Android's own screens write some buttons in capitals. */
-    private fun tap(text: String) {
+    private fun tap(text: String, tries: Int = 3) {
         val by = By.text(Pattern.compile(Pattern.quote(text), Pattern.CASE_INSENSITIVE))
         if (phone.wait(Until.hasObject(by), 10_000) != true) runCatching { UiScrollable(UiSelector().scrollable(true)).scrollTextIntoView(text) }
         val found = phone.wait(Until.findObject(by), 10_000)
@@ -53,7 +59,13 @@ class PhoneTest {
             val screen = java.io.ByteArrayOutputStream().also(phone::dumpWindowHierarchy).toString()
             throw AssertionError("Can't find \"$text\" in: " + Regex("text=\"([^\"]+)\"").findAll(screen).joinToString(" | ") { it.groupValues[1] })
         }
-        found.click()
+        try {
+            found.click()
+        } catch (e: StaleObjectException) {
+            // The screen drew itself again after we found the text, so nothing was tapped yet.
+            if (tries == 1) throw e
+            return tap(text, tries - 1)
+        }
         phone.waitForIdle()
     }
 
@@ -63,6 +75,8 @@ class PhoneTest {
         context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         tap("Choose a folder")
         tap("Documents")
+        // Android's picker sometimes opens a folder but still lists the one above it. Then go back and open it again.
+        if (phone.wait(Until.hasObject(By.text("org-test")), 10_000) != true) { phone.pressBack(); tap("Documents") }
         tap("org-test")
         tap("Use this folder")
         tap("Allow")
@@ -82,6 +96,9 @@ class PhoneTest {
         runBlocking { graph.thoughty.act(Act.Say("Which notebooks do I have?", emptyList())) }
         until("Thoughty didn't answer: ${graph.thoughty.state.chat}", 20) { graph.thoughty.state.chat.messages.lastOrNull()?.text == "You have one notebook." }
         pairingAlsoSyncsWithGit()
+        // OpenSSL gets Android's own certificates, or it trusts nobody.
+        assertTrue(calendarText("https://github.com/robots.txt", DeviceTrust()).isNotBlank(), "HTTPS doesn't work on Android")
+        passwordsFromOlderVersionsStayReadable()
         theTextBoxSitsOnTheKeyboard()
         youSignInToEmail()
     }
@@ -101,6 +118,15 @@ class PhoneTest {
         graph.settings.update { it.copy(git = it.git.copy(knownHosts = emptyMap())) }
         sync()
         assertEquals(null, health()?.lastFailure, "The sync failed after you forgot the server: ${health()?.detail}")
+    }
+
+    /** Version 1.17 and older locked passwords with this code, and with the same key. */
+    private fun passwordsFromOlderVersionsStayReadable() {
+        val box = PhoneBox()
+        assertEquals("new", String(box.unlock(box.lock("new".toByteArray()))))
+        val key = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.getKey("reorgz", null)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key) }
+        assertEquals("old", String(box.unlock(cipher.iv + cipher.doFinal("old".toByteArray()))))
     }
 
     /** Only a phone has a real browser for the server's page. */

@@ -39,6 +39,7 @@ let
   proton = lib.getExe pkgs.protonmail-bridge;
   accounts = "/run/reorgz-bridge/proton-accounts";
   progress = "/run/reorgz-bridge/proton-progress";
+  certificate = "/run/reorgz-bridge/proton-certificate";
   proton-cli = pkgs.writeShellScript "proton-cli" ''
     ${protonStore}
     # A long line must not wrap, because the page in the app reads whole lines.
@@ -111,16 +112,24 @@ in
         after = [ "network-online.target" ];
         # Bridge makes a password for other programs, and the server needs it. So ask Bridge about its accounts, and
         # give the server what it says. It may need a while to open them. With 5 accounts or fewer, each answer comes
-        # after its own list. NixOS updates Bridge, so it must not update itself.
+        # after its own list. Bridge also made its own certificate, and the server trusts only that one. NixOS updates Bridge, so it must not update itself.
         preStart = ''
           ${protonStore}
           umask 027
-          rm -f ${accounts} ${progress} "$HOME/proton-password"
+          rm -f ${accounts} ${progress} ${certificate} "$HOME/proton-password"
+          install -d -m 700 "$HOME/certificate"
           for wait in 5 15 30; do
-            (sleep "$wait"; echo updates autoupdates disable; echo yes; for n in 0 1 2 3 4; do echo list; echo "info $n"; done; echo exit) \
+            (sleep "$wait"; echo change imap-security; echo no; echo cert export; echo "$HOME/certificate"; echo updates autoupdates disable; echo yes; for n in 0 1 2 3 4; do echo list; echo "info $n"; done; echo exit) \
               | timeout 60 ${proton} --log-level panic --cli 2>/dev/null > ${accounts}.new || true
             if ! grep -q '(locked' ${accounts}.new; then break; fi
           done
+          # The server talks to Bridge only with encryption from the start. Bridge asks about the setting that it doesn't have now.
+          if grep -q 'IMAP setting to "SSL"' ${accounts}.new; then
+            (sleep 5; echo change imap-security; echo yes; echo exit) | timeout 60 ${proton} --log-level panic --cli >/dev/null 2>&1 || true
+          fi
+          # Bridge writes its key there too. Only the certificate leaves the folder.
+          rm -f "$HOME/certificate/key.pem"
+          install -m 640 "$HOME/certificate/cert.pem" ${certificate} || echo "Bridge gave no certificate, so the server can't read its email"
           mv ${accounts}.new ${accounts}
         '';
         script = ''

@@ -30,6 +30,7 @@ let
         questions = "/run/reorgz-bridge/proton";
         accounts = "/run/reorgz-bridge/proton-accounts";
         progress = "/run/reorgz-bridge/proton-progress";
+        certificate = "/run/reorgz-bridge/proton-certificate";
       };
     } // lib.optionalAttrs cfg.thunderbird.enable {
       thunderbird = { screen = "/run/reorgz-mail/screen"; socket = "/run/reorgz-bridge/reorgz-thunderbird"; };
@@ -112,6 +113,7 @@ in
           socket = maybe lib.types.str "The socket file of a Thunderbird that you run yourself. Without one, this module runs Thunderbird.";
           host = maybe lib.types.str "The IMAP server. Without one, it is this machine.";
           port = maybe lib.types.port "The port of the IMAP server. Without one, it is 1143.";
+          certificateFile = maybe lib.types.path "The certificate of an IMAP server that made its own. Every other certificate must be valid.";
           user = maybe lib.types.str "The name to sign in with, if it isn't the address.";
         };
       });

@@ -347,7 +347,7 @@ private fun NoteLines(change: Change, lines: List<Line>, w: Draftwork, ui: Ui) {
         // A tap on the text shows all of it. The other parts open the sheet that the note itself uses.
         val onChange = if (l.part == CardPart.WHOLE || l.part == CardPart.STATE || l.part == CardPart.PROPERTIES || l.part == CardPart.PRIORITY) null else ({ w.changing = l.part })
         if (l.part == CardPart.TEXT) LineRow(l, w, onChange, more = { TextChange(p.text) }) {
-            rich((p.text.firstOrNull { it.side == Side.ADDED && it.text.isNotBlank() } ?: p.text.firstOrNull { it.text.isNotBlank() })?.text.orEmpty().trim())
+            rich((p.text.firstOrNull { it.side == Side.ADDED && it.text.isNotBlank() } ?: p.text.firstOrNull { it.text.isNotBlank() })?.text.orEmpty().trim(), showAddress = true)
         } else LineRow(l, w, onChange, canLeaveOut = l.part != CardPart.WHOLE) {
             when (l.part) {
                 CardPart.WHOLE -> AnnotatedString(when (change.kind) {
@@ -436,7 +436,10 @@ private fun EmailLine(plan: EmailPlan, l: Line, w: Draftwork) {
         CardPart.REPLY -> {
             val text = w.edit ?: plan.reply?.text.orEmpty()
             LineRow(l, w, null, more = { SoftField(text, label = R.string.draft_text, lines = 4) { w.edit = it }; Hint(stringResource(R.string.reply_hint, plan.account), Modifier.padding(top = 8.dp)) }) {
-                AnnotatedString(if (l.part in w.open) stringResource(R.string.reply) else stringResource(R.string.reply_start, text.lineSequence().filter { it.isNotBlank() }.joinToString(" ")))
+                val start = if (l.part in w.open) stringResource(R.string.reply) else stringResource(R.string.reply_start, text.lineSequence().filter { it.isNotBlank() }.joinToString(" "))
+                // The sender can ask for the answer at any address, so you see it if it isn't theirs.
+                val other = plan.reply?.to?.takeIf { !it.contains(plan.address, ignoreCase = true) }
+                AnnotatedString(if (other == null) start else stringResource(R.string.reply_elsewhere, other) + "\n" + start)
             }
         }
         CardPart.TASK -> note(plan.task, R.string.line_email_task)

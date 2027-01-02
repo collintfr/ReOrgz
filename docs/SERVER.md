@@ -177,11 +177,14 @@ On NixOS, the module runs Bridge without a screen. Turn it on as shown in "Add t
 Then sign in once from the app. Bridge makes its own password for the server, and the server picks it up by itself.
 
 On another Linux, install Proton Mail Bridge and run `protonmail-bridge --cli`. Type `login` to sign in. Type `info`
-to see the password that Bridge made, and then `exit`. Put that password in a file. It isn't the password of your
-Proton account. Then keep Bridge running with `protonmail-bridge --noninteractive`.
+to see the password that Bridge made, and put that password in a file. It isn't the password of your Proton account.
+Bridge also made its own certificate. Type `cert export` and a folder, and set `certificateFile` to the file `cert.pem`
+there. Delete the file `key.pem`, because the server doesn't need it. Type `change imap-security`, and answer `yes` if
+Bridge offers "SSL". Type `exit`. Then keep Bridge running with `protonmail-bridge --noninteractive`.
 
-Any other IMAP server works too. Set its `host` and `port`. Port 993 starts with encryption, and every other port
-must offer it with STARTTLS. The server accepts a certificate that nobody vouches for only on the same machine.
+Any other IMAP server works too. Set its `host` and `port`. The port must use encryption from the
+start (SSL/TLS), which is usually port 993. STARTTLS doesn't work. If the server made its own certificate, set
+`certificateFile`. Every other certificate must be valid.
 
 ### Add the accounts
 
@@ -217,6 +220,7 @@ On another Linux, `reorgz-server setup` asks for them. You can also add them to 
     # port = 1143
     # user = "me@proton.example"
     passwordFile = "/etc/reorgz/proton"
+    certificateFile = "/etc/reorgz/bridge/cert.pem"
 
 Then run `check` again. It tries each account. In the app, **Settings > Services** shows when the server
 last read each one, and **Check email now** looks at once. The first look covers only the last day.

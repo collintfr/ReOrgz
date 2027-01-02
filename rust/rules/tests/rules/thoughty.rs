@@ -1191,6 +1191,7 @@ fn email(id: &str, from: &str, subject: &str, hour: u32) -> Email {
         account: "School".to_owned(),
         id: id.to_owned(),
         from: from.to_owned(),
+        reply_to: String::new(),
         to: "me@x".to_owned(),
         subject: subject.to_owned(),
         date,

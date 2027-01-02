@@ -30,7 +30,7 @@ data class GitSettings(
 }
 
 @Serializable
-data class SyncthingSettings(val on: Boolean = false, val url: String = "https://127.0.0.1:8384")
+data class SyncthingSettings(val on: Boolean = false, val url: String = "https://127.0.0.1:8384", val certificate: String = "")
 
 /** How one widget looks. The calendar uses only [showDone]. [rows] 0 means as many as fit. */
 @Serializable

@@ -202,6 +202,7 @@ fun SyncthingScreen() {
         Hint(R.string.syncthing_key_hint)
         Field(R.string.api_key, key, if (old) R.string.keep_secret else null, secret = true) { key = it }
         Field(R.string.address, s.url) { s = s.copy(url = it.trim()) }
+        Field(R.string.syncthing_certificate, s.certificate, R.string.syncthing_certificate_hint, lines = 3, mono = true) { s = s.copy(certificate = it) }
         TestButton { save(); withContext(Dispatchers.IO) { ui.graph.syncthing.status(rescan = false) } }
         WideButton(R.string.save_settings, modifier = Modifier.padding(top = 12.dp)) { save(); ui.back(); ui.sync(Service.SYNCTHING) }
     }

@@ -40,11 +40,18 @@ Run every command through it:
 Add tools to `flake.nix`, not to your machine. Add Kotlin and Android libraries to
 `gradle/libs.versions.toml`, and Rust libraries to the `Cargo.toml` that needs them.
 Use a well-kept library before you write your own code.
+Each Kotlin library has a checksum. After you change one, write them again, as `docs/RELEASES.md` shows.
+
+Never write connection or crypto code for the apps or the server. That covers TLS, SSH, HTTP protocols, checks of
+certificates and keys, signatures and encryption. Let a well-kept library do all of it, and only give it settings.
+Code in tests may do this.
 
 ## 3. Keep logic pure
 
 - `rust/orgzly` parses and edits org text. `rust/rules` makes decisions. Both are pure Rust, and the
   app and the server share them.
+- `rust/client` holds everything behind the screens: files and sync. It reads files and uses the network, and asks `rust/rules` for each decision.
+  The Kotlin code for this moves here, one part at a time.
 - `rust/phone` builds them into one library for Android and for the desktop. UniFFI writes the Kotlin code that calls it.
 - `rust/server` runs Thoughty on the user's own server. It is a thin outer layer too. See `docs/SERVER.md`.
 - `:app` is a thin outer layer in Kotlin. It reads files, calls the network and talks to Android.

@@ -87,6 +87,8 @@ in
           git init --quiet --bare --initial-branch=${lib.escapeShellArg cfg.git.branch} ${repository}.new
           mv ${repository}.new ${repository}
         fi
+        # Refuse broken or harmful files from a device.
+        git -C ${repository} config receive.fsckObjects true
       '';
       serviceConfig = {
         Type = "oneshot";

@@ -1,0 +1,12 @@
+# How the Rust types look in Kotlin.
+[bindings.kotlin]
+package_name = "com.collintfr.reorgz.client"
+android = true
+generate_immutable_records = true
+
+[bindings.kotlin.external_packages]
+rules = "com.collintfr.reorgz.core"
+
+[bindings.kotlin.rename]
+Version = "SavedVersion"
+GitSettings = "GitAccess"

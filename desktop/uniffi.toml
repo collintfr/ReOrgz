@@ -4,3 +4,6 @@ android = false
 
 [crates.rules.bindings.kotlin]
 android = false
+
+[crates.client.bindings.kotlin]
+android = false

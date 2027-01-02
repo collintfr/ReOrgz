@@ -69,7 +69,7 @@
         testTools = [ pkgs.rclone pkgs.syncthing pkgs.git pkgs.openssh ];
         rust = pkgs.rust-bin.stable.latest.default.override { targets = [ "aarch64-linux-android" "x86_64-linux-android" ]; };
         # Emacs checks that org text means the same there. Dovecot is a real mailbox for the server's tests.
-        rustTools = [ rust pkgs.stdenv.cc pkgs.emacs-nox pkgs.git pkgs.openssh pkgs.openssl pkgs.dovecot ];
+        rustTools = [ rust pkgs.stdenv.cc pkgs.perl pkgs.gnumake pkgs.emacs-nox pkgs.git pkgs.openssh pkgs.openssl pkgs.dovecot ];
         buildTools = [ pkgs.jdk21 pkgs.python3 pkgs.cargo-ndk androidSdk ] ++ testTools ++ rustTools;
 
         rustChecks = ''

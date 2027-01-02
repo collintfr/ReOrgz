@@ -18,16 +18,23 @@ import com.collintfr.reorgz.sync.Syncer
 import com.collintfr.reorgz.sync.Syncthing
 import com.collintfr.reorgz.sync.WebDav
 import kotlinx.coroutines.runBlocking
-import okhttp3.OkHttpClient
+import mockwebserver3.Dispatcher
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
+import okhttp3.tls.HandshakeCertificates
+import okhttp3.tls.HeldCertificate
 import org.junit.After
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
-import java.security.MessageDigest
-import java.util.Base64
+import java.security.KeyStore
+import java.security.cert.CertificateFactory
+import java.security.cert.X509Certificate
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -78,14 +85,14 @@ class SyncServersTest {
         fun ok() { sync(); assertNull(health?.lastFailure, health?.detail) }
     }
 
-    private fun webDav(name: String, url: String, password: String = "secret") = Phone(name) {
-        WebDav(OkHttpClient(), { WebDavSettings(true, url, "me") }, { password }, notes, data, merging)
+    private fun webDav(name: String, url: String, password: String = "secret", certificate: String = "") = Phone(name) {
+        WebDav({ WebDavSettings(true, url, "me", certificate) }, { password }, notes, data, merging)
     }
 
     private var known = emptyMap<String, String>()
 
     private fun git(name: String, url: String, key: String = "") = Phone(name) {
-        Git({ GitSettings(true, url, knownHosts = known) }, { "" }, { key }, File(app, "git"), temp.root.resolve("home"), notes, data, merging) { host, id -> known += host to id }
+        Git({ GitSettings(true, url, knownHosts = known) }, { "" }, { key }, File(app, "git"), notes, data, merging) { host, id -> known += host to id }
     }
 
     /** The same story for every service: edits on two phones meet, merge, conflict and settle. */
@@ -147,6 +154,21 @@ class SyncServersTest {
         wrong.sync()
         assertEquals(Failure.SIGN_IN, wrong.health!!.lastFailure)
         assertEquals(Notice.SIGN_IN, wrong.notices.last())
+
+        // A home server with its own certificate works once you paste it. Another one with the same name doesn't help.
+        val (own, other) = List(2) { HeldCertificate.Builder().commonName("home").addSubjectAlternativeName("127.0.0.1").build() }
+        val (cert, key) = listOf(own.certificatePem(), own.privateKeyPkcs8Pem()).map { text -> temp.newFile().apply { writeText(text) }.path }
+        val safe = freePort()
+        start(*command.map { if (it == "127.0.0.1:$port") "127.0.0.1:$safe" else it }.toTypedArray(), "--cert", cert, "--key", key, port = safe)
+        for (refused in listOf("", other.certificatePem(), "not a certificate")) {
+            val d = webDav("d${refused.length}", "https://127.0.0.1:$safe/", certificate = refused)
+            d.sync()
+            assertEquals(Failure.SETUP, d.health!!.lastFailure, d.health!!.detail)
+            assertTrue("certificate" in d.health!!.detail!!)
+        }
+        val d = webDav("d", "https://127.0.0.1:$safe/", certificate = own.certificatePem())
+        d.ok()
+        assertEquals("* While offline\n", d.text("new.org"))
     }
 
     @Test
@@ -218,6 +240,30 @@ class SyncServersTest {
     }
 
     @Test
+    fun `git over https trusts a certificate that you added`() {
+        val made = HeldCertificate.Builder().addSubjectAlternativeName("127.0.0.1").build()
+        val store = temp.root.resolve("added")
+        KeyStore.getInstance("PKCS12").apply { load(null, null); setCertificateEntry("mine", made.certificate) }.let { s -> store.outputStream().use { s.store(it, "secret".toCharArray()) } }
+        val server = MockWebServer().apply {
+            useHttps(HandshakeCertificates.Builder().heldCertificate(made).build().sslSocketFactory())
+            dispatcher = object : Dispatcher() { override fun dispatch(request: RecordedRequest) = MockResponse(code = 401) }
+            start(InetAddress.getByName("127.0.0.1"), 0)
+        }
+        fun failure(name: String) = git(name, "https://127.0.0.1:${server.port}/notes.git", "").let { it.sync(); it.health!! }
+        assertEquals(Failure.SETUP, failure("a").lastFailure)
+        val names = listOf("", "Type", "Password").map { "javax.net.ssl.trustStore$it" }
+        val old = names.map { System.getProperty(it) }
+        try {
+            names.zip(listOf(store.path, "PKCS12", "secret")) { name, value -> System.setProperty(name, value) }
+            // The app gets through to the server, and the server wants a token.
+            failure("b").let { assertEquals(Failure.SIGN_IN, it.lastFailure, it.detail) }
+        } finally {
+            names.zip(old) { name, value -> if (value == null) System.clearProperty(name) else System.setProperty(name, value) }
+            server.close()
+        }
+    }
+
+    @Test
     fun `git over ssh with the app's own key`() {
         val port = freePort()
         val dir = temp.newFolder("ssh")
@@ -250,12 +296,11 @@ class SyncServersTest {
         File(dir, "host").copyTo(File(dir, "ed25519")).setReadable(false, false)
         File(dir, "ed25519").setReadable(true, true)
         restart("ecdsa", "ed25519"); a.ok()
-        // Older versions kept only a hash of the key. It still counts.
-        restart("ed25519")
-        val line = known.values.single()
-        known = known.mapValues { Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256").digest(Git.hostKey(line)!!.encoded)) }
-        a.ok()
-        assertEquals(line, known.values.single())
+        // Very old versions kept only a hash, which the library can't check. So it refuses until you forget the server.
+        val right = known
+        known = known.mapValues { "c29tZSBoYXNo" }; a.sync()
+        assertEquals(Failure.SETUP, a.health!!.lastFailure, a.health!!.detail)
+        known = right; a.ok()
         // Another key instead of the known one is a changed identity.
         restart("ecdsa"); a.sync()
         assertEquals(Failure.SETUP, a.health!!.lastFailure, a.health!!.detail)
@@ -267,7 +312,8 @@ class SyncServersTest {
         val port = freePort()
         val home = temp.newFolder("syncthing")
         run(home, "syncthing", "generate", "--home=${home.path}")
-        val phone = Phone("a") { Syncthing(OkHttpClient(), { SyncthingSettings(true, "https://127.0.0.1:$port") }, { "test-key" }, { folder }, notes, data, merging) }
+        var certificate = ""
+        val phone = Phone("a") { Syncthing({ SyncthingSettings(true, "https://127.0.0.1:$port", certificate) }, { "test-key" }, { folder }, notes, data, merging) }
         val config = File(home, "config.xml")
         config.writeText(
             config.readText().replace(Regex("<apikey>.*?</apikey>"), "<apikey>test-key</apikey>")
@@ -277,6 +323,16 @@ class SyncServersTest {
                 .replace("</configuration>", """<folder id="notes" label="notes" path="${phone.folder.path}" type="sendreceive"></folder></configuration>"""),
         )
         start("syncthing", "serve", "--home=${home.path}", "--no-browser", "--no-upgrade", "--no-restart", "--gui-address=https://127.0.0.1:$port", port = port)
+        val own = File(home, "https-cert.pem").readText()
+        val name = (CertificateFactory.getInstance("X.509").generateCertificate(own.byteInputStream()) as X509Certificate).subjectAlternativeNames.single()[1] as String
+        // Nothing vouches for the first one, and the second one only has the right name.
+        for (wrong in listOf("", HeldCertificate.Builder().commonName(name).addSubjectAlternativeName(name).build().certificatePem())) {
+            certificate = wrong
+            phone.sync()
+            assertEquals(Failure.SETUP, phone.health!!.lastFailure, phone.health!!.detail)
+            assertTrue("https-cert.pem" in phone.health!!.detail!!)
+        }
+        certificate = own
         phone.put("* One\nmine\n* Two\n")
         File(phone.folder, "home.sync-conflict-20261223-100000-ABCDEFG.org").writeText("* One\nmine\n* Two\n* Three\n")
         phone.ok()

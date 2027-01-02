@@ -208,7 +208,12 @@ async fn ask_mail(folder: &Path) -> Result<BTreeMap<String, Mailbox>> {
                 };
                 let file = folder.join(format!("mail-{name}"));
                 replace(&file, &Password::new().with_prompt("IMAP password").interact()?)?;
-                Mailbox::Imap { address: address.clone(), host, port, user: None, password_file: file }
+                let given: String = Input::new()
+                    .with_prompt("Certificate file, if the mail server made its own. Proton Mail Bridge writes one with `cert export`")
+                    .allow_empty(true)
+                    .interact_text()?;
+                let certificate_file = (!given.trim().is_empty()).then(|| PathBuf::from(given.trim()));
+                Mailbox::Imap { address: address.clone(), host, port, user: None, password_file: file, certificate_file }
             } else {
                 Mailbox::Thunderbird { address: address.clone(), socket: None }
             };

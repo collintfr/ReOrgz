@@ -1,9 +1,7 @@
 //! Reads a mailbox over IMAP. Proton Mail Bridge offers one on the same machine.
 
 use std::fmt;
-use std::net::IpAddr;
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use anyhow::{Context, Result, anyhow, bail};
 use async_imap::extensions::idle::IdleResponse;
@@ -18,15 +16,11 @@ use mail_builder::MessageBuilder;
 use mail_parser::{Address, Message, MessageParser};
 use orgzly::text::one_line;
 use orgzly::{Date, DateTime, Time};
+use rules::contacts::address_of;
 use rules::thoughty::{ARCHIVE, Draft, Email, MailChange, Search, TRASH, is_going};
 use tokio::net::TcpStream;
-use tokio_rustls::TlsConnector;
-use tokio_rustls::client::TlsStream;
-use tokio_rustls::rustls::ClientConfig;
-use tokio_rustls::rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
-use tokio_rustls::rustls::crypto::{CryptoProvider, aws_lc_rs, verify_tls12_signature, verify_tls13_signature};
-use tokio_rustls::rustls::pki_types::{CertificateDer, ServerName, UnixTime};
-use tokio_rustls::rustls::{DigitallySignedStruct, Error, SignatureScheme};
+use tokio_native_tls::native_tls::{Certificate, TlsConnector};
+use tokio_native_tls::{TlsConnector as Encryption, TlsStream};
 
 use crate::clock::{local, moment, now};
 use crate::config::secret;
@@ -36,8 +30,6 @@ use super::{LISTEN, PATIENCE, Sent, all_people, people};
 const MOST: usize = 200;
 /// This is enough for the text, which comes before attachments.
 const MOST_BYTES: usize = 512 << 10;
-/// Port 993 starts with encryption. The others start it with a command.
-const SAFE_PORT: u16 = 993;
 
 /// Where the password of a mailbox comes from.
 #[derive(Clone)]
@@ -72,32 +64,11 @@ pub struct Imap {
     pub password: Password,
     pub host: String,
     pub port: u16,
+    /// The certificate that the mailbox made for itself. Other ones must be valid everywhere.
+    pub certificate: Option<PathBuf>,
 }
 
 type Open = Session<TlsStream<TcpStream>>;
-
-/// Accepts any certificate. Proton Mail Bridge makes its own, which nobody else can vouch for. Use this
-/// only on the same machine, where nobody can sit in between.
-#[derive(Debug)]
-struct Own(Arc<CryptoProvider>);
-
-impl ServerCertVerifier for Own {
-    fn verify_server_cert(&self, _: &CertificateDer, _: &[CertificateDer], _: &ServerName, _: &[u8], _: UnixTime) -> Result<ServerCertVerified, Error> {
-        Ok(ServerCertVerified::assertion())
-    }
-
-    fn verify_tls12_signature(&self, message: &[u8], cert: &CertificateDer, signed: &DigitallySignedStruct) -> Result<HandshakeSignatureValid, Error> {
-        verify_tls12_signature(message, cert, signed, &self.0.signature_verification_algorithms)
-    }
-
-    fn verify_tls13_signature(&self, message: &[u8], cert: &CertificateDer, signed: &DigitallySignedStruct) -> Result<HandshakeSignatureValid, Error> {
-        verify_tls13_signature(message, cert, signed, &self.0.signature_verification_algorithms)
-    }
-
-    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        self.0.signature_verification_algorithms.supported_schemes()
-    }
-}
 
 /// The email of the last month or year is often enough.
 const RECENT: [i64; 2] = [30, 365];
@@ -207,10 +178,12 @@ fn is_read(fetched: &Fetch) -> bool {
 
 fn email(fetched: &Fetch) -> Option<Email> {
     let message = MessageParser::default().parse(fetched.header()?)?;
+    let from = addresses(message.from());
     Some(Email {
         id: message.message_id().unwrap_or_default().to_owned(),
-        // An answer goes where the sender wants it.
-        from: addresses(message.reply_to().or_else(|| message.from())),
+        // An answer goes where the sender wants it. Anyone can name any address there, so it isn't the sender.
+        reply_to: Some(addresses(message.reply_to())).filter(|r| address_of(r) != address_of(&from)).unwrap_or_default(),
+        from,
         to: addresses(message.to()),
         subject: message.subject().unwrap_or_default().to_owned(),
         // The sender can write any date, so use the one from the server.
@@ -221,31 +194,24 @@ fn email(fetched: &Fetch) -> Option<Email> {
 }
 
 impl Imap {
-    fn tls(&self) -> Result<ClientConfig> {
-        let provider = Arc::new(aws_lc_rs::default_provider());
-        let is_here = self.host == "localhost" || self.host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback());
-        let builder = ClientConfig::builder_with_provider(provider.clone()).with_safe_default_protocol_versions()?.dangerous();
-        let verifier: Arc<dyn ServerCertVerifier> =
-            if is_here { Arc::new(Own(provider)) } else { Arc::new(rustls_platform_verifier::Verifier::new(provider)?) };
-        Ok(builder.with_custom_certificate_verifier(verifier).with_no_client_auth())
+    /// OpenSSL encrypts the connection and checks the certificate. This only adds the one that the mailbox made for itself.
+    fn encryption(&self) -> Result<Encryption> {
+        let mut settings = TlsConnector::builder();
+        if let Some(file) = &self.certificate {
+            let text = std::fs::read(file).with_context(|| format!("can't read the certificate in {}", file.display()))?;
+            settings.add_root_certificate(Certificate::from_pem(&text).with_context(|| format!("{} holds no certificate", file.display()))?);
+        }
+        Ok(settings.build()?.into())
     }
 
     async fn open(&self) -> Result<Open> {
         let password = self.password.get()?;
         let place = format!("{}:{}", self.host, self.port);
-        let mut stream = TcpStream::connect((self.host.as_str(), self.port)).await.with_context(|| format!("can't reach {place}. Check that it runs"))?;
-        if self.port != SAFE_PORT {
-            let mut plain = Client::new(stream);
-            plain.read_response().await?.context("the mail server hung up")?;
-            plain.run_command_and_check_ok("STARTTLS", None).await.context("the mail server doesn't offer encryption")?;
-            stream = plain.into_inner();
-        }
-        let name = ServerName::try_from(self.host.clone())?;
-        let safe = TlsConnector::from(Arc::new(self.tls()?)).connect(name, stream).await.context("can't start encryption with the mail server")?;
+        let stream = TcpStream::connect((self.host.as_str(), self.port)).await.with_context(|| format!("can't reach {place}. Check that it runs"))?;
+        let advice = "can't start encryption with the mail server. Check that this port uses SSL/TLS and not STARTTLS. If the server made its own certificate, as Proton Mail Bridge does, set certificateFile. docs/SERVER.md says how";
+        let safe = self.encryption()?.connect(&self.host, stream).await.context(advice)?;
         let mut client = Client::new(safe);
-        if self.port == SAFE_PORT {
-            client.read_response().await?.context("the mail server hung up")?;
-        }
+        client.read_response().await?.context("the mail server hung up")?;
         client.login(&self.user, &password).await.map_err(|(e, _)| anyhow!("can't sign in as {}: {e}", self.user))
     }
 

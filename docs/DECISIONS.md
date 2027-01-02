@@ -275,7 +275,7 @@ They approved 164 to 194, about cards, email as it comes in, contacts and the de
 - **Why:** Syncthing makes its own certificate, which Android doesn't trust. The connection never leaves the phone.
 - **Other option:** Asking you to install the certificate.
 - **To change it later:** Easy
-- **Status:** Approved
+- **Status:** Replaced by decision 202
 
 ### 33. No copies of passwords or settings in Google backups
 
@@ -1075,7 +1075,7 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **Why:** Proton Mail Bridge makes its own certificate. On one machine, nobody can sit in between without already controlling it.
 - **Other option:** Asking you to copy the certificate out of Bridge. It is safer by very little, and breaks when Bridge makes a new one.
 - **To change it later:** Easy
-- **Status:** Approved
+- **Status:** Replaced by decision 201
 
 ### 128. Limits for email
 
@@ -1689,3 +1689,128 @@ You approved the plan for these changes. Decisions that the plan didn't name say
 - **Other option:** Wait for a newer graphics library.
 - **To change it later:** Easy
 - **Status:** Approved
+
+### 195. Small Kotlin parts stay
+
+- **Choice:** ReOrgz moves to Rust, screens included. Kotlin stays only where Android needs it: alarms with their ring screen, widgets, notifications, the camera, the folder picker, contacts and updates.
+- **Why:** You want one language, more speed, a smaller app and fewer faults. Android offers these parts only to Java or Kotlin. They only pass things on, and Rust makes every decision.
+- **Other option:** Keep the Kotlin screens, and move only the rest.
+- **To change it later:** Hard
+- **Status:** Approved
+
+### 196. Tauri shows the screens, and Dioxus draws them
+
+- **Choice:** Tauri gives the window and the Android app. The pages inside it are Rust code that uses the library Dioxus.
+- **Why:** In the trial, you found Tauri the smoothest, and it looked the best. With Dioxus as the library, the screens stay in Rust and can use the org code directly.
+- **Limits:** Both draw through the browser part of Android and Linux. Dioxus is young. For example, it adds a new style to the old one in place of replacing it.
+- **Other option:** Dioxus without Tauri, which felt worse on the phone. Slint, where too much was missing. Pages in TypeScript, which are more mature but add a second language.
+- **To change it later:** Hard
+- **Status:** Approved
+
+### 197. The phone gets the desktop's layout
+
+- **Choice:** Both apps use the same screens. Only the room on the screen decides the layout. On a phone, the left bar and Thoughty slide over the page, and a button shows the open tabs.
+- **Why:** One design means less to maintain and less to learn.
+- **Other option:** Two designs, as before.
+- **To change it later:** Hard
+- **Status:** Approved
+
+### 198. Each step of the move is a pull request of its own
+
+- **Choice:** The code behind the screens moves first, one part at a time. Then come the screens: first on the desktop, then on the phone. You approve each merge. No other new features come in with the new screens.
+- **Why:** Today's tests check each part while today's screens still run on top. Faults are easy to see. A fault on the desktop can't make you miss an alarm.
+- **Other option:** Everything at once.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 199. Git in the app is Rust code
+
+- **Choice:** The app uses the library `git2` for its copy of the repository. The server keeps the normal `git` program.
+- **Why:** A phone has no `git` program. This replaces a Java library and its SSH part.
+- **What changes:** Nothing that you see. The app keeps its key, its copy of the repository and the servers that it trusts. In a test, the old and the new code took turns on one repository, and their results matched.
+- **Other option:** `gitoxide`, which is all Rust but can't push yet.
+- **To change it later:** Medium
+- **Status:** Approved
+
+### 200. Git connects with OpenSSL and libssh2
+
+- **Choice:** `git2` makes each connection to a Git server, with OpenSSL for HTTPS and libssh2 for SSH. The phone app brings both along. On the desktop, Nix provides OpenSSL and updates it. We write no connection or crypto code of our own. `AGENTS.md` now has this as a rule.
+- **Why:** You decided this. Experts write and check these libraries. Our own code for this would not be safe.
+- **What changes:** The app gives OpenSSL the certificates that your device trusts, so one that you added yourself keeps working. It gives libssh2 the servers that it knows, and libssh2 refuses a server whose key changed.
+- **Limits:** On the phone, OpenSSL makes the app larger, and only an update of ReOrgz brings its security fixes. If you remove a certificate from your device, restart the app. Very old versions saved only a hash of a server's key. libssh2 can't check that, so the app asks you to forget the server once.
+- **Other option:** `reqwest` and `russh` with our own code between them and `git2`. You rejected this.
+- **To change it later:** Medium
+- **Status:** Approved
+
+### 201. OpenSSL protects the connection to your mailbox
+
+- **Choice:** `tokio-native-tls` gives the server's email connection to OpenSSL, which encrypts it and checks the certificate. The server trusts a mailbox's own certificate only if it gets that file. This replaces decision 127.
+- **Why:** The old code accepted any certificate from the same machine. So another program there could pretend to be Proton Mail Bridge and get your password. It was also our own check, which your rule forbids.
+- **What changes:** On NixOS, Bridge hands its certificate to the server each time it starts, so you do nothing. On another Linux, export it from Bridge once, set `certificateFile`, and switch Bridge from STARTTLS to SSL. `docs/SERVER.md` says how. Until then, the server can't read that account. If Bridge makes a new certificate, export it again.
+- **Limits:** The mailbox must use encryption from the start. With STARTTLS, a connection starts without encryption, and no library we use does that step for us. So the server no longer offers it. Nearly every mail server has port 993 for this.
+- **Other option:** `io-imap`, which makes the whole connection. It changes often, and the server's email code would need a rewrite. Its usual setup also checks a certificate that you give it with code of its own.
+- **To change it later:** Easy. Only one file knows about it.
+- **Status:** Approved
+
+### 202. You give ReOrgz Syncthing's certificate
+
+- **Choice:** Paste Syncthing's certificate once in its settings, as you can for WebDAV. OkHttp then checks the certificate and its name. This replaces decision 32.
+- **Why:** The old code accepted any certificate from this device. So another app on your phone could pretend to be Syncthing and get its API key. It was also our own check, which your rule forbids.
+- **What changes:** If you show Syncthing's status over https, it stops until you paste the certificate. Your files still sync, and changes that clash still merge. Syncthing makes a new certificate before the old one ends, and then you paste it again.
+- **Limits:** On a phone, you must use the export in the Syncthing app to get the certificate. If you set a password for the export, you need an app that can open such a zip file.
+- **Other option:** Accept the certificate that answers first and remember it, as for a Git server over SSH. It is easier for you, but ReOrgz would accept an unchecked certificate that one time, with a check of our own.
+- **To change it later:** Easy
+- **Status:** Approved
+
+### 203. libcurl makes the web requests for sync
+
+- **Choice:** WebDAV, calendar links and Syncthing's status ask their servers through `curl`, the Rust form of libcurl. It uses OpenSSL, as Git does. It signs in with a name and password by itself (basic or digest). We only give it settings.
+- **Why:** One library covers all three, and we write no sign-in or connection code. libcurl is one of the most used libraries for this. Two OkHttp add-ons and 200 lines of Kotlin leave the apps.
+- **What changes:** Nothing that you need to do. Saved settings and the sync history stay. If a WebDAV server moved to another address, ReOrgz now asks you for the new one before it saves anything there.
+- **Limits:** The app brings its own copy of libcurl, so only an update of ReOrgz brings its security fixes. These requests and Git don't use a web proxy from your phone's Wi-Fi settings. The choice what to upload, download or merge stays in Kotlin until the settings and the notes move too.
+- **Other option:** `reqwest`, as on the server. It has no digest sign-in, so we would need another library for that. It also uses other encryption code than Git, and the app would carry both.
+- **To change it later:** Easy. Only one file knows about the library.
+- **Status:** Approved
+
+### 204. Tink locks the passwords on your phone
+
+- **Choice:** Google's library Tink encrypts the passwords and keys that the phone app saves. The key stays in the phone's secure hardware, as before.
+- **Why:** The encryption was Android's own, but a few lines of ours put its result together. Your rule forbids that.
+- **What changes:** Nothing that you need to do. Tink uses the same key and the same form, so the app still reads the passwords that you saved.
+- **Limits:** Tink makes the app a little larger.
+- **Other option:** `androidx.security`, which Google no longer develops and which saves in another form.
+- **To change it later:** Easy. Only one file knows about it.
+- **Status:** Approved
+
+### 205. Repairs after the security check
+
+- **Choice:** You asked for a security check of the app and the server. These faults are repaired:
+  - **Files from a harmful Git server:** A commit with a made-up file name could write a file outside your notes.
+    The sync now stops and names the file. The repository that your own server keeps also refuses such a commit.
+  - **Your keys:** Your Git token and your Syncthing key no longer go along if a server sends the app to another address.
+  - **Email senders:** An email can ask for answers at another address. Thoughty took that address for the sender, so a
+    stranger could look like one of your contacts. Now only the "From" line counts, and the card warns you if your reply goes elsewhere.
+  - **Links:** In Thoughty's text and on cards, you see the address of a link beside its words.
+  - **Calendar links:** They accept only `http` and `https`.
+  - **Other apps on your phone:** They can no longer crash ReOrgz with a wrong day.
+- **Why:** Each one let someone else reach more than they should.
+- **What changes:** If your Git server moved and sends the app on, enter its new address once.
+- **Limits:** The "From" line can be false too. Your email provider checks it, and Thoughty doesn't.
+- **Other option:** Skip a file with a made-up name and sync the rest. You would never learn that someone tried it.
+- **To change it later:** Easy.
+- **Status:** Approved
+
+### 206. The signing key is alone, and each tool is the one we checked
+
+- **Choice:** You asked to protect the release process. GitHub now makes a release in three jobs: one finds the version, one builds the
+  app, and one signs it. Only the last one has your signing key. It runs Android's signing tool and semantic-release, and nothing that the app is built from.
+- **Each outside tool is fixed:** The GitHub actions are named by their exact commit. Gradle and every library have a checksum, and a build stops if
+  one differs. The checksums are in `gradle/verification-metadata.xml`.
+- **No saved libraries:** The jobs that build the released app don't use GitHub's shared cache, which other jobs can fill.
+- **Why:** Before, every library and Gradle plugin ran beside your key. A harmful one could have signed a false update that your phone accepts.
+- **Limits:** A harmful version that we take in ourselves still gets into the app, but it can't steal the key. The checksums show that a file
+  didn't change since we first loaded it, not that it was good then. Someone who takes over your GitHub account can still make a release.
+- **What changes:** A release takes some minutes longer. After you change a library, write the checksums again. `docs/RELEASES.md` shows how.
+- **Other option:** Keep the key off GitHub and sign each release on your computer. That is the safest, but each release then needs you.
+- **To change it later:** Easy.
+- **Status:** Approved, as the plan that you agreed to. The checksums for libraries are an addition to it.

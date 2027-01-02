@@ -367,11 +367,11 @@ private fun Reply(text: String) = Column(Modifier.fillMaxWidth(), Arrangement.sp
     val body = MaterialTheme.typography.bodyLarge.copy(lineHeight = 26.sp)
     remember(text) { proseBlocks(text) }.forEach { b ->
         when (b) {
-            is Block.Heading -> Text(rich(b.v1, ""), Modifier.padding(top = 6.dp), style = MaterialTheme.typography.titleMedium)
-            is Block.Paragraph -> Text(rich(b.v1, ""), style = body)
+            is Block.Heading -> Text(rich(b.v1, "", true), Modifier.padding(top = 6.dp), style = MaterialTheme.typography.titleMedium)
+            is Block.Paragraph -> Text(rich(b.v1, "", true), style = body)
             is Block.Item -> Row(Modifier.padding(start = (4 + b.depth.coerceAtMost(4) * 16).dp)) {
                 Text(b.mark.ifEmpty { "•" }, Modifier.widthIn(min = 20.dp).padding(end = 6.dp), MaterialTheme.colorScheme.onSurfaceVariant, style = body)
-                Text(rich(b.text, ""), style = body)
+                Text(rich(b.text, "", true), style = body)
             }
             is Block.Code -> Surface(Modifier.fillMaxWidth(), RoundedCornerShape(12.dp), MaterialTheme.colorScheme.surfaceContainer) {
                 Text(b.v1, Modifier.horizontalScroll(rememberScrollState()).padding(12.dp), style = MaterialTheme.typography.bodyMedium.mono())

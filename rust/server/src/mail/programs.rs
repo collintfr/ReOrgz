@@ -40,6 +40,8 @@ pub struct Bridge {
     pub accounts: PathBuf,
     /// The lines about the download from its log.
     pub progress: PathBuf,
+    /// The certificate that Bridge made for itself.
+    pub certificate: PathBuf,
     #[serde(default = "super::proton")]
     pub port: u16,
 }
@@ -114,7 +116,14 @@ impl Bridge {
             program: Some(MailProgram::Proton),
             signed_in_as: signed_in_as.to_owned(),
             address: address.clone(),
-            reach: Reach::Imap(Imap { user: address.clone(), address, host: super::here(), port: self.port, password }),
+            reach: Reach::Imap(Imap {
+                user: address.clone(),
+                address,
+                host: super::here(),
+                port: self.port,
+                certificate: Some(self.certificate.clone()),
+                password,
+            }),
         };
         let mut found = Vec::new();
         for it in all {

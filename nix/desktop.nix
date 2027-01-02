@@ -1,5 +1,5 @@
 # The desktop app for Linux. After you change a library in gradle/libs.versions.toml, run `nix run .#desktop-libraries`.
-{ lib, stdenv, makeRustPlatform, rust, gradle_9, jdk21, jre_minimal, makeWrapper, makeDesktopItem, copyDesktopItems, xdg-utils, pkgs, version }:
+{ lib, stdenv, makeRustPlatform, rust, gradle_9, jdk21, jre_minimal, makeWrapper, makeDesktopItem, copyDesktopItems, xdg-utils, pkg-config, openssl, zlib, pkgs, version }:
 let
   files = paths: lib.fileset.toSource { root = ../.; fileset = lib.fileset.intersection (lib.fileset.gitTracked ../.) (lib.fileset.unions paths); };
 
@@ -13,6 +13,10 @@ let
     cargoBuildFlags = [ "-p" "phone" "--features" "bindings" ];
     # `nix run .#rust` runs the tests.
     doCheck = false;
+    nativeBuildInputs = [ pkg-config ];
+    buildInputs = [ openssl zlib ];
+    # The same Git and libssh2 as on the phone. OpenSSL comes from Nix, which updates it.
+    preBuild = "export LIBGIT2_NO_VENDOR=0";
     installPhase = ''
       runHook preInstall
       built=target/${stdenv.hostPlatform.rust.rustcTarget}/release
