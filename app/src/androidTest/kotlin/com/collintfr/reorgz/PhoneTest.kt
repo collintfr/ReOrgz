@@ -7,6 +7,7 @@ import android.view.accessibility.AccessibilityWindowInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiScrollable
 import androidx.test.uiautomator.UiSelector
@@ -45,7 +46,7 @@ class PhoneTest {
     }
 
     /** Android's own screens write some buttons in capitals. */
-    private fun tap(text: String) {
+    private fun tap(text: String, tries: Int = 3) {
         val by = By.text(Pattern.compile(Pattern.quote(text), Pattern.CASE_INSENSITIVE))
         if (phone.wait(Until.hasObject(by), 10_000) != true) runCatching { UiScrollable(UiSelector().scrollable(true)).scrollTextIntoView(text) }
         val found = phone.wait(Until.findObject(by), 10_000)
@@ -53,7 +54,13 @@ class PhoneTest {
             val screen = java.io.ByteArrayOutputStream().also(phone::dumpWindowHierarchy).toString()
             throw AssertionError("Can't find \"$text\" in: " + Regex("text=\"([^\"]+)\"").findAll(screen).joinToString(" | ") { it.groupValues[1] })
         }
-        found.click()
+        try {
+            found.click()
+        } catch (e: StaleObjectException) {
+            // The screen drew itself again after we found the text, so nothing was tapped yet.
+            if (tries == 1) throw e
+            return tap(text, tries - 1)
+        }
         phone.waitForIdle()
     }
 
