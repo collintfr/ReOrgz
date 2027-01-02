@@ -104,8 +104,6 @@ dependencies {
     implementation(libs.jna)
     implementation(libs.okhttp)
     implementation(libs.okhttp.sse)
-    implementation(libs.okhttp.tls)
-    implementation(libs.okhttp.digest)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlin.test.junit4)

@@ -2,10 +2,15 @@
 //!
 //! Unlike `rules`, this code reads files and uses the network. It asks `rules` for every decision.
 
+pub mod calendars;
+pub mod dav;
 pub mod files;
 pub mod git;
 #[cfg(feature = "phone")]
 mod phone;
+pub mod syncthing;
+pub mod trust;
+mod web;
 
 #[cfg(feature = "phone")]
 uniffi::setup_scaffolding!();
@@ -17,12 +22,17 @@ use rules::sync::Failure;
 #[cfg_attr(feature = "phone", derive(uniffi::Error))]
 pub enum SyncError {
     #[error("{detail}")]
-    Failed { kind: Failure, detail: String },
+    Failed {
+        kind: Failure,
+        detail: String,
+        /// How many seconds the server asks us to wait.
+        wait: Option<i64>,
+    },
 }
 
 impl SyncError {
     pub fn new(kind: Failure, detail: impl Into<String>) -> SyncError {
-        SyncError::Failed { kind, detail: detail.into() }
+        SyncError::Failed { kind, detail: detail.into(), wait: None }
     }
     fn setup(detail: impl Into<String>) -> SyncError {
         SyncError::new(Failure::Setup, detail)

@@ -1,48 +1,30 @@
 package com.collintfr.reorgz.sync
 
-import com.burgstaller.okhttp.AuthenticationCacheInterceptor
-import com.burgstaller.okhttp.CachingAuthenticatorDecorator
-import com.burgstaller.okhttp.DispatchingAuthenticator
-import com.burgstaller.okhttp.basic.BasicAuthenticator
-import com.burgstaller.okhttp.digest.CachingAuthenticator
-import com.burgstaller.okhttp.digest.Credentials
-import com.burgstaller.okhttp.digest.DigestAuthenticator
 import com.collintfr.orgzly.*
+import com.collintfr.reorgz.client.DavFolder
+import com.collintfr.reorgz.client.DavSettings
 import com.collintfr.reorgz.core.*
 import com.collintfr.reorgz.data.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.HttpUrl
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody
-import okhttp3.RequestBody.Companion.toRequestBody
-import okhttp3.Response
-import org.w3c.dom.Element
-import java.util.concurrent.ConcurrentHashMap
-import javax.xml.parsers.DocumentBuilderFactory
 
 /** Syncs each notebook with a WebDAV folder, and never writes over a version it hasn't seen. */
 class WebDav(
-    private val http: OkHttpClient, private val settings: () -> WebDavSettings, private val password: () -> String,
+    private val settings: () -> WebDavSettings, private val password: () -> String,
     private val notes: Notes, private val data: Store<SyncData>, private val merging: Merging,
 ) : SyncService {
     override val service = Service.WEBDAV
     override val isOn get() = settings().on
     override val needsNetwork = true
 
-    private data class Remote(val revision: String, val etag: String?)
-
     override suspend fun sync() = withContext(Dispatchers.IO) {
-        val server = Server(settings(), password())
         // A second pass picks up files that changed on the server during the first one.
-        if (pass(server)) pass(server)
-        Unit
+        open(settings(), password()).use { if (pass(it)) pass(it) }
     }
 
     /** Returns true if something changed during the pass, so it needs another one. */
-    private suspend fun pass(server: Server): Boolean {
-        val there = server.list()
+    private suspend fun pass(server: DavFolder): Boolean {
+        val there = guard { server.list() }.associateBy { it.name }
         val here = notes.access { notebooks.associate { it.name to it.doc.text() } }
             ?: throw noFolder()
         val plan = (here.keys + there.keys + data.value.shared.keys).sorted().associateWith { name ->
@@ -62,21 +44,21 @@ class WebDav(
                 FileAction.NOTHING -> Unit
                 FileAction.FORGET -> forget(name)
                 FileAction.CREATE, FileAction.UPLOAD ->
-                    server.put(name, mine!!, remote?.etag)?.let { share(mine, it) } ?: run { again = true }
+                    server.save(name, mine!!, remote?.etag)?.let { share(mine, it) } ?: run { again = true }
                 FileAction.DOWNLOAD -> {
-                    val (text, revision) = server.get(name) ?: run { again = true; continue }
+                    val (text, revision) = server.read(name) ?: run { again = true; continue }
                     // Skip the file if the user changed it during the download.
                     if (writeIfSame(name, mine, text)) share(text, revision) else again = true
                 }
                 FileAction.MERGE -> {
-                    val (text, revision) = server.get(name) ?: run { again = true; continue }
+                    val (text, revision) = server.read(name) ?: run { again = true; continue }
                     val base = if (data.value.shared[name] == null) null else merging.base(name)
                     val merged = merging.merge(service, name, name, base, mine!!, text) ?: continue
                     if (!writeIfSame(name, mine, merged)) { again = true; continue }
                     if (merged == text) share(text, revision)
-                    else server.put(name, merged, revision.takeIf { it.startsWith("\"") })?.let { share(merged, it) } ?: run { again = true }
+                    else server.save(name, merged, revision.takeIf { it.startsWith("\"") })?.let { share(merged, it) } ?: run { again = true }
                 }
-                FileAction.DELETE_THERE -> { server.delete(name, remote?.etag); forget(name) }
+                FileAction.DELETE_THERE -> { guard { server.delete(name, remote?.etag) }; forget(name) }
                 FileAction.DELETE_HERE -> {
                     val same = notes.access { (text(name) == mine).also { if (it) delete(name) } } == true
                     if (same) forget(name) else again = true
@@ -85,6 +67,10 @@ class WebDav(
         }
         return again
     }
+
+    private fun DavFolder.read(name: String): Pair<String, String>? = guard { get(name) }?.let { Notes.decode(it.bytes).first to it.revision }
+
+    private fun DavFolder.save(name: String, text: String, expected: String?): String? = guard { put(name, text.toByteArray(), expected) }
 
     private suspend fun writeIfSame(name: String, expected: String?, text: String): Boolean =
         notes.access { (text(name) == expected).also { if (it) write(name, text) } } == true
@@ -95,98 +81,7 @@ class WebDav(
     }
 
     /** Checks the address and password without changing anything. */
-    suspend fun test(candidate: WebDavSettings, secret: String) = withContext(Dispatchers.IO) { Server(candidate, secret).list(); Unit }
+    suspend fun test(candidate: WebDavSettings, secret: String) = withContext(Dispatchers.IO) { open(candidate, secret).use { guard { it.list() } }; Unit }
 
-    private inner class Server(s: WebDavSettings, password: String) {
-        private val root: HttpUrl = webAddress(s.url, "/") ?: throw SyncFailure(Failure.SETUP, "The WebDAV address isn't valid.")
-        private val client = http.newBuilder().apply {
-            if (s.user.isNotEmpty()) {
-                val credentials = Credentials(s.user, password)
-                val cache = ConcurrentHashMap<String, CachingAuthenticator>()
-                val pick = DispatchingAuthenticator.Builder()
-                    .with("digest", DigestAuthenticator(credentials)).with("basic", BasicAuthenticator(credentials)).build()
-                authenticator(CachingAuthenticatorDecorator(pick, cache))
-                addInterceptor(AuthenticationCacheInterceptor(cache))
-            }
-            if (s.certificate.isNotBlank()) trust(certificates(s.certificate))
-        }.build()
-
-        private fun url(name: String) = root.newBuilder().apply { name.trimEnd('/').split('/').forEach { addPathSegment(it) }; if (name.endsWith("/")) addPathSegment("") }.build()
-
-        private fun <T> call(request: Request.Builder, use: (Response) -> T): T = client.ask(request.build(), use)
-
-        private fun Response.check(allow: Set<Int> = emptySet()): Response {
-            if (isSuccessful || code in allow) return this
-            val wait = header("Retry-After")?.toLongOrNull()
-            throw when (code) {
-                401, 403 -> SyncFailure(Failure.SIGN_IN, "The server refused your name or password ($code).")
-                404 -> SyncFailure(Failure.SETUP, "The server has no folder at this address (404).")
-                in 400..422 -> SyncFailure(Failure.SETUP, "The server refused the request ($code).")
-                else -> SyncFailure(Failure.SERVER, "The server has a problem ($code).", wait)
-            }
-        }
-
-        fun list(): Map<String, Remote> {
-            val found = LinkedHashMap<String, Remote>()
-            val queue = ArrayDeque(listOf(""))
-            while (queue.isNotEmpty()) {
-                val folder = queue.removeFirst()
-                val address = if (folder.isEmpty()) root else url(folder)
-                val body = """<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/><d:getetag/><d:getlastmodified/><d:getcontentlength/></d:prop></d:propfind>"""
-                val xml = call(Request.Builder().url(address).header("Depth", "1").method("PROPFIND", body.toRequestBody())) { it.check().body.bytes() }
-                for ((path, isFolder, remote) in parse(xml, address)) {
-                    val name = path.removePrefix(root.encodedPath).let { p -> p.split('/').joinToString("/") { decode(it) } }
-                    if (path == address.encodedPath || !path.startsWith(root.encodedPath) || name.isBlank()) continue
-                    if (isFolder) { if (name.split('/').none { it.startsWith(".") }) queue += name.trimEnd('/') + "/" }
-                    else if (Notes.isOurs(name) && Notes.safe(name)) found[name] = remote
-                }
-            }
-            return found
-        }
-
-        private fun decode(segment: String) = root.newBuilder().encodedPath("/$segment").build().pathSegments.last()
-
-        private fun parse(xml: ByteArray, address: HttpUrl): List<Triple<String, Boolean, Remote>> {
-            val factory = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
-            val responses = factory.newDocumentBuilder().parse(xml.inputStream()).getElementsByTagNameNS("DAV:", "response")
-            return (0 until responses.length).mapNotNull { i ->
-                val item = responses.item(i) as Element
-                fun value(tag: String) = item.getElementsByTagNameNS("DAV:", tag).item(0)?.textContent?.trim()?.ifEmpty { null }
-                val path = value("href")?.let { address.resolve(it) }?.encodedPath ?: return@mapNotNull null
-                val etag = value("getetag")?.takeIf { it.startsWith("\"") }
-                Triple(path, item.getElementsByTagNameNS("DAV:", "collection").length > 0, Remote(etag ?: "${value("getetag")} ${value("getlastmodified")} ${value("getcontentlength")}", etag))
-            }
-        }
-
-        private fun revision(name: String): Remote? =
-            call(Request.Builder().url(url(name)).header("Depth", "0").method("PROPFIND", null)) { r ->
-                if (r.code == 404) null else parse(r.check().body.bytes(), url(name)).firstOrNull()?.third
-            }
-
-        /** Returns the text and its revision, or null if the file changed or went away meanwhile. */
-        fun get(name: String): Pair<String, String>? {
-            val before = revision(name) ?: return null
-            val text = call(Request.Builder().url(url(name))) { r -> if (r.code == 404) null else Notes.decode(r.check().body.bytes()).first } ?: return null
-            return if (revision(name) == before) text to before.revision else null
-        }
-
-        /** Saves the file and returns its new revision. Returns null if someone else changed it first. */
-        fun put(name: String, text: String, expected: String?): String? {
-            if (expected != null && revision(name)?.etag != expected) return null
-            foldersOf(name).forEach { folder ->
-                call(Request.Builder().url(url("$folder/")).method("MKCOL", null)) { it.check(setOf(405)) }
-            }
-            val body: RequestBody = text.toByteArray().toRequestBody()
-            val request = Request.Builder().url(url(name)).put(body)
-            if (expected != null) request.header("If-Match", expected) else request.header("If-None-Match", "*")
-            val saved = call(request) { r -> r.check(setOf(412)).code != 412 }
-            if (!saved) return null
-            return revision(name)?.revision
-        }
-
-        fun delete(name: String, expected: String?) {
-            if (expected != null && revision(name)?.etag != expected) return
-            call(Request.Builder().url(url(name)).delete()) { it.check(setOf(404)) }
-        }
-    }
+    private fun open(s: WebDavSettings, password: String) = guard { DavFolder.open(DavSettings(s.url, s.user, password, s.certificate), DeviceTrust()) }
 }

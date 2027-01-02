@@ -26,6 +26,7 @@ use rules::sync::conflict_of;
 pub use key::{new_key, public_line};
 
 use crate::files::write_safely;
+use crate::trust::Trust;
 use crate::{SyncError, Synced};
 
 #[derive(Clone, Debug, Default)]
@@ -52,15 +53,6 @@ impl GitSettings {
         };
         self.url.starts_with("ssh://") || is_short()
     }
-}
-
-/// What the user and the device trust.
-#[cfg_attr(feature = "phone", uniffi::export(with_foreign))]
-pub trait Trust: Debug + Send + Sync {
-    /// Keeps the key of a server that the app sees for the first time.
-    fn host(&self, address: String, key: String);
-    /// The certificates that the device trusts, with the ones that the user added.
-    fn certificates(&self) -> Vec<Vec<u8>>;
 }
 
 /// A file in the notebooks folder. `modified` counts milliseconds.

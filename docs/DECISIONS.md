@@ -1761,3 +1761,13 @@ You approved the plan for these changes. Decisions that the plan didn't name say
 - **Other option:** Accept the certificate that answers first and remember it, as for a Git server over SSH. It is easier for you, but ReOrgz would accept an unchecked certificate that one time, with a check of our own.
 - **To change it later:** Easy
 - **Status:** Approved
+
+### 203. libcurl makes the web requests for sync
+
+- **Choice:** WebDAV, calendar links and Syncthing's status ask their servers through `curl`, the Rust form of libcurl. It uses OpenSSL, as Git does. It signs in with a name and password by itself (basic or digest). We only give it settings.
+- **Why:** One library covers all three, and we write no sign-in or connection code. libcurl is one of the most used libraries for this. Two OkHttp add-ons and 200 lines of Kotlin leave the apps.
+- **What changes:** Nothing that you need to do. Saved settings and the sync history stay. If a WebDAV server moved to another address, ReOrgz now asks you for the new one before it saves anything there.
+- **Limits:** The app brings its own copy of libcurl, so only an update of ReOrgz brings its security fixes. These requests and Git don't use a web proxy from your phone's Wi-Fi settings. The choice what to upload, download or merge stays in Kotlin until the settings and the notes move too.
+- **Other option:** `reqwest`, as on the server. It has no digest sign-in, so we would need another library for that. It also uses other encryption code than Git, and the app would carry both.
+- **To change it later:** Easy. Only one file knows about the library.
+- **Status:** Waiting for your approval

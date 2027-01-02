@@ -17,13 +17,11 @@ import com.collintfr.reorgz.sync.SyncService
 import com.collintfr.reorgz.sync.Syncer
 import com.collintfr.reorgz.sync.Syncthing
 import com.collintfr.reorgz.sync.WebDav
-import com.collintfr.reorgz.sync.certificates
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
-import okhttp3.OkHttpClient
 import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
 import org.junit.After
@@ -35,6 +33,8 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.security.KeyStore
+import java.security.cert.CertificateFactory
+import java.security.cert.X509Certificate
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -85,8 +85,8 @@ class SyncServersTest {
         fun ok() { sync(); assertNull(health?.lastFailure, health?.detail) }
     }
 
-    private fun webDav(name: String, url: String, password: String = "secret") = Phone(name) {
-        WebDav(OkHttpClient(), { WebDavSettings(true, url, "me") }, { password }, notes, data, merging)
+    private fun webDav(name: String, url: String, password: String = "secret", certificate: String = "") = Phone(name) {
+        WebDav({ WebDavSettings(true, url, "me", certificate) }, { password }, notes, data, merging)
     }
 
     private var known = emptyMap<String, String>()
@@ -154,6 +154,21 @@ class SyncServersTest {
         wrong.sync()
         assertEquals(Failure.SIGN_IN, wrong.health!!.lastFailure)
         assertEquals(Notice.SIGN_IN, wrong.notices.last())
+
+        // A home server with its own certificate works once you paste it. Another one with the same name doesn't help.
+        val (own, other) = List(2) { HeldCertificate.Builder().commonName("home").addSubjectAlternativeName("127.0.0.1").build() }
+        val (cert, key) = listOf(own.certificatePem(), own.privateKeyPkcs8Pem()).map { text -> temp.newFile().apply { writeText(text) }.path }
+        val safe = freePort()
+        start(*command.map { if (it == "127.0.0.1:$port") "127.0.0.1:$safe" else it }.toTypedArray(), "--cert", cert, "--key", key, port = safe)
+        for (refused in listOf("", other.certificatePem(), "not a certificate")) {
+            val d = webDav("d${refused.length}", "https://127.0.0.1:$safe/", certificate = refused)
+            d.sync()
+            assertEquals(Failure.SETUP, d.health!!.lastFailure, d.health!!.detail)
+            assertTrue("certificate" in d.health!!.detail!!)
+        }
+        val d = webDav("d", "https://127.0.0.1:$safe/", certificate = own.certificatePem())
+        d.ok()
+        assertEquals("* While offline\n", d.text("new.org"))
     }
 
     @Test
@@ -298,7 +313,7 @@ class SyncServersTest {
         val home = temp.newFolder("syncthing")
         run(home, "syncthing", "generate", "--home=${home.path}")
         var certificate = ""
-        val phone = Phone("a") { Syncthing(OkHttpClient(), { SyncthingSettings(true, "https://127.0.0.1:$port", certificate) }, { "test-key" }, { folder }, notes, data, merging) }
+        val phone = Phone("a") { Syncthing({ SyncthingSettings(true, "https://127.0.0.1:$port", certificate) }, { "test-key" }, { folder }, notes, data, merging) }
         val config = File(home, "config.xml")
         config.writeText(
             config.readText().replace(Regex("<apikey>.*?</apikey>"), "<apikey>test-key</apikey>")
@@ -309,7 +324,7 @@ class SyncServersTest {
         )
         start("syncthing", "serve", "--home=${home.path}", "--no-browser", "--no-upgrade", "--no-restart", "--gui-address=https://127.0.0.1:$port", port = port)
         val own = File(home, "https-cert.pem").readText()
-        val name = certificates(own).single().subjectAlternativeNames.single()[1] as String
+        val name = (CertificateFactory.getInstance("X.509").generateCertificate(own.byteInputStream()) as X509Certificate).subjectAlternativeNames.single()[1] as String
         // Nothing vouches for the first one, and the second one only has the right name.
         for (wrong in listOf("", HeldCertificate.Builder().commonName(name).addSubjectAlternativeName(name).build().certificatePem())) {
             certificate = wrong

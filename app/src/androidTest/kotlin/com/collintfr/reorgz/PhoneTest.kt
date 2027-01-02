@@ -12,6 +12,7 @@ import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiScrollable
 import androidx.test.uiautomator.UiSelector
 import androidx.test.uiautomator.Until
+import com.collintfr.reorgz.client.calendarText
 import com.collintfr.reorgz.alarm.RingService
 import com.collintfr.reorgz.core.AlarmEvent
 import com.collintfr.reorgz.data.title
@@ -23,6 +24,7 @@ import com.collintfr.reorgz.core.Pairing
 import com.collintfr.reorgz.core.Trigger
 import com.collintfr.reorgz.sync.Service
 import com.collintfr.reorgz.ui.MainActivity
+import com.collintfr.reorgz.sync.DeviceTrust
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -89,6 +91,8 @@ class PhoneTest {
         runBlocking { graph.thoughty.act(Act.Say("Which notebooks do I have?", emptyList())) }
         until("Thoughty didn't answer: ${graph.thoughty.state.chat}", 20) { graph.thoughty.state.chat.messages.lastOrNull()?.text == "You have one notebook." }
         pairingAlsoSyncsWithGit()
+        // OpenSSL gets Android's own certificates, or it trusts nobody.
+        assertTrue(calendarText("https://github.com/robots.txt", DeviceTrust()).isNotBlank(), "HTTPS doesn't work on Android")
         theTextBoxSitsOnTheKeyboard()
         youSignInToEmail()
     }

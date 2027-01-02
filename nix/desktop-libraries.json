@@ -557,11 +557,6 @@
    "module": "sha256-FtP84luYT4GgMSWMcI9ffZ7o4seFK+uFfSLPUkAxMV0=",
    "pom": "sha256-TsEaIguQZZl7kqTJfVMuRQ8+C7vAip2qKqAHv6KF5kg="
   },
-  "com/squareup/okhttp3#okhttp-tls/5.3.2": {
-   "jar": "sha256-LBzdFnPH2UBa3mZV6tSlb/EcIFtKA2rnDKAc52w3/Xg=",
-   "module": "sha256-D59dPi1yhAcakAjZQ2n1/C777CIvz8NEaBTC/MGrzwE=",
-   "pom": "sha256-GYyIt2+ktR+gtASJhoKBGNtmRHBVbh9n01oDJVNwZvI="
-  },
   "com/squareup/okhttp3#okhttp/5.3.2": {
    "module": "sha256-C3d0IDpza10i/EW1IuySe74skEh91YZbZOV+AGBeRxE=",
    "pom": "sha256-+Uc3LE3YSPdSrvaDfRUXRhxETB1Dr1rrFebyvXN7sHI="
@@ -615,11 +610,6 @@
   "commons-logging#commons-logging/1.2": {
    "jar": "sha256-2t3qHqC+D1aXirMAa4rJKDSv7vvZt+TmMW/KV98PpjY=",
    "pom": "sha256-yRq1qlcNhvb9B8wVjsa8LFAIBAKXLukXn+JBAHOfuyA="
-  },
-  "io/github/rburgst#okhttp-digest/3.1.1": {
-   "jar": "sha256-hsPgnZVs0Le3hUcq38ZQ5+h9OBzAa6b3fkhQGJbxUVo=",
-   "module": "sha256-ChSzDgBazr0gZbfhFVvfUM3PPBLvqoC65b1rIq8wsbE=",
-   "pom": "sha256-qH+ltki+sqKaZh1dZ/9HHrlkJdqmNvQ8mGDJtXVS8wQ="
   },
   "io/github/vinceglb#filekit-core-jvm/0.17.1": {
    "jar": "sha256-LKOFaT27WWD7gOLF5n+D55qoyp8tSSY5dvMCbr80+RY=",

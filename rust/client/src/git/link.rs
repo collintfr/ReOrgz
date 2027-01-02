@@ -12,8 +12,9 @@ use git2::{CertificateCheckStatus, Cred, CredentialType, Error, ErrorClass, Erro
 use parking_lot::Mutex;
 use rules::sync::Failure;
 
-use super::{GitSettings, Trust, key};
+use super::{GitSettings, key};
 use crate::files::write_safely;
+use crate::trust::{Trust, pem};
 use crate::{SyncError, Synced};
 
 const WAIT_MILLISECONDS: i32 = 45_000;
@@ -106,9 +107,8 @@ fn give_known_hosts(s: &GitSettings, home: &Path) -> io::Result<()> {
 
 /// Gives OpenSSL the certificates that the device trusts, so that the ones you added count too.
 fn give_certificates(all: &[Vec<u8>], home: &Path) -> Synced<()> {
-    let pem: String = all.iter().map(|c| format!("-----BEGIN CERTIFICATE-----\n{}\n-----END CERTIFICATE-----\n", BASE64.encode(c))).collect();
     let file = home.join("certificates.pem");
-    write_safely(&file, pem.as_bytes())?;
+    write_safely(&file, pem(all).as_bytes())?;
     // SAFETY: the lock keeps other connections out.
     Ok(unsafe { opts::set_ssl_cert_file(file) }?)
 }

@@ -5,7 +5,6 @@ import com.collintfr.reorgz.client.GitAccess
 import com.collintfr.reorgz.client.GitCopy
 import com.collintfr.reorgz.client.SyncFolder
 import com.collintfr.reorgz.client.SyncException
-import com.collintfr.reorgz.client.Trust
 import com.collintfr.reorgz.client.newGitKey
 import com.collintfr.reorgz.client.publicGitKey
 import com.collintfr.reorgz.core.*
@@ -13,9 +12,6 @@ import com.collintfr.reorgz.data.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.security.KeyStore
-import javax.net.ssl.TrustManagerFactory
-import javax.net.ssl.X509TrustManager
 
 data class Version(val id: String, val time: Long, val author: String, val message: String)
 
@@ -34,8 +30,6 @@ class Git(
 
     private suspend fun <T> work(block: () -> T): T = withContext(Dispatchers.IO) { guard(block) }
 
-    private inline fun <T> guard(block: () -> T): T = try { block() } catch (e: SyncException.Failed) { throw SyncFailure(e.kind, e.detail) }
-
     override suspend fun sync() = withContext(Dispatchers.IO) {
         if (settings().url.isBlank()) throw SyncFailure(Failure.SETUP, "The repository address is missing.")
         repeat(4) {
@@ -49,7 +43,7 @@ class Git(
     /** The notebooks folder, as Rust sees it. */
     private inner class Files(private val access: Notes.Access) : SyncFolder {
         private fun <T> tell(block: () -> T): T = try { block() } catch (e: Exception) {
-            throw Syncer.explain(e).let { SyncException.Failed(it.kind, it.detail) }
+            throw Syncer.explain(e).let { SyncException.Failed(it.kind, it.detail, it.retryAfterSeconds) }
         }
 
         override fun list() = tell { access.folder.list()?.map { FolderFile(it.name, it.modified, it.length) } }
@@ -81,12 +75,4 @@ class Git(
         /** The line that the user adds to the Git server. */
         fun publicLine(text: String): String? = publicGitKey(text)
     }
-}
-
-/** What this device trusts. So a certificate that the user added to Android or to Java counts too. */
-private class DeviceTrust(private val trustHost: (String, String) -> Unit) : Trust {
-    override fun host(address: String, key: String) = trustHost(address, key)
-
-    override fun certificates(): List<ByteArray> = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(null as KeyStore?) }
-        .trustManagers.filterIsInstance<X509TrustManager>().flatMap { it.acceptedIssuers.toList() }.map { it.encoded }
 }

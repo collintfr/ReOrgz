@@ -12,9 +12,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import java.io.File
 import java.io.IOException
-import java.net.ProtocolException
-import java.security.cert.CertificateException
-import javax.net.ssl.SSLException
 
 enum class Service(val label: Int) { WEBDAV(R.string.webdav), GIT(R.string.git), SYNCTHING(R.string.syncthing), CALENDARS(R.string.calendars) }
 
@@ -142,8 +139,6 @@ class Syncer(
             chain.filterIsInstance<SyncFailure>().firstOrNull()?.let { return Outcome.Failed(it.kind, it.message.orEmpty(), it.retryAfter) }
             val text = chain.mapNotNull { it.message }.lastOrNull() ?: e.javaClass.simpleName
             return when {
-                chain.any { it is CertificateException } || e is SSLException && "timed out" !in text -> Outcome.Failed(Failure.SETUP, text, null)
-                e is ProtocolException -> Outcome.Failed(Failure.SERVER, text, null)
                 chain.any { it is IOException } -> Outcome.Failed(Failure.UNREACHABLE, text, null)
                 else -> Outcome.Failed(Failure.SETUP, text, null)
             }

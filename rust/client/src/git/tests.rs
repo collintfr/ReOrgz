@@ -11,7 +11,8 @@ use rustls::pki_types::PrivateKeyDer;
 use rustls::{ServerConfig, ServerConnection, StreamOwned};
 use tempfile::TempDir;
 
-use super::{FolderFile, GitCopy, GitSettings, SyncFolder, Trust};
+use super::{FolderFile, GitCopy, GitSettings, SyncFolder};
+use crate::trust::Trust;
 use crate::{SyncError, Synced};
 
 /// Trusts only these certificates.

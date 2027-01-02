@@ -52,13 +52,13 @@ abstract class Graph(val device: Device) {
     protected val http: OkHttpClient = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).writeTimeout(60, TimeUnit.SECONDS).build()
     val syncData = store("sync.json", SyncData())
     val merging = Merging(syncData, File(device.home, "bases"))
-    val webDav = WebDav(http, { settings.value.webDav }, { secrets[Secrets.WEBDAV] }, notes, syncData, merging)
-    val syncthing = Syncthing(http, { settings.value.syncthing }, { secrets[Secrets.SYNCTHING] }, { folder?.path }, notes, syncData, merging)
+    val webDav = WebDav({ settings.value.webDav }, { secrets[Secrets.WEBDAV] }, notes, syncData, merging)
+    val syncthing = Syncthing({ settings.value.syncthing }, { secrets[Secrets.SYNCTHING] }, { folder?.path }, notes, syncData, merging)
     val git = Git(
         { settings.value.git }, { secrets[Secrets.GIT_TOKEN] }, { secrets[Secrets.GIT_KEY] }, File(device.home, "git"),
         notes, syncData, merging,
     ) { host, print -> settings.update { it.copy(git = it.git.copy(knownHosts = it.git.knownHosts + (host to print))) } }
-    val calendars = Calendars(http, notes)
+    val calendars = Calendars(notes)
     // The calendars come first, so that the other services send the new events. After that,
     // Syncthing's conflict files merge first, so the other services send the merged text.
     val syncer = Syncer(syncData, listOf(calendars, syncthing, webDav, git), device::isOnline, System::currentTimeMillis, Random::nextDouble, device::onSync, device::retrySync)
