@@ -136,9 +136,9 @@ fun TextChange(text: List<DiffLine>) {
         val l = text[i]
         val t = l.text.trimEnd('\n', '\r')
         when (l.side) {
-            Side.SAME -> Text(rich(t), style = MaterialTheme.typography.bodyMedium)
-            Side.REMOVED -> Text(rich(t), color = colors.error, textDecoration = TextDecoration.LineThrough, style = MaterialTheme.typography.bodyMedium)
-            Side.ADDED -> Text(rich(t), Modifier.background(colors.primaryContainer), colors.onPrimaryContainer, style = MaterialTheme.typography.bodyMedium)
+            Side.SAME -> Text(rich(t, showAddress = true), style = MaterialTheme.typography.bodyMedium)
+            Side.REMOVED -> Text(rich(t, showAddress = true), color = colors.error, textDecoration = TextDecoration.LineThrough, style = MaterialTheme.typography.bodyMedium)
+            Side.ADDED -> Text(rich(t, showAddress = true), Modifier.background(colors.primaryContainer), colors.onPrimaryContainer, style = MaterialTheme.typography.bodyMedium)
         }
     }; if (last in 0 until text.lastIndex) Hint("…") }
 }

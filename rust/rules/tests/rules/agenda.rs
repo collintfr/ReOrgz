@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use orgzly::{Query, Timestamp};
 use rules::agenda::{AgendaDay, AgendaItem, AgendaPage, AgendaView, DayPart, Scope, build, page, preview};
-use rules::links::{LinkTarget, resolve};
+use rules::links::{LinkTarget, address, resolve};
 use rules::notebook::{find, find_handle, fresh};
 use rules::recent::{count_tags, rank, use_word};
 
@@ -150,6 +150,9 @@ fn links_open_the_note_notebook_or_file_that_they_name() {
     let books = [home, named("work/plan.org", "* Plan"), named("work/home.org", "* Bills")];
     let go = |link: &str| resolve(link, "home.org", &books);
     let from_plan = |link: &str| resolve(link, "work/plan.org", &books);
+    // Thoughty's text shows where a link leads, except to a note.
+    assert_eq!(address("https://a.example/?q=1").as_deref(), Some("https://a.example/?q=1"));
+    assert!(address("file:~/.ssh/id").is_some() && address("*Pay rent").is_none() && address("id:abc-1").is_none());
     let rent = Some(LinkTarget::Note(books[0].entry_ref(1)));
     for link in ["id:abc-1", "#rent", "*Pay rent", "pay rent", "file:home.org::*Pay rent", "file:./home.org::#rent"] {
         assert_eq!(go(link), rent, "{link}");

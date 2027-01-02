@@ -16,6 +16,7 @@ use mail_builder::MessageBuilder;
 use mail_parser::{Address, Message, MessageParser};
 use orgzly::text::one_line;
 use orgzly::{Date, DateTime, Time};
+use rules::contacts::address_of;
 use rules::thoughty::{ARCHIVE, Draft, Email, MailChange, Search, TRASH, is_going};
 use tokio::net::TcpStream;
 use tokio_native_tls::native_tls::{Certificate, TlsConnector};
@@ -177,10 +178,12 @@ fn is_read(fetched: &Fetch) -> bool {
 
 fn email(fetched: &Fetch) -> Option<Email> {
     let message = MessageParser::default().parse(fetched.header()?)?;
+    let from = addresses(message.from());
     Some(Email {
         id: message.message_id().unwrap_or_default().to_owned(),
-        // An answer goes where the sender wants it.
-        from: addresses(message.reply_to().or_else(|| message.from())),
+        // An answer goes where the sender wants it. Anyone can name any address there, so it isn't the sender.
+        reply_to: Some(addresses(message.reply_to())).filter(|r| address_of(r) != address_of(&from)).unwrap_or_default(),
+        from,
         to: addresses(message.to()),
         subject: message.subject().unwrap_or_default().to_owned(),
         // The sender can write any date, so use the one from the server.

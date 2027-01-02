@@ -58,6 +58,8 @@ pub struct Web {
     easy: Easy2<Reader>,
     /// What to tell the user if the library refuses the server's certificate.
     pub untrusted: &'static str,
+    /// True if a question may follow the server to another address. Headers such as a key go along.
+    pub follows: bool,
 }
 
 impl Web {
@@ -82,7 +84,7 @@ impl Web {
         if !trusted.is_empty() {
             easy.ssl_cainfo_blob(trusted.as_bytes()).map_err(|e| explain(&e))?;
         }
-        Ok(Web { easy, untrusted: UNTRUSTED })
+        Ok(Web { easy, untrusted: UNTRUSTED, follows: true })
     }
 
     /// Lets the library sign in, in the safest way that the server offers.
@@ -118,7 +120,7 @@ impl Web {
                 easy.get(true)?;
             }
             easy.custom_request(method)?;
-            easy.follow_location(["GET", "PROPFIND"].contains(&method))?;
+            easy.follow_location(self.follows && ["GET", "PROPFIND"].contains(&method))?;
             // Without this, the question loses its text on the way to the new address.
             easy.post_redirections(PostRedirections::new().redirect_all(true))?;
             let mut list = List::new();

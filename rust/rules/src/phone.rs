@@ -132,6 +132,12 @@ pub fn resolve_link(link: &str, from: &str, notebooks: &[Notebook]) -> Option<Li
     links::resolve(link, from, notebooks)
 }
 
+/// Where a link leads, if it leads out of the notebooks. Show it beside a label that you didn't write.
+#[uniffi::export]
+pub fn link_address(link: &str) -> Option<String> {
+    links::address(link)
+}
+
 /// A note that a search found.
 #[derive(uniffi::Record)]
 pub struct Hit {

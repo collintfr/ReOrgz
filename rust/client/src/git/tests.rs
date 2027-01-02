@@ -4,6 +4,7 @@ use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
+use std::sync::mpsc::{Receiver, channel};
 use std::time::UNIX_EPOCH;
 
 use rules::sync::Failure;
@@ -12,6 +13,8 @@ use rustls::{ServerConfig, ServerConnection, StreamOwned};
 use tempfile::TempDir;
 
 use super::{FolderFile, GitCopy, GitSettings, SyncFolder};
+use crate::calendars::calendar_text;
+use crate::syncthing::{SyncthingAccess, syncthing_state};
 use crate::trust::Trust;
 use crate::{SyncError, Synced};
 
@@ -198,4 +201,75 @@ fn https_needs_a_certificate_that_the_device_trusts() {
     assert_eq!(branches("127.0.0.1", known.clone()), Ok(vec![]));
     // The certificate belongs to another name.
     assert_eq!(branches("localhost", known), Err(Failure::Setup));
+}
+
+/// A made-up web server. It gives one answer to every question, and passes on each question.
+fn stub(reply: impl Fn(&str) -> String + Send + 'static) -> (u16, Receiver<String>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (send, asked) = channel();
+    std::thread::spawn(move || {
+        for socket in listener.incoming() {
+            let mut reader = BufReader::new(socket.unwrap());
+            let mut question = String::new();
+            while !question.ends_with("\r\n\r\n") && reader.read_line(&mut question).unwrap_or(0) > 0 {}
+            let answer = reply(&question);
+            let _ = send.send(question);
+            let _ = reader.get_mut().write_all(answer.as_bytes());
+        }
+    });
+    (port, asked)
+}
+
+#[test]
+fn a_harmful_server_gets_no_file_out_of_the_folder_and_no_key() {
+    let temp = TempDir::new().unwrap();
+    let t = temp.path();
+    run(t, &["git", "init", "-q", "--bare", "-b", "main", "notes.git"]);
+    let repo = t.join("notes.git");
+    fs::create_dir(t.join("phone")).unwrap();
+    fs::write(t.join("phone/a.org"), "* A\n").unwrap();
+    fs::write(t.join(".victim"), "mine").unwrap();
+    let s = GitSettings { url: repo.to_string_lossy().into(), branch: "main".into(), ..Default::default() };
+    let trust: Arc<dyn Trust> = Arc::new(Only::default());
+    let folder: Arc<dyn SyncFolder> = Arc::new(Plain(t.join("phone")));
+    let copy = GitCopy::new(&t.join("git"));
+    copy.join(s.clone(), folder.clone()).unwrap();
+    assert!(copy.push(s.clone(), trust.clone()).unwrap());
+    let head = run(&repo, &["git", "rev-parse", "main"]);
+    let good = run(&repo, &["git", "rev-parse", "main:a.org"]);
+    fs::write(t.join("phone/b.org"), "* B\n").unwrap();
+    // Git's own programs refuse such names, so write the folder by hand.
+    for bad in [t.join(".victim").to_string_lossy().into_owned(), format!("{}/./x", t.display()), "../.victim".into(), ".GIT/config".into()] {
+        let mut tree = vec![];
+        for name in [bad.as_str(), "a.org"] {
+            tree.extend_from_slice(format!("100644 {name}\0").as_bytes());
+            tree.extend((0..20).map(|i| u8::from_str_radix(&good[i * 2..i * 2 + 2], 16).unwrap()));
+        }
+        fs::write(t.join("tree"), tree).unwrap();
+        let tree = run(&repo, &["git", "hash-object", "-t", "tree", "-w", "--literally", "../tree"]);
+        let commit = run(&repo, &["git", "-c", "user.name=x", "-c", "user.email=x", "commit-tree", &tree, "-p", &head, "-m", "x"]);
+        run(&repo, &["git", "update-ref", "refs/heads/main", &commit]);
+        copy.fetch(s.clone(), trust.clone()).unwrap();
+        let why = copy.join(s.clone(), folder.clone()).unwrap_err().to_string();
+        assert!(why.contains("unsafe name"), "{bad}: {why}");
+        assert_eq!("mine", fs::read_to_string(t.join(".victim")).unwrap());
+        assert!(!t.join("x").exists());
+    }
+
+    // A server that sends you on to another one doesn't get your token or key there.
+    let none = || "HTTP/1.1 401 No\r\nWWW-Authenticate: Basic realm=\"x\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_owned();
+    let (other, asked) = stub(move |_| none());
+    let (first, _asked) = stub(move |q| {
+        let path = q.split(' ').nth(1).unwrap_or_default();
+        format!("HTTP/1.1 302 Moved\r\nLocation: http://localhost:{other}{path}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+    });
+    let s = GitSettings { url: format!("http://127.0.0.1:{first}/notes.git"), token: "secret".into(), ..s };
+    assert!(copy.fetch(s.clone(), trust.clone()).is_err());
+    assert!(copy.push(s.clone(), trust.clone()).is_err());
+    assert!(copy.branches(s, trust.clone()).is_err());
+    let access = SyncthingAccess { url: format!("http://127.0.0.1:{first}"), key: "secret".into(), certificate: String::new() };
+    let _ = syncthing_state(access, "/tmp", false, trust.clone());
+    assert_eq!(Vec::<String>::new(), asked.try_iter().collect::<Vec<_>>());
+    assert!(calendar_text("file:///etc/hostname", trust).unwrap_err().to_string().contains("isn't valid"));
 }

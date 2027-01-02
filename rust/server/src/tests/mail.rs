@@ -259,6 +259,7 @@ fn search(mut given: Value) -> Search {
 }
 
 const ANA: &str = "From: =?utf-8?q?Ana_L=C3=B3pez?= <ana@example.com>
+Reply-To: Prof. Kim <kim@school.example>
 To: me@proton.example
 Subject: =?utf-8?q?Caf=C3=A9_on_Tuesday=3F?=
 Message-ID: <cafe-1@example.com>
@@ -360,7 +361,8 @@ async fn new_email_from_every_account_waits_for_you_in_one_chat() {
     assert_eq!(1, drafts.len());
     let (name, draft) = &drafts[0];
     assert!(name.contains('D'), "{name} isn't marked as a draft");
-    for part in ["ana@example.com", "In-Reply-To: <cafe-1@example.com>", "Tuesday is fine.", "From: <me@proton.example>"] {
+    // The answer goes where Ana asked, but the card and the facts about the sender stay with Ana.
+    for part in ["To: \"Prof. Kim\" <kim@school.example>", "In-Reply-To: <cafe-1@example.com>", "Tuesday is fine.", "From: <me@proton.example>"] {
         assert!(draft.contains(part), "{part} isn't in {draft}");
     }
     let notes = String::from_utf8(world.remote("home.org")).unwrap();

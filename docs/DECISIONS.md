@@ -1781,3 +1781,21 @@ You approved the plan for these changes. Decisions that the plan didn't name say
 - **Other option:** `androidx.security`, which Google no longer develops and which saves in another form.
 - **To change it later:** Easy. Only one file knows about it.
 - **Status:** Waiting for your approval
+
+### 205. Repairs after the security check
+
+- **Choice:** You asked for a security check of the app and the server. These faults are repaired:
+  - **Files from a harmful Git server:** A commit with a made-up file name could write a file outside your notes.
+    The sync now stops and names the file. The repository that your own server keeps also refuses such a commit.
+  - **Your keys:** Your Git token and your Syncthing key no longer go along if a server sends the app to another address.
+  - **Email senders:** An email can ask for answers at another address. Thoughty took that address for the sender, so a
+    stranger could look like one of your contacts. Now only the "From" line counts, and the card warns you if your reply goes elsewhere.
+  - **Links:** In Thoughty's text and on cards, you see the address of a link beside its words.
+  - **Calendar links:** They accept only `http` and `https`.
+  - **Other apps on your phone:** They can no longer crash ReOrgz with a wrong day.
+- **Why:** Each one let someone else reach more than they should.
+- **What changes:** If your Git server moved and sends the app on, enter its new address once.
+- **Limits:** The "From" line can be false too. Your email provider checks it, and Thoughty doesn't.
+- **Other option:** Skip a file with a made-up name and sync the rest. You would never learn that someone tried it.
+- **To change it later:** Easy.
+- **Status:** Waiting for your approval

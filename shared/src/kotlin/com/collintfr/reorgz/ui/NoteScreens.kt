@@ -342,9 +342,12 @@ fun stateName(state: String): String = when (state) { "TODO" -> stringResource(R
 
 private val MARKS = Regex("""\[\[([^]]+)](?:\[([^]]+)])?]|(https?://[^\s>\])]+)|(?<![\w*])\*(\S(?:[^*\n]*\S)?)\*(?!\w)|(?<![\w/:])/(\S(?:[^/\n]*\S)?)/(?!\w)|(?<![\w=])=(\S(?:[^=\n]*\S)?)=(?!\w)|(?<![\w~])~(\S(?:[^~\n]*\S)?)~(?!\w)|(?<![\w+])\+(\S(?:[^+\n]*\S)?)\+(?!\w)""")
 
-/** Shows org's bold, italic, code, strike and links. Links open if [from] names the notebook. */
+/**
+ * Shows org's bold, italic, code, strike and links. Links open if [from] names the notebook.
+ * [showAddress] is for text that you didn't write: you see where a link leads before you tap it.
+ */
 @Composable
-fun rich(text: String, from: String? = null): AnnotatedString {
+fun rich(text: String, from: String? = null, showAddress: Boolean = false): AnnotatedString {
     val ui = if (from == null) null else LocalUi.current
     val link = SpanStyle(MaterialTheme.colorScheme.primary, textDecoration = TextDecoration.Underline)
     return buildAnnotatedString {
@@ -352,6 +355,7 @@ fun rich(text: String, from: String? = null): AnnotatedString {
         for (m in MARKS.findAll(text)) {
             append(text, at, m.range.first)
             val g = m.groupValues
+            val address = if (showAddress && g[2].isNotEmpty() && g[2] != g[1]) linkAddress(g[1]) else null
             when {
                 g[1].isNotEmpty() -> if (ui != null && from != null) withLink(LinkAnnotation.Clickable(g[1]) { ui.open(g[1], from) }) { withStyle(link) { append(g[2].ifEmpty { g[1] }) } } else withStyle(SpanStyle(link.color)) { append(g[2].ifEmpty { g[1] }) }
                 g[3].isNotEmpty() -> withLink(LinkAnnotation.Url(g[3])) { withStyle(link) { append(g[3]) } }
@@ -360,6 +364,7 @@ fun rich(text: String, from: String? = null): AnnotatedString {
                 g[6].isNotEmpty() || g[7].isNotEmpty() -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = MaterialTheme.colorScheme.surfaceContainerHighest)) { append(g[6] + g[7]) }
                 else -> withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { append(g[8]) }
             }
+            if (address != null) append(" ($address)")
             at = m.range.last + 1
         }
         append(text, at, text.length)

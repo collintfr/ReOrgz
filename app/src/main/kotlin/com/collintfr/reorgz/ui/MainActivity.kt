@@ -120,7 +120,7 @@ fun ReOrgz(graph: Graph, incoming: MutableStateFlow<Intent?> = MutableStateFlow(
             graph.notes.loaded.first { it }
             graph.notes.notebooks.value.let { findHandle(it, handle) }?.let { ui.root(Place.Agenda); ui.go(Place.Note(it)) } ?: ui.say(R.string.note_gone)
         }
-        i.getStringExtra(MainActivity.DAY)?.let { ui.root(Place.Calendar(LocalDate.parse(it))) }
+        i.getStringExtra(MainActivity.DAY)?.let { day -> runCatching { LocalDate.parse(day) }.onSuccess { ui.root(Place.Calendar(it)) } }
         when (i.getStringExtra(MainActivity.SCREEN)) {
             MainActivity.AGENDA -> ui.root(Place.Agenda)
             MainActivity.ALARMS -> ui.root(Place.Alarms)

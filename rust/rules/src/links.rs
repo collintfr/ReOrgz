@@ -22,6 +22,16 @@ fn last_part(name: &str) -> &str {
     name.rsplit('/').next().unwrap_or(name)
 }
 
+/// Where a link leads, if it leads out of the notebooks.
+pub fn address(link: &str) -> Option<String> {
+    // Without notebooks, a file is never a notebook, and a link to a note leads nowhere.
+    match resolve(link, "", &[])? {
+        LinkTarget::Web(address) => Some(address),
+        LinkTarget::File(name) => Some(name),
+        _ => None,
+    }
+}
+
 /// Finds the target of `link` in the notebook `from`. Returns `None` if it isn't there.
 pub fn resolve(link: &str, from: &str, notebooks: &[Notebook]) -> Option<LinkTarget> {
     let text = trim(link);

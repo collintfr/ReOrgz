@@ -65,6 +65,8 @@ impl Link {
         let mut root = typed(&access.url).ok_or_else(|| SyncError::setup("The Syncthing address isn't valid."))?;
         let mut web = Web::new(&access.certificate, trust, 64 << 20)?;
         web.untrusted = UNTRUSTED;
+        // The key belongs only to Syncthing.
+        web.follows = false;
         let is_here = ["localhost", "127.0.0.1", "[::1]"].contains(&root.host_str().unwrap_or_default());
         let is_renamed = is_here && root.scheme() == "https" && !access.certificate.trim().is_empty();
         if is_renamed {

@@ -15,7 +15,7 @@ const MOST: usize = 32 << 20;
 /// The text behind a link.
 #[cfg_attr(feature = "phone", uniffi::export)]
 pub fn calendar_text(link: &str, trust: Arc<dyn Trust>) -> Synced<String> {
-    let address = Url::parse(link.trim()).map_err(|_| SyncError::setup("This link isn't valid."))?;
+    let address = Url::parse(link.trim()).ok().filter(|u| ["http", "https"].contains(&u.scheme())).ok_or_else(|| SyncError::setup("This link isn't valid."))?;
     let answer = Web::new("", trust.as_ref(), MOST)?.ask("GET", &address, &[], None)?;
     match answer.code {
         200..300 => Ok(String::from_utf8_lossy(&answer.body).into_owned()),

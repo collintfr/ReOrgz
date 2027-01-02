@@ -18,8 +18,8 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use git2::build::CheckoutBuilder;
 use git2::{
-    Commit, ConfigLevel, Delta, Direction, FetchOptions, FetchPrune, IndexAddOption, ObjectType, Oid, PushOptions, Remote, Repository, RepositoryInitOptions,
-    RepositoryOpenFlags, ResetType, Signature, Sort, TreeWalkMode, TreeWalkResult,
+    Commit, ConfigLevel, Delta, Direction, FetchOptions, FetchPrune, IndexAddOption, ObjectType, Oid, PushOptions, RemoteRedirect, Repository,
+    RepositoryInitOptions, RepositoryOpenFlags, ResetType, Signature, Sort, TreeWalkMode, TreeWalkResult,
 };
 use rules::sync::conflict_of;
 
@@ -111,6 +111,16 @@ fn is_shared(name: &str) -> bool {
     !name.split('/').any(|part| part.starts_with('.') || part.starts_with("~syncthing~")) && conflict_of(name).is_none()
 }
 
+/// Stops a sync that holds a name which could lead out of the folder. Git's own programs never make one, but the
+/// server could.
+fn check_name(name: &str) -> Synced<()> {
+    let is_bad = |part: &str| matches!(part, "" | "." | "..") || part.eq_ignore_ascii_case(".git");
+    if name.split('/').any(is_bad) {
+        return Err(SyncError::setup(format!("The repository holds a file with an unsafe name, so ReOrgz stopped the sync. Remove this file there: {name:?}")));
+    }
+    Ok(())
+}
+
 /// Git's own place on this device.
 #[cfg_attr(feature = "phone", derive(uniffi::Object))]
 pub struct GitCopy {
@@ -155,7 +165,14 @@ impl GitCopy {
         fs::create_dir_all(&self.tree)?;
         let open = || Repository::open_ext(&self.place, RepositoryOpenFlags::NO_SEARCH | RepositoryOpenFlags::NO_DOTGIT, &[] as &[&Path]);
         let mut config = open()?.config()?.open_level(ConfigLevel::Local)?;
-        for (name, value) in [("core.bare", false), ("core.filemode", false), ("core.symlinks", false), ("core.autocrlf", false), ("commit.gpgsign", false)] {
+        for (name, value) in [
+            ("core.bare", false),
+            ("core.filemode", false),
+            ("core.symlinks", false),
+            ("core.autocrlf", false),
+            ("commit.gpgsign", false),
+            ("http.followRedirects", false),
+        ] {
             config.set_bool(name, value)?;
         }
         config.set_str("core.worktree", &self.tree.to_string_lossy())?;
@@ -183,7 +200,7 @@ impl GitCopy {
         let work = self.open(&settings)?;
         link::with_server(&settings, &trust, &self.home, |callbacks| {
             let mut options = FetchOptions::new();
-            options.remote_callbacks(callbacks).prune(FetchPrune::On);
+            options.remote_callbacks(callbacks).prune(FetchPrune::On).follow_redirects(RemoteRedirect::None);
             work.repo.find_remote("origin")?.fetch(&[] as &[&str], Some(&mut options), None)
         })
     }
@@ -209,7 +226,7 @@ impl GitCopy {
                 Ok(())
             });
             let mut remote = work.repo.find_remote("origin")?;
-            match remote.push(&[format!("{branch}:{branch}")], Some(PushOptions::new().remote_callbacks(callbacks))) {
+            match remote.push(&[format!("{branch}:{branch}")], Some(PushOptions::new().remote_callbacks(callbacks).follow_redirects(RemoteRedirect::None))) {
                 Err(e) if e.code() == git2::ErrorCode::NotFastForward => Ok(false),
                 done => done.map(|()| true),
             }
@@ -258,7 +275,10 @@ impl GitCopy {
 
     pub fn branches(&self, settings: GitSettings, trust: Arc<dyn Trust>) -> Synced<Vec<String>> {
         let heads = link::with_server(&settings, &trust, &self.home, |callbacks| {
-            let mut remote = Remote::create_detached(settings.url.trim())?;
+            // A place for the settings. They keep the library from taking the token to another server.
+            let place = Repository::init_bare(self.home.join("ask"))?;
+            place.config()?.open_level(ConfigLevel::Local)?.set_bool("http.followRedirects", false)?;
+            let mut remote = place.remote_anonymous(settings.url.trim())?;
             let open = remote.connect_auth(Direction::Fetch, Some(callbacks), None)?;
             Ok(open.list()?.iter().map(|h| h.name().to_owned()).collect::<Vec<_>>())
         })?;
@@ -389,7 +409,9 @@ impl Work<'_> {
         let name = |d: &git2::DiffDelta| d.new_file().path().or(d.old_file().path()).map(|p| p.to_string_lossy().into_owned());
         // A link to another repository has no content here.
         let files = diff.deltas().filter(|d| d.new_file().mode() != git2::FileMode::Commit && d.old_file().mode() != git2::FileMode::Commit);
-        Ok(files.filter_map(|d| Some((name(&d)?, (d.status() != Delta::Deleted).then(|| d.new_file().id())))).collect())
+        let all: BTreeMap<_, _> = files.filter_map(|d| Some((name(&d)?, (d.status() != Delta::Deleted).then(|| d.new_file().id())))).collect();
+        all.keys().try_for_each(|name| check_name(name))?;
+        Ok(all)
     }
 
     fn join(&self, folder: &dyn SyncFolder) -> Synced<bool> {
@@ -442,6 +464,7 @@ impl Work<'_> {
                 TreeWalkResult::Ok
             })?;
         }
+        all.keys().try_for_each(|name| check_name(name))?;
         Ok(all)
     }
 
@@ -475,7 +498,7 @@ impl Work<'_> {
         for (name, bytes) in writes {
             if is_shared(&name) {
                 folder.put(name, bytes)?;
-            } else if !name.split('/').any(|part| part == ".." || part.eq_ignore_ascii_case(".git")) {
+            } else {
                 match bytes {
                     Some(bytes) => write_safely(&self.tree.join(name), &bytes)?,
                     None => drop(fs::remove_file(self.tree.join(name))),
