@@ -1770,4 +1770,4 @@ You approved the plan for these changes. Decisions that the plan didn't name say
 - **Limits:** The app brings its own copy of libcurl, so only an update of ReOrgz brings its security fixes. These requests and Git don't use a web proxy from your phone's Wi-Fi settings. The choice what to upload, download or merge stays in Kotlin until the settings and the notes move too.
 - **Other option:** `reqwest`, as on the server. It has no digest sign-in, so we would need another library for that. It also uses other encryption code than Git, and the app would carry both.
 - **To change it later:** Easy. Only one file knows about the library.
-- **Status:** Waiting for your approval
+- **Status:** Approved
