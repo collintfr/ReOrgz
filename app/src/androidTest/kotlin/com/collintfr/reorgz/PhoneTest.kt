@@ -15,6 +15,7 @@ import androidx.test.uiautomator.Until
 import com.collintfr.reorgz.client.calendarText
 import com.collintfr.reorgz.alarm.RingService
 import com.collintfr.reorgz.core.AlarmEvent
+import com.collintfr.reorgz.data.PhoneBox
 import com.collintfr.reorgz.data.title
 import com.collintfr.reorgz.core.Proof
 import com.collintfr.reorgz.core.findUpdate
@@ -28,10 +29,12 @@ import com.collintfr.reorgz.sync.DeviceTrust
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.security.KeyStore
 import java.time.LocalDateTime
 import java.time.format.TextStyle
 import java.util.Locale
 import java.util.regex.Pattern
+import javax.crypto.Cipher
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -93,6 +96,7 @@ class PhoneTest {
         pairingAlsoSyncsWithGit()
         // OpenSSL gets Android's own certificates, or it trusts nobody.
         assertTrue(calendarText("https://github.com/robots.txt", DeviceTrust()).isNotBlank(), "HTTPS doesn't work on Android")
+        passwordsFromOlderVersionsStayReadable()
         theTextBoxSitsOnTheKeyboard()
         youSignInToEmail()
     }
@@ -112,6 +116,15 @@ class PhoneTest {
         graph.settings.update { it.copy(git = it.git.copy(knownHosts = emptyMap())) }
         sync()
         assertEquals(null, health()?.lastFailure, "The sync failed after you forgot the server: ${health()?.detail}")
+    }
+
+    /** Version 1.17 and older locked passwords with this code, and with the same key. */
+    private fun passwordsFromOlderVersionsStayReadable() {
+        val box = PhoneBox()
+        assertEquals("new", String(box.unlock(box.lock("new".toByteArray()))))
+        val key = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.getKey("reorgz", null)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key) }
+        assertEquals("old", String(box.unlock(cipher.iv + cipher.doFinal("old".toByteArray()))))
     }
 
     /** Only a phone has a real browser for the server's page. */

@@ -182,6 +182,7 @@ dependencies {
     implementation(libs.androidx.glance.material3)
 
     implementation(libs.okhttp)
+    implementation(libs.tink)
     implementation(libs.okhttp.sse)
 
     implementation(libs.androidx.camera.core)

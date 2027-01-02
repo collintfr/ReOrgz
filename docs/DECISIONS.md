@@ -1771,3 +1771,13 @@ You approved the plan for these changes. Decisions that the plan didn't name say
 - **Other option:** `reqwest`, as on the server. It has no digest sign-in, so we would need another library for that. It also uses other encryption code than Git, and the app would carry both.
 - **To change it later:** Easy. Only one file knows about the library.
 - **Status:** Approved
+
+### 204. Tink locks the passwords on your phone
+
+- **Choice:** Google's library Tink encrypts the passwords and keys that the phone app saves. The key stays in the phone's secure hardware, as before.
+- **Why:** The encryption was Android's own, but a few lines of ours put its result together. Your rule forbids that.
+- **What changes:** Nothing that you need to do. Tink uses the same key and the same form, so the app still reads the passwords that you saved.
+- **Limits:** Tink makes the app a little larger.
+- **Other option:** `androidx.security`, which Google no longer develops and which saves in another form.
+- **To change it later:** Easy. Only one file knows about it.
+- **Status:** Waiting for your approval
