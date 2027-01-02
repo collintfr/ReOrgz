@@ -1750,7 +1750,7 @@ You approved the plan for these changes. Decisions that the plan didn't name say
 - **Limits:** The mailbox must use encryption from the start. With STARTTLS, a connection starts without encryption, and no library we use does that step for us. So the server no longer offers it. Nearly every mail server has port 993 for this.
 - **Other option:** `io-imap`, which makes the whole connection. It changes often, and the server's email code would need a rewrite. Its usual setup also checks a certificate that you give it with code of its own.
 - **To change it later:** Easy. Only one file knows about it.
-- **Status:** Waiting for your approval
+- **Status:** Approved
 
 ### 202. You give ReOrgz Syncthing's certificate
 
@@ -1760,4 +1760,4 @@ You approved the plan for these changes. Decisions that the plan didn't name say
 - **Limits:** On a phone, you must use the export in the Syncthing app to get the certificate. If you set a password for the export, you need an app that can open such a zip file.
 - **Other option:** Accept the certificate that answers first and remember it, as for a Git server over SSH. It is easier for you, but ReOrgz would accept an unchecked certificate that one time, with a check of our own.
 - **To change it later:** Easy
-- **Status:** Waiting for your approval
+- **Status:** Approved
