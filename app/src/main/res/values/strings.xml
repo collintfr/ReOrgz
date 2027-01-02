@@ -613,6 +613,8 @@
     <string name="use_syncthing">Work with Syncthing</string>
     <string name="optional_status">Show Syncthing\'s status (optional)</string>
     <string name="syncthing_key_hint">In Syncthing, open Settings and copy the API key.</string>
+    <string name="syncthing_certificate">Syncthing\'s certificate</string>
+    <string name="syncthing_certificate_hint">Needed if the address starts with https. Syncthing keeps its certificate in the file https-cert.pem. On a phone, use the export in the Syncthing app\'s settings to get the file. Paste its text here, and then delete the export, because it also holds your keys.</string>
 
     <!-- Changes in two places -->
     <string name="choose_version">Choose a version</string>

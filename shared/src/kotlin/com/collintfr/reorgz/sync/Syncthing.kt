@@ -14,9 +14,10 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
 import java.net.InetAddress
-import java.security.cert.X509Certificate
-import javax.net.ssl.SSLContext
-import javax.net.ssl.X509TrustManager
+import java.net.Proxy
+import java.security.cert.CertificateException
+import javax.net.ssl.SSLException
+import javax.net.ssl.SSLPeerUnverifiedException
 
 /**
  * Works next to the Syncthing app, which moves the files. This class asks it to scan the folder,
@@ -73,29 +74,49 @@ class Syncthing(
     private fun get(path: String, folderId: String? = null): JsonElement = Store.json.parseToJsonElement(request(path, folderId, post = false))
 
     private fun request(path: String, folderId: String?, post: Boolean): String {
-        val root = webAddress(settings().url, "/") ?: throw SyncFailure(Failure.SETUP, "The Syncthing address isn't valid.")
+        val (client, root) = way()
         val url = root.newBuilder().addPathSegments(path).apply { folderId?.let { addQueryParameter("folder", it) } }.build()
-        val request = Request.Builder().url(url).header("X-API-Key", key()).apply { if (post) post(ByteArray(0).toRequestBody()) }.build()
-        return client(root).ask(request) { r ->
+        val request = Request.Builder().url(url).header("X-API-Key", key())
+            // Syncthing answers only if the request names this device in the usual way.
+            .apply { if (root.host != webAddress(settings().url, "/")?.host) header("Host", "localhost") }
+            .apply { if (post) post(ByteArray(0).toRequestBody()) }.build()
+        return asked { client.ask(request) { r ->
             when {
                 r.isSuccessful -> r.body.string()
                 r.code == 401 || r.code == 403 -> throw SyncFailure(Failure.SIGN_IN, "Syncthing refused the API key.")
                 else -> throw SyncFailure(Failure.SERVER, "Syncthing has a problem (${r.code}).")
             }
-        }
+        } }
     }
 
-    /** Syncthing makes its own certificate. On this phone nobody else can answer, so any certificate is fine. */
-    private fun client(url: HttpUrl): OkHttpClient {
-        val isThisPhone = url.host == "localhost" || url.host == "127.0.0.1" || url.host == "::1"
-        if (!url.isHttps || !isThisPhone) return http
-        check(InetAddress.getByName(url.host).isLoopbackAddress)
-        val anyone = object : X509TrustManager {
-            override fun checkClientTrusted(chain: Array<X509Certificate>, type: String) = Unit
-            override fun checkServerTrusted(chain: Array<X509Certificate>, type: String) = Unit
-            override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
-        }
-        val context = SSLContext.getInstance("TLS").apply { init(null, arrayOf(anyone), null) }
-        return http.newBuilder().sslSocketFactory(context.socketFactory, anyone).hostnameVerifier { host, _ -> host == url.host }.build()
+    private fun <T> asked(ask: () -> T): T = try {
+        ask()
+    } catch (e: SSLException) {
+        val isAboutCertificate = e is SSLPeerUnverifiedException || generateSequence<Throwable>(e) { it.cause }.any { it is CertificateException }
+        if (!isAboutCertificate) throw e
+        throw SyncFailure(Failure.SETUP, "ReOrgz doesn't trust Syncthing's certificate. Open the Syncthing settings in ReOrgz and paste the text in https-cert.pem.")
+    }
+
+    /**
+     * Syncthing makes its own certificate, and the user pastes it once. It holds the name of the device and no number, so
+     * this connects to that name, which leads to this device. OkHttp checks the name and the certificate.
+     */
+    private fun way(): Pair<OkHttpClient, HttpUrl> {
+        val s = settings()
+        val address = webAddress(s.url, "/") ?: throw SyncFailure(Failure.SETUP, "The Syncthing address isn't valid.")
+        if (!address.isHttps || s.certificate.isBlank()) return http to address
+        val certificates = certificates(s.certificate)
+        val client = http.newBuilder().apply { trust(certificates) }
+        if (address.host !in HERE) return client.build() to address
+        // Each name in a certificate comes with its kind, and 2 means a name on the network.
+        val name = certificates.first().subjectAlternativeNames.orEmpty().firstOrNull { it[0] == 2 }?.get(1) as? String
+        val named = name?.let { runCatching { address.newBuilder().host(it).build() }.getOrNull() }
+            ?: throw SyncFailure(Failure.SETUP, "This isn't Syncthing's certificate. Paste the text in https-cert.pem.")
+        // The name means this device only here, so a web proxy must not get the request.
+        return client.proxy(Proxy.NO_PROXY).dns { listOf(InetAddress.getByName(address.host)) }.build() to named
+    }
+
+    private companion object {
+        val HERE = setOf("localhost", "127.0.0.1", "::1")
     }
 }

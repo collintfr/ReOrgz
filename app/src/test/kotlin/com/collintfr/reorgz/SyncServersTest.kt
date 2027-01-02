@@ -17,6 +17,7 @@ import com.collintfr.reorgz.sync.SyncService
 import com.collintfr.reorgz.sync.Syncer
 import com.collintfr.reorgz.sync.Syncthing
 import com.collintfr.reorgz.sync.WebDav
+import com.collintfr.reorgz.sync.certificates
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
@@ -296,7 +297,8 @@ class SyncServersTest {
         val port = freePort()
         val home = temp.newFolder("syncthing")
         run(home, "syncthing", "generate", "--home=${home.path}")
-        val phone = Phone("a") { Syncthing(OkHttpClient(), { SyncthingSettings(true, "https://127.0.0.1:$port") }, { "test-key" }, { folder }, notes, data, merging) }
+        var certificate = ""
+        val phone = Phone("a") { Syncthing(OkHttpClient(), { SyncthingSettings(true, "https://127.0.0.1:$port", certificate) }, { "test-key" }, { folder }, notes, data, merging) }
         val config = File(home, "config.xml")
         config.writeText(
             config.readText().replace(Regex("<apikey>.*?</apikey>"), "<apikey>test-key</apikey>")
@@ -306,6 +308,16 @@ class SyncServersTest {
                 .replace("</configuration>", """<folder id="notes" label="notes" path="${phone.folder.path}" type="sendreceive"></folder></configuration>"""),
         )
         start("syncthing", "serve", "--home=${home.path}", "--no-browser", "--no-upgrade", "--no-restart", "--gui-address=https://127.0.0.1:$port", port = port)
+        val own = File(home, "https-cert.pem").readText()
+        val name = certificates(own).single().subjectAlternativeNames.single()[1] as String
+        // Nothing vouches for the first one, and the second one only has the right name.
+        for (wrong in listOf("", HeldCertificate.Builder().commonName(name).addSubjectAlternativeName(name).build().certificatePem())) {
+            certificate = wrong
+            phone.sync()
+            assertEquals(Failure.SETUP, phone.health!!.lastFailure, phone.health!!.detail)
+            assertTrue("https-cert.pem" in phone.health!!.detail!!)
+        }
+        certificate = own
         phone.put("* One\nmine\n* Two\n")
         File(phone.folder, "home.sync-conflict-20261223-100000-ABCDEFG.org").writeText("* One\nmine\n* Two\n* Three\n")
         phone.ok()

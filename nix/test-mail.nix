@@ -33,7 +33,7 @@ let
   # Like Proton Mail Bridge, this mailbox vouches for itself.
   certificate = pkgs.runCommand "certificate" { nativeBuildInputs = [ pkgs.openssl ]; } ''
     mkdir $out && cd $out
-    openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 3650 -subj /CN=localhost
+    openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 3650 -subj /CN=127.0.0.1 -addext subjectAltName=IP:127.0.0.1
   '';
   dovecot = pkgs.writeText "dovecot.conf" ''
     dovecot_config_version = 2.4.0
@@ -130,7 +130,7 @@ in
       git.url = "/srv/notes.git";
       thoughty.model = "none";
       mail.School = { kind = "thunderbird"; address = "me@example.com"; };
-      mail.Other = { kind = "imap"; address = "me@example.com"; port = 993; passwordFile = "/etc/mail-secret"; };
+      mail.Other = { kind = "imap"; address = "me@example.com"; port = 993; certificateFile = "${certificate}/cert.pem"; passwordFile = "/etc/mail-secret"; };
       mail.Proton = { kind = "proton"; address = "me@proton.example"; };
     };
     environment.etc.mail-secret.text = "secret";
@@ -206,6 +206,14 @@ in
     # Proton Mail Bridge runs without a desktop, and keeps its key in its own password store.
     machine.wait_until_succeeds("find /var/lib/reorgz-mail/pass -name '*.gpg' | grep .", timeout=120)
     machine.succeed("systemctl is-active reorgz-proton.service")
+    # The server gets Bridge's certificate, and never its key.
+    machine.succeed("test \"$(stat -c '%a %G' /run/reorgz-bridge/proton-certificate)\" = '640 reorgz-bridge'")
+    machine.succeed("grep 'BEGIN CERTIFICATE' /run/reorgz-bridge/proton-certificate && ! grep 'PRIVATE KEY' /run/reorgz-bridge/proton-certificate")
+    machine.fail("ls /var/lib/reorgz-mail/certificate/key.pem")
+    # The first start turned on encryption from the start, so the next one finds it on.
+    machine.succeed("grep 'IMAP setting to \"SSL\"' /run/reorgz-bridge/proton-accounts")
+    machine.succeed("systemctl restart reorgz-proton.service")
+    machine.succeed("grep 'IMAP setting to \"STARTTLS\"' /run/reorgz-bridge/proton-accounts")
 
     # The app's page reaches the hidden screen, and Bridge's questions. Bridge starts again afterwards.
     def sign_in(account, typed, wait):

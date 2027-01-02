@@ -18,10 +18,7 @@ import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
-import okhttp3.tls.HandshakeCertificates
 import org.w3c.dom.Element
-import java.security.cert.CertificateFactory
-import java.security.cert.X509Certificate
 import java.util.concurrent.ConcurrentHashMap
 import javax.xml.parsers.DocumentBuilderFactory
 
@@ -111,7 +108,7 @@ class WebDav(
                 authenticator(CachingAuthenticatorDecorator(pick, cache))
                 addInterceptor(AuthenticationCacheInterceptor(cache))
             }
-            if (s.certificate.isNotBlank()) trust(s.certificate)
+            if (s.certificate.isNotBlank()) trust(certificates(s.certificate))
         }.build()
 
         private fun url(name: String) = root.newBuilder().apply { name.trimEnd('/').split('/').forEach { addPathSegment(it) }; if (name.endsWith("/")) addPathSegment("") }.build()
@@ -191,12 +188,5 @@ class WebDav(
             if (expected != null && revision(name)?.etag != expected) return
             call(Request.Builder().url(url(name)).delete()) { it.check(setOf(404)) }
         }
-    }
-
-    private fun OkHttpClient.Builder.trust(pem: String) {
-        val certificates = runCatching { CertificateFactory.getInstance("X.509").generateCertificates(pem.byteInputStream()) }.getOrNull().orEmpty()
-        if (certificates.isEmpty()) throw SyncFailure(Failure.SETUP, "The certificate isn't valid.")
-        val trusted = HandshakeCertificates.Builder().apply { certificates.forEach { addTrustedCertificate(it as X509Certificate) } }.build()
-        sslSocketFactory(trusted.sslSocketFactory(), trusted.trustManager)
     }
 }

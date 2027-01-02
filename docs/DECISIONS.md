@@ -275,7 +275,7 @@ They approved 164 to 194, about cards, email as it comes in, contacts and the de
 - **Why:** Syncthing makes its own certificate, which Android doesn't trust. The connection never leaves the phone.
 - **Other option:** Asking you to install the certificate.
 - **To change it later:** Easy
-- **Status:** Approved
+- **Status:** Replaced by decision 202
 
 ### 33. No copies of passwords or settings in Google backups
 
@@ -1075,7 +1075,7 @@ You chose the server, the Git copies, the private network and the NixOS service.
 - **Why:** Proton Mail Bridge makes its own certificate. On one machine, nobody can sit in between without already controlling it.
 - **Other option:** Asking you to copy the certificate out of Bridge. It is safer by very little, and breaks when Bridge makes a new one.
 - **To change it later:** Easy
-- **Status:** Approved
+- **Status:** Replaced by decision 201
 
 ### 128. Limits for email
 
@@ -1741,3 +1741,23 @@ You approved the plan for these changes. Decisions that the plan didn't name say
 - **Other option:** `reqwest` and `russh` with our own code between them and `git2`. You rejected this.
 - **To change it later:** Medium
 - **Status:** Approved
+
+### 201. OpenSSL protects the connection to your mailbox
+
+- **Choice:** `tokio-native-tls` gives the server's email connection to OpenSSL, which encrypts it and checks the certificate. The server trusts a mailbox's own certificate only if it gets that file. This replaces decision 127.
+- **Why:** The old code accepted any certificate from the same machine. So another program there could pretend to be Proton Mail Bridge and get your password. It was also our own check, which your rule forbids.
+- **What changes:** On NixOS, Bridge hands its certificate to the server each time it starts, so you do nothing. On another Linux, export it from Bridge once, set `certificateFile`, and switch Bridge from STARTTLS to SSL. `docs/SERVER.md` says how. Until then, the server can't read that account. If Bridge makes a new certificate, export it again.
+- **Limits:** The mailbox must use encryption from the start. With STARTTLS, a connection starts without encryption, and no library we use does that step for us. So the server no longer offers it. Nearly every mail server has port 993 for this.
+- **Other option:** `io-imap`, which makes the whole connection. It changes often, and the server's email code would need a rewrite. Its usual setup also checks a certificate that you give it with code of its own.
+- **To change it later:** Easy. Only one file knows about it.
+- **Status:** Waiting for your approval
+
+### 202. You give ReOrgz Syncthing's certificate
+
+- **Choice:** Paste Syncthing's certificate once in its settings, as you can for WebDAV. OkHttp then checks the certificate and its name. This replaces decision 32.
+- **Why:** The old code accepted any certificate from this device. So another app on your phone could pretend to be Syncthing and get its API key. It was also our own check, which your rule forbids.
+- **What changes:** If you show Syncthing's status over https, it stops until you paste the certificate. Your files still sync, and changes that clash still merge. Syncthing makes a new certificate before the old one ends, and then you paste it again.
+- **Limits:** On a phone, you must use the export in the Syncthing app to get the certificate. If you set a password for the export, you need an app that can open such a zip file.
+- **Other option:** Accept the certificate that answers first and remember it, as for a Git server over SSH. It is easier for you, but ReOrgz would accept an unchecked certificate that one time, with a check of our own.
+- **To change it later:** Easy
+- **Status:** Waiting for your approval

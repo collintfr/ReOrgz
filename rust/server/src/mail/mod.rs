@@ -56,6 +56,9 @@ pub enum Mailbox {
         #[serde(skip_serializing_if = "Option::is_none")]
         user: Option<String>,
         password_file: PathBuf,
+        /// The certificate of a server that made its own, such as Proton Mail Bridge.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        certificate_file: Option<PathBuf>,
     },
     /// Gives a name to an account in the Proton Mail Bridge that this server runs.
     Proton { address: String },
@@ -139,9 +142,14 @@ impl Account {
         let reach = match mailbox.clone() {
             Mailbox::Proton { .. } => return None,
             Mailbox::Thunderbird { address, socket } => Reach::Thunderbird(Thunderbird { socket: socket.unwrap_or_else(usual_socket), address }),
-            Mailbox::Imap { address, host, port, user, password_file } => {
-                Reach::Imap(Imap { user: user.unwrap_or_else(|| address.clone()), address, host, port, password: Password::File(password_file) })
-            }
+            Mailbox::Imap { address, host, port, user, password_file, certificate_file } => Reach::Imap(Imap {
+                user: user.unwrap_or_else(|| address.clone()),
+                address,
+                host,
+                port,
+                certificate: certificate_file,
+                password: Password::File(password_file),
+            }),
         };
         Some(Account { name: name.to_owned(), signed_in_as: own.clone(), address: own, program: None, reach })
     }

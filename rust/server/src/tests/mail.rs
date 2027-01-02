@@ -9,6 +9,7 @@ use rules::thoughty::{MailChange, Search};
 
 use super::*;
 use crate::bridge;
+use crate::mail::{Account, Mailbox};
 
 /// A Dovecot server with one mailbox. Like Proton Mail Bridge, it makes its own certificate.
 struct Dovecot {
@@ -42,7 +43,23 @@ impl Dovecot {
         let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
         run(
             "openssl",
-            &["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", "key.pem", "-out", "cert.pem", "-days", "2", "-subj", "/CN=bridge"],
+            &[
+                "req",
+                "-x509",
+                "-newkey",
+                "rsa:2048",
+                "-nodes",
+                "-keyout",
+                "key.pem",
+                "-out",
+                "cert.pem",
+                "-days",
+                "2",
+                "-subj",
+                "/CN=127.0.0.1",
+                "-addext",
+                "subjectAltName=IP:127.0.0.1",
+            ],
             dir.path(),
         );
         for folder in ["mail/new", "mail/cur", "mail/tmp"] {
@@ -85,10 +102,10 @@ first_valid_gid = {gid}
 service imap-login {{
   chroot =
   inet_listener imap {{
-    port = {port}
+    port = 0
   }}
   inet_listener imaps {{
-    port = 0
+    port = {port}
   }}
 }}
 service anvil {{
@@ -262,9 +279,10 @@ async fn new_email_from_every_account_waits_for_you_in_one_chat() {
         std::fs::write(dir.join("proton"), "secret word\n").unwrap();
         let at = dir.display();
         format!(
-            "[mail.Proton]\nkind = 'imap'\naddress = 'me@proton.example'\nport = {}\npasswordFile = '{at}/proton'\n
+            "[mail.Proton]\nkind = 'imap'\naddress = 'me@proton.example'\nport = {}\npasswordFile = '{at}/proton'\ncertificateFile = '{}/cert.pem'\n
 [mail.School]\nkind = 'thunderbird'\naddress = 'me@school.example'\nsocket = '{}'\n",
             dovecot.port,
+            dovecot.dir.path().display(),
             thunderbird.socket.display()
         )
     })
@@ -573,7 +591,7 @@ async fn you_sign_in_from_the_app_through_a_page_that_closes() {
         let [folder, proton, accounts, progress] = ["", "proton", "accounts", "progress"].map(|n| at(n).display().to_string());
         format!(
             "novnc = '{folder}'\n[mail.Own]\nkind = 'proton'\naddress = 'Me@proton.example'\n
-[programs.proton]\nquestions = '{proton}'\naccounts = '{accounts}'\nprogress = '{progress}'\nport = 1\n"
+[programs.proton]\nquestions = '{proton}'\naccounts = '{accounts}'\nprogress = '{progress}'\ncertificate = '{progress}'\nport = 1\n"
         )
     })
     .await;
@@ -631,4 +649,44 @@ async fn you_sign_in_from_the_app_through_a_page_that_closes() {
     std::fs::write(&accounts, format!("{list}{info}")).unwrap();
     look().await;
     assert!(world.act(Act::SignOut { account: "Own".into() }).await.mail.is_empty() && look().await.mail.is_empty());
+}
+
+#[tokio::test]
+async fn the_server_trusts_only_the_certificate_that_you_gave_it() {
+    let dovecot = Dovecot::start().await;
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(folder.path().join("password"), "secret word\n").unwrap();
+    // Another program on the same machine can make a certificate with the same name.
+    run(
+        "openssl",
+        &[
+            "req",
+            "-x509",
+            "-newkey",
+            "rsa:2048",
+            "-nodes",
+            "-keyout",
+            "key",
+            "-out",
+            "other",
+            "-days",
+            "2",
+            "-subj",
+            "/CN=127.0.0.1",
+            "-addext",
+            "subjectAltName=IP:127.0.0.1",
+        ],
+        folder.path(),
+    );
+    let tried = async |host: &str, certificate_file: Option<PathBuf>| {
+        let (address, password_file) = ("me@proton.example".to_owned(), folder.path().join("password"));
+        let mailbox = Mailbox::Imap { address, host: host.to_owned(), port: dovecot.port, user: None, password_file, certificate_file };
+        Account::new("Proton", &mailbox).unwrap().newest().await
+    };
+    let right = dovecot.dir.path().join("cert.pem");
+    tried("127.0.0.1", Some(right.clone())).await.unwrap();
+    for (host, certificate) in [("127.0.0.1", None), ("127.0.0.1", Some(folder.path().join("other"))), ("localhost", Some(right))] {
+        let problem = format!("{:#}", tried(host, certificate).await.unwrap_err());
+        assert!(problem.contains("set certificateFile"), "{host}: {problem}");
+    }
 }
