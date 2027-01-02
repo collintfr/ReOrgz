@@ -75,6 +75,8 @@ class PhoneTest {
         context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         tap("Choose a folder")
         tap("Documents")
+        // Android's picker sometimes opens a folder but still lists the one above it. Then go back and open it again.
+        if (phone.wait(Until.hasObject(By.text("org-test")), 10_000) != true) { phone.pressBack(); tap("Documents") }
         tap("org-test")
         tap("Use this folder")
         tap("Allow")

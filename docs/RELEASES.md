@@ -50,7 +50,11 @@ Only the last job gets the key. It runs none of the code that the app is built f
 Every library has a checksum, and a build stops if one differs. After you change a version in `gradle/libs.versions.toml`, write the
 checksums again, and look at what changed:
 
-    nix develop --command ./gradlew --write-verification-metadata sha256 help check assembleDebug assembleDebugAndroidTest assembleRelease
+    nix develop --command env GRADLE_USER_HOME=$(mktemp -d) ./gradlew --write-verification-metadata sha256 --rerun-tasks \
+      help assembleDebug assembleDebugAndroidTest assembleRelease :app:lintDebug :desktop:compileTestKotlin
+
+This loads every library again into an empty folder. With the usual folder, Gradle leaves out files that it already has, and GitHub then
+refuses them.
 
 - **Gradle:** change `distributionUrl` and `distributionSha256Sum` together. Gradle lists the checksums on
   [its releases page](https://gradle.org/release-checksums/).
